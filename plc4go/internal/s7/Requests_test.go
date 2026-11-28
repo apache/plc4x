@@ -64,7 +64,13 @@ func newSimulatedPlc(t *testing.T, size int) *simulatedPlc {
 
 func (p *simulatedPlc) SendRequest(_ context.Context, _ string, message spi.Message, acceptsMessage spi.AcceptsMessage,
 	handleMessage spi.HandleMessage, _ spi.HandleError) error {
-	request := message.(readWriteModel.TPKTPacket).GetPayload().(readWriteModel.COTPPacketData).GetPayload()
+	packet := message.(readWriteModel.TPKTPacket)
+	cotpData := packet.GetPayload().(readWriteModel.COTPPacketData)
+
+	assert.Equal(p.t, uint8(0), cotpData.GetTpduRef(),
+		"COTP Class 0 TPDU number must be zero")
+
+	request := cotpData.GetPayload()
 	p.lock.Lock()
 	fail := len(p.requests) == p.failRequest
 	p.requests = append(p.requests, request)
@@ -81,7 +87,7 @@ func (p *simulatedPlc) SendRequest(_ context.Context, _ string, message spi.Mess
 		return errors.Errorf("unexpected request %T", parameter)
 	}
 	assert.LessOrEqual(p.t, response.GetLengthInBytes(context.Background()), uint64(testPduSize), "response bigger than the PDU")
-	packet := readWriteModel.NewTPKTPacket(readWriteModel.NewCOTPPacketData(nil, response, true, uint8(request.GetTpduReference())))
+	packet = readWriteModel.NewTPKTPacket(readWriteModel.NewCOTPPacketData(nil, response, true, uint8(request.GetTpduReference())))
 	if !acceptsMessage(packet) {
 		return errors.New("the response was not accepted")
 	}

@@ -54,7 +54,7 @@ func newUserDataMessage(tpduId uint16, parameter readWriteModel.S7ParameterUserD
 		readWriteModel.NewS7ParameterUserData([]readWriteModel.S7ParameterUserDataItem{parameter}),
 		readWriteModel.NewS7PayloadUserData([]readWriteModel.S7PayloadUserDataItem{payload}),
 	)
-	return readWriteModel.NewTPKTPacket(readWriteModel.NewCOTPPacketData(nil, message, true, uint8(tpduId)))
+	return newClass0DataTPKT(message)
 }
 
 // szlIdModuleIdentification works on S7-300/400.
