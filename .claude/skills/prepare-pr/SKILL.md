@@ -57,6 +57,9 @@ complete in every language it touches and honest about what was tested is the on
   tested?" with the exact commands and their result, and what was not run. For a protocol or driver change, the
   language table. `Fixes #N` for an issue it closes. The checklist boxes are the human contributor's statements:
   leave them for the human.
+- Generative-AI disclosure (AGENTS.md): when a generative AI tool helped, put `Generated-by: <tool> <version>` as
+  a trailer in the commit message and say so in the PR body
+  ([ASF guidance](https://www.apache.org/legal/generative-tooling.html)).
 
 ## During review
 

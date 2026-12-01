@@ -73,6 +73,15 @@ specifications are usually copyrighted: describe the structure, do not paste the
 Pull requests are squash-merged (the only merge button in `.asf.yaml`): the PR title becomes the commit subject
 on `develop`, so it follows the same format. Issues are referenced in the PR body (`Fixes #N`), not in the title.
 
+### ⛔ Generative-AI assistance is disclosed
+
+A contribution produced with the help of a generative AI tool says so, as the
+[ASF generative tooling guidance](https://www.apache.org/legal/generative-tooling.html) recommends: a
+`Generated-by: <name of tool> <version>` token in the commit message (a trailer line at the end) and a note in
+the PR description. The tool's terms must not restrict use of its output in ways that conflict with the Open
+Source Definition, and its output must not include third-party material that is not used with permission; the
+guidance has the exact conditions.
+
 ### ⛔ Tests come with the change
 
 New behaviour and bug fixes come with a test that fails without the change. A change to parsing or serializing
