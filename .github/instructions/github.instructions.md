@@ -60,5 +60,7 @@ In this repository that means:
   depends on extends those filters.
 - `.asf.yaml` drives Infra's repository settings (merge buttons, branch protection, notifications); change it
   only when the task is about that, and say so in the PR.
+- `agent-instructions.yml` runs `.agents/sync-adapters.sh --check` when `AGENTS.md`, `.agents/` or a generated
+  copy changes.
 - `.github/pull_request_template.md` is what every PR body follows; `CHANGELOG.md` is written by
   `changelog.yml`, never by hand.
