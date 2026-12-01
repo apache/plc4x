@@ -48,7 +48,7 @@ Checking:
 
  java --version
 
-If you get output successfully, check that the version reported is at least Java 11.
+If you get output successfully, check that the version reported is at least Java 21.
 If you need to install or update Java.
 Unfortunately, this doesn't seem available via Chocolatey, but needs to be installed directly from a distribution.
 

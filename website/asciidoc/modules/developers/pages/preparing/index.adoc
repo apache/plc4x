@@ -40,15 +40,15 @@ These greatly depend on which parts you want to build.
 If you're just building the `Java` modules, these probably have the least demanding requirements.
 Also, should the `Go` parts generally work without any additional installations as the maven build should automatically pull the required packages.
 
-In order to build all Java parts of `PLC4X` you are required to have at least `Java 11` installed on your machine.
+In order to build all Java parts of `PLC4X` you are required to have at least `Java 21` installed on your machine.
 
-TIP: We have tested the build with Java 11 up to Java 21 (Latest version at the time of writing this document).
+TIP: We have tested the build with Java 21 up to Java 24 (the versions the CI builds with).
 
 If a new version comes out, please give us a little time to verify and handle any related issues.
 We'll probably fix them as soon as possible.
 However, in the past with Oracle's new release strategy, there have been a few bumps on the road.
 
-Also will PLC4X build with any Maven version starting with `Maven 3.6.0`.
+PLC4X needs `Maven 4.0.0-rc-5` or newer (the build enforces it); the `Maven-Wrapper` (`./mvnw`) downloads that version for you.
 
 [width=100%]
 |===
