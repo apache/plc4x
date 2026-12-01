@@ -872,6 +872,8 @@
 
             <!-- Agents exclude -->
             <inputExclude>AGENTS.md</inputExclude>
+            <!-- A single import line ("@AGENTS.md") that Claude Code loads into every session -->
+            <inputExclude>CLAUDE.md</inputExclude>
             <inputExclude>SECURITY.md</inputExclude>
             <inputExclude>THREAT-MODEL.md</inputExclude>
           </inputExcludes>
