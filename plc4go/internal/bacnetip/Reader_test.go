@@ -39,10 +39,9 @@ import (
 func newTestReader(t *testing.T) *Reader {
 	t.Helper()
 	return &Reader{
-		invokeIdGenerator:     &InvokeIdGenerator{},
-		maxSegmentsAccepted:   readWriteModel.MaxSegmentsAccepted_NUM_SEGMENTS_16,
-		maxApduLengthAccepted: readWriteModel.MaxApduLengthAccepted_NUM_OCTETS_1476,
-		log:                   zerolog.Nop(),
+		invokeIdGenerator: &InvokeIdGenerator{},
+		driverContext:     NewDriverContext(createDefaultConfiguration()),
+		log:               zerolog.Nop(),
 	}
 }
 
@@ -297,7 +296,7 @@ func TestReassembledSegments_RoundTrip(t *testing.T) {
 	seg0 := readWriteModel.NewAPDUComplexAck(true, true, 7, ptrU8(0), ptrU8(1), nil, nil, fullBytes[:split])
 	seg1 := readWriteModel.NewAPDUComplexAck(true, false, 7, ptrU8(1), ptrU8(1), nil, nil, fullBytes[split:])
 
-	r := NewInboundReassembler(7, 1)
+	r := NewInboundReassembler(7, 1, testMaxSegments, testMaxBytes)
 	ack0, err := r.AcceptSegment(seg0)
 	require.NoError(t, err)
 	require.NotNil(t, ack0)

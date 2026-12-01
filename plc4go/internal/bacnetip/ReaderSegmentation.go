@@ -46,11 +46,14 @@ func (m *Reader) reassembleSegmentedRead(ctx context.Context, readRequest apiMod
 	invokeId := first.GetOriginalInvokeId()
 
 	// Advertise a window size of 1 (ack every segment) — simplest and most
-	// broadly compatible; the reassembler echoes this in each SegmentAck.
-	reassembler := NewInboundReassembler(invokeId, 1)
+	// broadly compatible; the reassembler echoes this in each SegmentAck. The
+	// response may not exceed what the request advertised.
+	maxSegments, maxBytes := inboundLimits(m.driverContext.maxSegmentsAccepted, m.driverContext.maxApduLengthAccepted)
+	reassembler := NewInboundReassembler(invokeId, 1, maxSegments, maxBytes)
 
 	ack, err := reassembler.AcceptSegment(first)
 	if err != nil {
+		m.abortOnSegmentOverflow(ctx, invokeId, err)
 		m.failSegmentedRead(readRequest, result, errors.Wrap(err, "error accepting first segment"))
 		return
 	}
@@ -83,6 +86,7 @@ func (m *Reader) reassembleSegmentedRead(ctx context.Context, readRequest apiMod
 		case seg := <-segCh:
 			ack, err = reassembler.AcceptSegment(seg)
 			if err != nil {
+				m.abortOnSegmentOverflow(ctx, invokeId, err)
 				m.failSegmentedRead(readRequest, result, errors.Wrap(err, "error accepting segment"))
 				return
 			}
@@ -109,6 +113,21 @@ func (m *Reader) reassembleSegmentedRead(ctx context.Context, readRequest apiMod
 func (m *Reader) failSegmentedRead(readRequest apiModel.PlcReadRequest, result chan apiModel.PlcReadRequestResult, err error) {
 	m.log.Debug().Err(err).Msg("segmented read failed")
 	utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, err))
+}
+
+// abortOnSegmentOverflow tells the peer to stop sending segments when the
+// response outgrew what the request advertised (ASHRAE 135 clause 5.4: Abort
+// with reason buffer-overflow). Other reassembly errors leave the peer to time
+// out as before.
+func (m *Reader) abortOnSegmentOverflow(ctx context.Context, invokeId uint8, err error) {
+	if !errors.Is(err, errSegmentLimitExceeded) {
+		return
+	}
+	abort := readWriteModel.NewAPDUAbort(false, invokeId,
+		readWriteModel.NewBACnetAbortReasonTagged(1, readWriteModel.BACnetAbortReason_BUFFER_OVERFLOW, 0))
+	if sendErr := m.messageCodec.Send(ctx, "segmentAbort", wrapAPDU(abort, false, m.routedDest)); sendErr != nil {
+		m.log.Debug().Err(sendErr).Msg("error sending abort for oversized segmented response")
+	}
 }
 
 // expectSegment registers a one-shot expectation for the next segmented

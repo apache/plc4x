@@ -46,9 +46,6 @@ type Reader struct {
 	driverContext     DriverContext
 	routedDest        *routedDestination // nil for local-segment connections
 
-	maxSegmentsAccepted   readWriteModel.MaxSegmentsAccepted
-	maxApduLengthAccepted readWriteModel.MaxApduLengthAccepted
-
 	wg sync.WaitGroup // use to track spawned go routines
 
 	log zerolog.Logger
@@ -62,9 +59,6 @@ func NewReader(invokeIdGenerator *InvokeIdGenerator, messageCodec spi.MessageCod
 		tm:                tm,
 		driverContext:     driverContext,
 		routedDest:        routedDest,
-
-		maxSegmentsAccepted:   readWriteModel.MaxSegmentsAccepted_MORE_THAN_64_SEGMENTS,
-		maxApduLengthAccepted: readWriteModel.MaxApduLengthAccepted_NUM_OCTETS_1476,
 
 		log: customLogger,
 	}
@@ -130,8 +124,8 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 			false,
 			false,
 			true,
-			m.maxSegmentsAccepted,
-			m.maxApduLengthAccepted,
+			m.driverContext.maxSegmentsAccepted,
+			m.driverContext.maxApduLengthAccepted,
 			invokeId,
 			nil,
 			nil,

@@ -36,6 +36,13 @@ Bug Fixes
   SCR implementation, SPI Fly or a separate SLF4J provider.
   `feature:install plc4j-driver-<name>` is all a Karaf 4.4
   container needs. The build verifies each feature resolves.
+- plc4go BACnet/IP: a segmented read response is limited to the
+  segments and APDU size the read request advertised, and the
+  transaction is aborted (reason buffer-overflow) when a device
+  sends more. Read requests now advertise the configured
+  maxSegmentsAccepted (default 16) instead of "more than 64"; a
+  device that answers a large read with more segments needs a
+  higher maxSegmentsAccepted in the connection string.
 
 ==============================================================
 Apache PLC4X 1.0.0

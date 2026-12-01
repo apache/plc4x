@@ -34,27 +34,66 @@ import (
 // The reassembler does not parse — it simply collects bytes and tracks the
 // expected sequence number, returning a SegmentAck PDU the caller must transmit
 // after every received segment.
+//
+// The segment count and the size of the buffer are bounded by what the request
+// advertised (MaxSegmentsAccepted, MaxApduLengthAccepted): segments arrive from
+// the network, so a peer that keeps setting MoreFollows must not make the
+// buffer grow without limit.
 type inboundReassembler struct {
 	invokeId    uint8
 	expectedSeq uint8
 	buffer      []byte
 	windowSize  uint8 // actual window size we advertised in the original request
+	maxSegments int   // most segments accepted, from the advertised MaxSegmentsAccepted
+	maxBytes    int   // most payload bytes buffered across all segments
+	segments    int   // segments accepted so far
 	moreFollows bool
 	complete    bool
+	overflowed  bool
 }
+
+// errSegmentLimitExceeded is returned by AcceptSegment when a segment would
+// take the response past the advertised segment count or byte budget. The
+// caller aborts the transaction (BACnet Abort, reason buffer-overflow).
+var errSegmentLimitExceeded = errors.New("segmented response exceeds the advertised segment limit")
+
+// maxSegmentsUnspecified is the most segments accepted when the request
+// advertised MaxSegmentsAccepted as unspecified or more than 64: the largest
+// count the field can name, and the point where the 8-bit sequence number would
+// wrap.
+const maxSegmentsUnspecified = 255
 
 // NewInboundReassembler creates a fresh reassembler tracking the given invoke
 // id. windowSize is the actual window size we want to advertise back to the
 // publisher in each SegmentAck (often capped to 1 for simplicity until a real
-// device shows up that benefits from larger windows).
-func NewInboundReassembler(invokeId, windowSize uint8) *inboundReassembler {
+// device shows up that benefits from larger windows). maxSegments (0 means
+// unspecified) and maxBytes bound the response; inboundLimits derives both from
+// what the request advertised.
+func NewInboundReassembler(invokeId, windowSize, maxSegments uint8, maxBytes int) *inboundReassembler {
 	if windowSize == 0 {
 		windowSize = 1
 	}
-	return &inboundReassembler{
-		invokeId:   invokeId,
-		windowSize: windowSize,
+	segmentLimit := int(maxSegments)
+	if segmentLimit == 0 {
+		segmentLimit = maxSegmentsUnspecified
 	}
+	return &inboundReassembler{
+		invokeId:    invokeId,
+		windowSize:  windowSize,
+		maxSegments: segmentLimit,
+		maxBytes:    maxBytes,
+	}
+}
+
+// inboundLimits returns the segment count and byte budget for a segmented
+// response to a request that advertised the given MaxSegmentsAccepted and
+// MaxApduLengthAccepted.
+func inboundLimits(maxSegments model.MaxSegmentsAccepted, maxApdu model.MaxApduLengthAccepted) (uint8, int) {
+	segments := maxSegments.MaxSegments()
+	if segments == 0 {
+		segments = maxSegmentsUnspecified
+	}
+	return segments, int(segments) * int(maxApdu.NumberOfOctets())
 }
 
 // AcceptSegment consumes one APDUComplexAck segment. Returns the SegmentAck the
@@ -64,6 +103,9 @@ func NewInboundReassembler(invokeId, windowSize uint8) *inboundReassembler {
 // When the returned ack has Complete()=true the reassembler is finished and
 // Bytes() yields the concatenated payload.
 func (r *inboundReassembler) AcceptSegment(seg model.APDUComplexAck) (model.APDUSegmentAck, error) {
+	if r.overflowed {
+		return nil, errSegmentLimitExceeded
+	}
 	if !seg.GetSegmentedMessage() {
 		return nil, errors.New("non-segmented APDU passed to reassembler")
 	}
@@ -80,7 +122,14 @@ func (r *inboundReassembler) AcceptSegment(seg model.APDUComplexAck) (model.APDU
 		// the publisher restarts from the missing segment.
 		return model.NewAPDUSegmentAck(true, true, r.invokeId, r.expectedSeq, r.windowSize), errors.Errorf("out-of-order segment: got seq %d, expected %d", seq, r.expectedSeq)
 	}
-	r.buffer = append(r.buffer, seg.GetSegment()...)
+	payload := seg.GetSegment()
+	if r.segments >= r.maxSegments || len(payload) > r.maxBytes-len(r.buffer) {
+		r.overflowed = true
+		return nil, errors.Wrapf(errSegmentLimitExceeded, "segment %d of %d bytes after %d bytes (limits: %d segments, %d bytes)",
+			seq, len(payload), len(r.buffer), r.maxSegments, r.maxBytes)
+	}
+	r.buffer = append(r.buffer, payload...)
+	r.segments++
 	r.expectedSeq = seq + 1
 	r.moreFollows = seg.GetMoreFollows()
 	r.complete = !r.moreFollows
