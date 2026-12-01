@@ -514,7 +514,7 @@ collected here.
 | OPC UA `browse-max-references-per-node`, `browse-max-total-nodes`, `browse-max-depth` | 65536 / 1000000 / 64 *(documented)* | bounded by default; `0` disables a bound | A browse walks whatever tree the server describes, for as long as it describes one. These bound what a hostile or broken server can make one browse cost in memory and time; reaching a bound warns and returns what was found rather than failing. Setting any of them to `0` restores the unbounded behaviour. |
 | TLS transport `tls.verify`, `tls.ignore-common-name`, `tls.trust-store` | `true` / `false` / unset *(documented: `plc4j/transports/tls/.../TlsTransportConfiguration.java`)* | hardened defaults since 2026-08-24 | The transport now checks that the server certificate was issued for the host it connected to; `ignore-common-name` was declared but never consulted, so with `verify` on, any certificate from a trusted issuer was accepted for any host. `tls.trust-store` names the certificates to trust instead of the JVM's public authorities — previously the only way past a private CA was to turn verification off. `ignore-common-name=true` restores the old behaviour and logs a warning. |
 | ADS `PlcUsernamePasswordAuthentication` (when supplied)                                | unset (no AMS-route setup)                                                                                                                                                                                                                                                | operator-supplied                                                                                                                                                                                                          | When supplied, drives an AMS-route registration against the TwinCAT system using HTTP-style credentials *(documented: `plc4j/drivers/ads/.../AdsProtocolLogic.java`)*. The credentials are not protected by PLC4X on the wire; TwinCAT-side TLS is the device's responsibility.                   |
-| BACnet/IP `ede-file-path` / `ede-directory-path`                                       | unset                                                                                                                                                                                                                                                                     | operator-supplied                                                                                                                                                                                                          | If set, points at filesystem paths; standard file-permission rules apply. The BACnet/IP driver is itself out of model per §3 item 11; the knob is listed for completeness. |
+| BACnet/IP `ede-file-path` / `ede-directory-path`                                       | unset                                                                                                                                                                                                                                                                     | operator-supplied                                                                                                                                                                                                          | If set, points at filesystem paths; standard file-permission rules apply. The Java BACnet/IP driver is out of model per §3 item 11; the Go driver carries a green check and is in model. The file itself is operator-supplied (§3 item 12); the knob is listed for completeness. |
 | KNX `.knxproj` parser                                                                  | XXE / external-DTD / external-schema **disabled** *(documented: `EtsParser.java`)*                                                                                                                                                                                        | hardened — this is the safe defaults case                                                                                                                                                                                  | Reports of the shape "XXE in `.knxproj` parsing" are `KNOWN-NON-FINDING`.                                                                                                                                                                                                                         |
 | S7 `controller-type`                                                                   | unset (auto-discover via SZL)                                                                                                                                                                                                                                             | operator-supplied for Siemens LOGO compatibility                                                                                                                                                                           | Functional knob; not a security boundary.                                                                                                                                                                                                                                                         |
 | Modbus connection options (`unit-id`, byte order)                                      | per spec                                                                                                                                                                                                                                                                  | functional knobs                                                                                                                                                                                                           | not security boundaries.                                                                                                                                                                                                                                                                          |
@@ -606,7 +606,12 @@ against release *N* is triaged against the model as it stood at *N*).
   the element count a tag address may name, a plausibility check on
   declared frame lengths before the transport waits for them, and a
   bound on what the raw-socket capture may leave queued. A parser that
-  cannot make progress now reports rather than looping.
+  cannot make progress now reports rather than looping. A response that
+  arrives in several messages is bounded by what the driver negotiated
+  or advertised for it, not only per message: the Go BACnet/IP driver
+  accepts a segmented response only up to the `maxSegmentsAccepted`
+  and APDU size its request advertised, and aborts the transaction
+  beyond that.
 - **PLC4X provides no per-call rate limit or backpressure on the API
   side** — if the embedding application calls `read` in a hot loop, the
   driver will issue as many requests as the underlying transport allows
@@ -717,6 +722,14 @@ of the security work is delegated to the integrator (§10).
   — heap / stack corruption, OOB read/write, use-after-free.
 - **Severity**: **security-critical** (the OT network is the §7 primary
   adversary), `VALID` per §13.
+- **Across messages** *(maintainer: Sebastian Rühl, 2026-12-01)*: the
+  bound covers what a driver accumulates over several messages —
+  reassembly of segments, fragments or chunks, a multi-frame response —
+  not only one message. That each datagram is small does not bound the
+  sum; the sum is bounded by what the driver negotiated or advertised
+  to the peer (S7 PDU size, OPC UA chunk limits, BACnet
+  `maxSegmentsAccepted` × APDU size), and a peer that sends past it
+  ends the exchange with an error.
 - *(inferred — §14 Q11; partly documented since 2026-08-24)*. **This is
   still the most reachable §8 property for a scan target**, but it is no
   longer an untested aspiration: every generated parser refuses more
@@ -1357,6 +1370,11 @@ specific drivers where this property has been deliberately weakened
 rewrite each connection allocates a fixed-length ring-buffer (length
 varying per protocol), preventing the "huge fake message → huge
 allocation" class of issue. *(maps to §4 reachability, §8 P4, §11a)*
+
+**Follow-up (maintainer — Sebastian Rühl, 2026-12-01):** the ring
+buffer bounds one message. P4 also covers state a driver accumulates
+across messages, such as segment reassembly where every datagram is
+small; see "Across messages" under §8 P4.
 
 **Q17.** OPC UA secure-channel implementation correctness — §8 P1 /
 P2 / P7. Are these properties tested against the cited reference
