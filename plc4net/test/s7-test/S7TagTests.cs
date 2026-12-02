@@ -352,6 +352,22 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal((byte)1, S7Connection.ToAddress(tag).BitAddress);
         }
 
+        [Fact]
+        public void A_counter_can_be_constructed_without_parsing_an_address()
+        {
+            var parsed = S7Tag.Parse("%C9[0..2]:COUNTER");
+            var constructed = S7Tag.ForCounter(MemoryArea.COUNTERS, 0, 9, 3);
+
+            Assert.Equal(parsed.ToString(), constructed.ToString());
+            Assert.Equal(parsed.SizeInBytes, constructed.SizeInBytes);
+            Assert.Equal(S7Connection.ToAddress(parsed).ByteAddress,
+                S7Connection.ToAddress(constructed).ByteAddress);
+            Assert.Throws<PlcInvalidFieldException>(() =>
+                S7Tag.ForCounter(MemoryArea.COUNTERS, 0, -1));
+            Assert.Throws<PlcInvalidFieldException>(() =>
+                S7Tag.ForCounter(MemoryArea.FLAGS_MARKERS, 0, 9));
+        }
+
         [Theory]
         [InlineData("%C5:WORD")]
         [InlineData("%T0:WORD")]

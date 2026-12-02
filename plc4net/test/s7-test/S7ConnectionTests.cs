@@ -956,6 +956,55 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public async Task Alarm_indication_in_the_same_batch_as_subscribe_ack_is_delivered()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var acknowledgement = S7Frames.Dt(S7Frames.UserData(2,
+                Hex("000112081284020000000000"), Hex("FF0900050000090000")));
+            var indication = S7Frames.Dt(S7Frames.UserData(0,
+                Hex("0001120412041207"), Hex("FF09000A24120210203000010100")));
+            var cpu = new FakeCpu(transport, acknowledgement.Concat(indication).ToArray());
+
+            var subscription = await connection.SubscribeAlarmsAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var reader = subscription.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+            Assert.True(await reader.MoveNextAsync());
+            Assert.IsType<S7PayloadAlarmS>(reader.Current);
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_resubscribe_waits_for_the_previous_abort_ack()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var firstCpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                null);
+            var first = await connection.SubscribeAlarmsAsync();
+            var abort = first.DisposeAsync().AsTask();
+            await firstCpu.Running;
+
+            var next = connection.SubscribeAlarmsAsync();
+            var secondCpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))));
+            transport.InjectTestData(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+
+            await abort;
+            var second = await next;
+            await secondCpu.Running;
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200800"))), firstCpu.Requests[1]);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(4,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200900"))), secondCpu.Requests[0]);
+            Assert.NotSame(first, second);
+        }
+
+        [Fact]
         public async Task Native_cyclic_subscription_receives_a_push_and_unsubscribes()
         {
             var transport = Ready();
@@ -1010,6 +1059,26 @@ namespace org.apache.plc4net.drivers.s7.test
                 break;
             }
             await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Cyclic_push_in_the_same_batch_as_subscribe_ack_is_delivered()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var acknowledgement = S7Frames.Dt(S7Frames.UserData(2,
+                Hex("000112081282010700000000"), Hex("FF090000")));
+            var push = S7Frames.Dt(S7Frames.UserData(0,
+                Hex("000112081202010700000000"), Hex("FF0900080001FF0500101234")));
+            var cpu = new FakeCpu(transport, acknowledgement.Concat(push).ToArray());
+
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var reader = subscription.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+            Assert.True(await reader.MoveNextAsync());
+            Assert.Equal(0x1234, reader.Current.GetInt());
             await cpu.Running;
         }
 
@@ -1178,6 +1247,35 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public void Closing_and_disposing_twice_is_safe()
+        {
+            var connection = ConnectQuietly(Ready());
+
+            connection.Close();
+            connection.Close();
+            connection.Dispose();
+            connection.Dispose();
+            connection.Close();
+        }
+
+        [Fact]
+        public async Task Native_subscription_completes_when_the_transport_disconnects()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport, S7Frames.Dt(S7Frames.UserData(2,
+                Hex("000112081282010700000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            await cpu.Running;
+
+            transport.Close();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var reader = subscription.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+            Assert.False(await reader.MoveNextAsync());
+        }
+
+        [Fact]
         public async Task A_numeric_array_range_reads_and_writes_every_element()
         {
             var transport = Ready();
@@ -1298,6 +1396,51 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x09, data)), cpu.Requests[1]);
         }
 
+        [Fact]
+        public async Task Large_wstring_array_elements_split_across_multiple_PDUs()
+        {
+            var transport = Ready(128);
+            using var connection = ConnectQuietly(transport);
+            var first = new byte[204];
+            var second = new byte[204];
+            first[1] = second[1] = 100;
+            first[3] = second[3] = 1;
+            first[5] = (byte)'A';
+            second[5] = (byte)'B';
+            var data = first.Concat(second).ToArray();
+            var replies = new List<byte[]?>();
+            for (var i = 0; i < 4; i++)
+            {
+                var offset = i < 2 ? 0 : 204;
+                offset += i % 2 == 0 ? 0 : 110;
+                var length = i % 2 == 0 ? 110 : 94;
+                replies.Add(S7Frames.ReadAck((ushort)(i + 2),
+                    (0xFF, 0x04, data[offset..(offset + length)])));
+            }
+            for (var i = 0; i < 5; i++)
+                replies.Add(S7Frames.WriteAck((ushort)(i + 6), 0xFF));
+            var cpu = new FakeCpu(transport, replies.ToArray());
+            const string address = "%DB1:0[0..1]:WSTRING(100)";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(new[] { "A", "B" },
+                read.GetList().Select(value => value.GetString()).ToArray());
+            var write = await WriteAsync(connection, address, new[] { "A", "B" });
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            Assert.Equal(9, cpu.Requests.Count);
+            for (var i = 0; i < 5; i++)
+            {
+                var offset = i * 100;
+                var count = Math.Min(100, data.Length - offset);
+                var item = S7Frames.AddressItem(0x02, 1, DataBlocks, offset, 0);
+                item[5] = (byte)count;
+                Assert.Equal(S7Frames.WriteRequest((ushort)(i + 6), new[] { item },
+                    (0x04, data[offset..(offset + count)])), cpu.Requests[i + 4]);
+            }
+        }
+
         [Theory]
         [InlineData("LINT", "FFFFFFFFFFFFFFFE", -2L)]
         [InlineData("ULINT", "FFFFFFFFFFFFFFFF", ulong.MaxValue)]
@@ -1329,6 +1472,16 @@ namespace org.apache.plc4net.drivers.s7.test
             item[5] = 8;
             Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
             Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x04, Hex(wireHex))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public void Decimal_LINT_values_keep_every_integer_bit()
+        {
+            var tag = S7Tag.Parse("%DB1:0:LINT");
+
+            Assert.Equal(Hex("0020000000000001"),
+                S7Connection.EncodeValue(tag, 9007199254740993m));
+            Assert.Throws<FormatException>(() => S7Connection.EncodeValue(tag, 1.5m));
         }
 
         [Theory]
@@ -1433,6 +1586,21 @@ namespace org.apache.plc4net.drivers.s7.test
             };
 
             var response = await WriteAsync(connection, "%DB1:0:" + type, value);
+
+            Assert.Equal(PlcResponseCode.InvalidDatatype, response.GetResponseCode("v"));
+            Assert.Empty(transport.GetAllWrittenData());
+        }
+
+        [Theory]
+        [InlineData("LDT")]
+        [InlineData("DATE_AND_LTIME")]
+        public async Task Pre_epoch_fractional_long_dates_are_rejected_before_send(string type)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+
+            var response = await WriteAsync(connection, "%DB1:0:" + type,
+                new DateTime(1969, 12, 31, 23, 59, 59, 500));
 
             Assert.Equal(PlcResponseCode.InvalidDatatype, response.GetResponseCode("v"));
             Assert.Empty(transport.GetAllWrittenData());

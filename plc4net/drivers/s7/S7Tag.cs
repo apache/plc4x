@@ -52,8 +52,8 @@ namespace org.apache.plc4net.drivers.s7
     /// a <c>REAL</c>.
     /// </para>
     /// <para>
-    /// Counters, timers and local data are not supported here yet; they are rejected rather
-    /// than read as something else. Fixed-length STRING and WSTRING are supported only in data blocks.
+    /// Timers and local data are not supported here yet; they are rejected rather
+    /// than read as something else. STRING and WSTRING are supported only in data blocks.
     /// </para>
     /// </remarks>
     public sealed class S7Tag : IPlcTag
@@ -136,6 +136,16 @@ namespace org.apache.plc4net.drivers.s7
             TransportSize dataType, int? stringLength, ushort quantity, bool explicitRange)
             : this(area, dbNumber, byteOffset, bitOffset, dataType, stringLength, quantity, explicitRange, false)
         {
+        }
+
+        /// <summary>Creates a numbered S7 counter tag in the counter area or a data block.</summary>
+        public static S7Tag ForCounter(MemoryArea area, int dbNumber, int counterNumber,
+            ushort quantity = 1)
+        {
+            if (area != MemoryArea.COUNTERS && area != MemoryArea.DATA_BLOCKS)
+                throw new PlcInvalidFieldException("An S7 counter belongs to the counter area or a data block.");
+            return new S7Tag(area, dbNumber, counterNumber, 0,
+                TransportSize.COUNTER, null, quantity, quantity > 1, true);
         }
 
         private S7Tag(

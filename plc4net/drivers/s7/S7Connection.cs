@@ -117,9 +117,15 @@ namespace org.apache.plc4net.drivers.s7
         private readonly S7MessageCodec _codec;
         private readonly PollingSubscriptionManager _subscriptions;
         private readonly ConcurrentDictionary<byte, S7CyclicSubscription> _nativeSubscriptions = new();
+        private readonly Dictionary<byte, S7PayloadUserDataItemCyclicServicesPush> _earlyCyclicPushes = new();
+        private readonly object _earlyCyclicLock = new();
+        private readonly SemaphoreSlim _alarmLifecycleGate = new SemaphoreSlim(1, 1);
         private readonly CancellationTokenSource _nativeStop = new();
         private Task? _nativePump;
         private S7AlarmSubscription? _alarmSubscription;
+        private int _pendingCyclicSubscriptions;
+        private int _closed;
+        private int _disposed;
 
         // Set by an async transport's read thread. The exchange loop owns clearing it.
         private TaskCompletionSource<bool>? _dataArrival;
@@ -443,28 +449,60 @@ namespace org.apache.plc4net.drivers.s7
         public async Task<S7AlarmSubscription> SubscribeAlarmsAsync(
             bool alarm8 = false, CancellationToken cancellationToken = default)
         {
-            if (Volatile.Read(ref _alarmSubscription) != null)
-                throw new InvalidOperationException("This S7 connection already has an alarm subscription.");
-            var response = await SendAlarmSubscriptionAsync(alarm8, false, cancellationToken)
-                .ConfigureAwait(false);
-            ValidateAlarmSubscriptionResponse(response);
-            var subscription = new S7AlarmSubscription(this, alarm8);
-            if (Interlocked.CompareExchange(ref _alarmSubscription, subscription, null) != null)
-                throw new InvalidOperationException("This S7 connection already has an alarm subscription.");
-            lock (_nativeSubscriptions)
-                _nativePump ??= Task.Run(RunNativePumpAsync);
-            return subscription;
+            await _alarmLifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _closed) != 0)
+                    throw new S7DriverException("The S7 connection is closed.");
+                if (Volatile.Read(ref _alarmSubscription) != null)
+                    throw new InvalidOperationException("This S7 connection already has an alarm subscription.");
+                // Register before the exchange: the acknowledgement and first indication may
+                // arrive in the same transport read and be decoded in one pass.
+                var subscription = new S7AlarmSubscription(this, alarm8);
+                Volatile.Write(ref _alarmSubscription, subscription);
+                try
+                {
+                    var response = await SendAlarmSubscriptionAsync(alarm8, false, cancellationToken)
+                        .ConfigureAwait(false);
+                    ValidateAlarmSubscriptionResponse(response);
+                    if (Volatile.Read(ref _closed) != 0)
+                        throw new S7DriverException("The S7 connection is closed.");
+                    lock (_nativeSubscriptions)
+                        _nativePump ??= Task.Run(RunNativePumpAsync);
+                    return subscription;
+                }
+                catch
+                {
+                    Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
+                    subscription.Complete();
+                    throw;
+                }
+            }
+            finally { _alarmLifecycleGate.Release(); }
         }
 
         internal async Task UnsubscribeAlarmsAsync(S7AlarmSubscription subscription)
         {
-            if (!ReferenceEquals(
-                    Interlocked.CompareExchange(ref _alarmSubscription, null, subscription), subscription) ||
-                !TransportInstance.IsOpen)
-                return;
-            var response = await SendAlarmSubscriptionAsync(subscription.Alarm8, true, CancellationToken.None)
-                .ConfigureAwait(false);
-            ValidateAlarmSubscriptionResponse(response);
+            await _alarmLifecycleGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (!ReferenceEquals(Volatile.Read(ref _alarmSubscription), subscription))
+                    return;
+                try
+                {
+                    if (TransportInstance.IsOpen)
+                    {
+                        var response = await SendAlarmSubscriptionAsync(subscription.Alarm8, true,
+                            CancellationToken.None).ConfigureAwait(false);
+                        ValidateAlarmSubscriptionResponse(response);
+                    }
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
+                }
+            }
+            finally { _alarmLifecycleGate.Release(); }
         }
 
         private async Task<S7Response> SendAlarmSubscriptionAsync(
@@ -531,32 +569,53 @@ namespace org.apache.plc4net.drivers.s7
                 }));
             if (request.GetLengthInBytes() > PduLength)
                 throw new S7DriverException("The S7 cyclic-subscribe request exceeds the negotiated PDU.");
-            var response = await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
-            if (response.HasError || response.UserData?.Parameter is not S7ParameterUserData parameter ||
-                response.UserData.Payload is not S7PayloadUserData payload ||
-                parameter.Items.Count != 1 || payload.Items.Count != 1 ||
-                parameter.Items[0] is not S7ParameterUserDataItemCPUFunctions function ||
-                function.CpuFunctionType != 8 || function.CpuFunctionGroup != 2 ||
-                function.CpuSubfunction != 1 || function.ErrorCode.GetValueOrDefault() != 0 ||
-                payload.Items[0].ReturnCode != DataTransportErrorCode.OK ||
-                payload.Items[0] is not (S7PayloadUserDataItemCyclicServicesSubscribeResponse or
-                    S7PayloadUserDataItemCyclicServicesSubscribeEmptyResponse))
-                throw new S7DriverException("The S7 cyclic-subscribe response was refused or malformed.");
-            IPlcValue? initialValue = null;
-            if (payload.Items[0] is S7PayloadUserDataItemCyclicServicesSubscribeResponse initial)
+            if (Volatile.Read(ref _closed) != 0)
+                throw new S7DriverException("The S7 connection is closed.");
+            Interlocked.Increment(ref _pendingCyclicSubscriptions);
+            try
             {
-                if (initial.Items.Count != 1 || initial.Items[0].ReturnCode != DataTransportErrorCode.OK)
-                    throw new S7DriverException("The S7 cyclic-subscribe initial value is missing or invalid.");
-                initialValue = ParseValue(tag, initial.Items[0].Data.ToArray());
+                var response = await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
+                if (response.HasError || response.UserData?.Parameter is not S7ParameterUserData parameter ||
+                    response.UserData.Payload is not S7PayloadUserData payload ||
+                    parameter.Items.Count != 1 || payload.Items.Count != 1 ||
+                    parameter.Items[0] is not S7ParameterUserDataItemCPUFunctions function ||
+                    function.CpuFunctionType != 8 || function.CpuFunctionGroup != 2 ||
+                    function.CpuSubfunction != 1 || function.ErrorCode.GetValueOrDefault() != 0 ||
+                    payload.Items[0].ReturnCode != DataTransportErrorCode.OK ||
+                    payload.Items[0] is not (S7PayloadUserDataItemCyclicServicesSubscribeResponse or
+                        S7PayloadUserDataItemCyclicServicesSubscribeEmptyResponse))
+                    throw new S7DriverException("The S7 cyclic-subscribe response was refused or malformed.");
+                IPlcValue? initialValue = null;
+                if (payload.Items[0] is S7PayloadUserDataItemCyclicServicesSubscribeResponse initial)
+                {
+                    if (initial.Items.Count != 1 || initial.Items[0].ReturnCode != DataTransportErrorCode.OK)
+                        throw new S7DriverException("The S7 cyclic-subscribe initial value is missing or invalid.");
+                    initialValue = ParseValue(tag, initial.Items[0].Data.ToArray());
+                }
+                var subscription = new S7CyclicSubscription(this, function.SequenceNumber, tag);
+                lock (_earlyCyclicLock)
+                {
+                    if (Volatile.Read(ref _closed) != 0)
+                        throw new S7DriverException("The S7 connection is closed.");
+                    if (!_nativeSubscriptions.TryAdd(subscription.JobId, subscription))
+                        throw new S7DriverException("The PLC reused an active S7 cyclic job ID.");
+                    if (initialValue != null)
+                        subscription.Publish(initialValue);
+                    if (_earlyCyclicPushes.Remove(subscription.JobId, out var early))
+                        PublishCyclicValue(subscription, early);
+                }
+                lock (_nativeSubscriptions)
+                    _nativePump ??= Task.Run(RunNativePumpAsync);
+                return subscription;
             }
-            var subscription = new S7CyclicSubscription(this, function.SequenceNumber, tag);
-            if (!_nativeSubscriptions.TryAdd(subscription.JobId, subscription))
-                throw new S7DriverException("The PLC reused an active S7 cyclic job ID.");
-            if (initialValue != null)
-                subscription.Publish(initialValue);
-            lock (_nativeSubscriptions)
-                _nativePump ??= Task.Run(RunNativePumpAsync);
-            return subscription;
+            finally
+            {
+                lock (_earlyCyclicLock)
+                {
+                    if (Interlocked.Decrement(ref _pendingCyclicSubscriptions) == 0)
+                        _earlyCyclicPushes.Clear();
+                }
+            }
         }
 
         private static (TimeBase Base, byte Factor) CyclicInterval(TimeSpan interval)
@@ -608,11 +667,17 @@ namespace org.apache.plc4net.drivers.s7
 
         public override void Close()
         {
+            if (Interlocked.Exchange(ref _closed, 1) != 0)
+                return;
             _nativeStop.Cancel();
             Interlocked.Exchange(ref _alarmSubscription, null)?.Complete();
-            foreach (var subscription in _nativeSubscriptions.Values)
-                subscription.Complete();
-            _nativeSubscriptions.Clear();
+            lock (_earlyCyclicLock)
+            {
+                foreach (var subscription in _nativeSubscriptions.Values)
+                    subscription.Complete();
+                _nativeSubscriptions.Clear();
+                _earlyCyclicPushes.Clear();
+            }
             _subscriptions.DisposeAsync().AsTask().GetAwaiter().GetResult();
             base.Close();
         }
@@ -705,20 +770,31 @@ namespace org.apache.plc4net.drivers.s7
                 payload.Items.Count != 1 ||
                 payload.Items[0] is not S7PayloadUserDataItemCyclicServicesPush push)
                 return false;
-            if (_nativeSubscriptions.TryGetValue(function.SequenceNumber, out var subscription) &&
-                push.ReturnCode == DataTransportErrorCode.OK && push.Items.Count == 1 &&
+            if (push.ReturnCode == DataTransportErrorCode.OK && push.Items.Count == 1 &&
                 push.Items[0].ReturnCode == DataTransportErrorCode.OK)
             {
-                try
+                lock (_earlyCyclicLock)
                 {
-                    subscription.Publish(ParseValue(subscription.Tag, push.Items[0].Data.ToArray()));
-                }
-                catch (Exception ex) when (ex is S7DriverException || ex is ParseException)
-                {
-                    Logger.LogWarning(ex, "S7 cyclic push for job {JobId} is malformed", function.SequenceNumber);
+                    if (_nativeSubscriptions.TryGetValue(function.SequenceNumber, out var subscription))
+                        PublishCyclicValue(subscription, push);
+                    else if (Volatile.Read(ref _pendingCyclicSubscriptions) > 0)
+                        _earlyCyclicPushes[function.SequenceNumber] = push;
                 }
             }
             return true;
+        }
+
+        private void PublishCyclicValue(S7CyclicSubscription subscription,
+            S7PayloadUserDataItemCyclicServicesPush push)
+        {
+            try
+            {
+                subscription.Publish(ParseValue(subscription.Tag, push.Items[0].Data.ToArray()));
+            }
+            catch (Exception ex) when (ex is S7DriverException || ex is ParseException)
+            {
+                Logger.LogWarning(ex, "S7 cyclic push for job {JobId} is malformed", subscription.JobId);
+            }
         }
 
         private bool TryPublishNativeAlarm(S7MessageUserData message)
@@ -740,14 +816,26 @@ namespace org.apache.plc4net.drivers.s7
 
         private async Task RunNativePumpAsync()
         {
+            var disconnected = false;
             try
             {
                 while (!_nativeStop.IsCancellationRequested)
                 {
+                    if (!TransportInstance.IsOpen)
+                    {
+                        disconnected = true;
+                        break;
+                    }
                     await _exchangeGate.WaitAsync(_nativeStop.Token).ConfigureAwait(false);
                     try
                     {
                         _codec.ProcessIncomingData();
+                    }
+                    catch (MessageCodecException ex) when (!TransportInstance.IsOpen ||
+                        ex.InnerException is TransportException)
+                    {
+                        disconnected = true;
+                        break;
                     }
                     catch (MessageCodecException ex)
                     {
@@ -759,6 +847,20 @@ namespace org.apache.plc4net.drivers.s7
                 }
             }
             catch (OperationCanceledException) when (_nativeStop.IsCancellationRequested) { }
+            finally
+            {
+                if (disconnected)
+                {
+                    Interlocked.Exchange(ref _alarmSubscription, null)?.Complete();
+                    lock (_earlyCyclicLock)
+                    {
+                        foreach (var subscription in _nativeSubscriptions.Values)
+                            subscription.Complete();
+                        _nativeSubscriptions.Clear();
+                        _earlyCyclicPushes.Clear();
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -872,20 +974,18 @@ namespace org.apache.plc4net.drivers.s7
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (!disposing || Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            _nativeStop.Cancel();
+            _nativePump?.GetAwaiter().GetResult();
+            if (TransportInstance is IAsyncTransportInstance asyncTransport)
             {
-                _nativeStop.Cancel();
-                _nativePump?.GetAwaiter().GetResult();
-                if (TransportInstance is IAsyncTransportInstance asyncTransport)
-                {
-                    asyncTransport.RemoveDataListener();
-                    asyncTransport.RemoveDisconnectListener();
-                }
-                _exchangeGate.Dispose();
+                asyncTransport.RemoveDataListener();
+                asyncTransport.RemoveDisconnectListener();
             }
             base.Dispose(disposing);
-            if (disposing)
-                _nativeStop.Dispose();
+            _exchangeGate.Dispose();
+            _nativeStop.Dispose();
         }
 
         // ── Jobs ───────────────────────────────────────────────
@@ -1022,7 +1122,18 @@ namespace org.apache.plc4net.drivers.s7
             }
 
             foreach (var (name, tag) in split)
-                results[name] = await ReadArrayChunksAsync(tag, cancellationToken).ConfigureAwait(false);
+            {
+                try
+                {
+                    results[name] = await ReadArrayChunksAsync(tag, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "S7 array read of {TagName} failed", name);
+                    results[name] = new DefaultPlcTagErrorItem<IPlcValue>(MapException(ex));
+                }
+            }
 
             foreach (var (name, tag) in strings)
             {
@@ -1112,6 +1223,20 @@ namespace org.apache.plc4net.drivers.s7
         {
             var capacity = PduLength - AckSize - DataItemHeaderSize;
             var values = new List<IPlcValue>(tag.Quantity);
+            if (tag.StringLength.HasValue && tag.SizeInBytes / tag.Quantity > capacity)
+            {
+                var elementSize = tag.SizeInBytes / tag.Quantity;
+                for (var i = 0; i < tag.Quantity; i++)
+                {
+                    var element = new S7Tag(tag.Area, tag.DbNumber,
+                        tag.ByteOffset + i * elementSize, 0, tag.DataType, tag.StringLength);
+                    var result = await ReadStringAsync(element, cancellationToken).ConfigureAwait(false);
+                    if (result.Code != PlcResponseCode.Ok)
+                        return result;
+                    values.Add(result.Value!);
+                }
+                return new DefaultPlcResponseItem<IPlcValue>(PlcResponseCode.Ok, new PlcList(values));
+            }
             for (var offset = 0; offset < tag.Quantity;)
             {
                 var count = ChunkCount(tag, offset, capacity);
@@ -1317,6 +1442,8 @@ namespace org.apache.plc4net.drivers.s7
                     {
                         var data = EncodeValue(tag, value);
                         var capacity = PduLength - JobSize - AddressItemSize - DataItemHeaderSize;
+                        if (capacity < 1)
+                            throw new S7DriverException("The negotiated S7 PDU cannot hold a write item.");
                         if (tag.StringLength.HasValue && !tag.ExplicitRange && data.Length > capacity)
                         {
                             // The string layout is a contiguous byte range. Preserve the
@@ -1335,10 +1462,25 @@ namespace org.apache.plc4net.drivers.s7
                         }
                         if (tag.ExplicitRange && data.Length > capacity)
                         {
+                            var elementSize = tag.SizeInBytes / tag.Quantity;
+                            if (tag.StringLength.HasValue && elementSize > capacity)
+                            {
+                                for (var offset = 0; offset < data.Length;)
+                                {
+                                    var count = Math.Min(capacity, data.Length - offset);
+                                    var part = new byte[count];
+                                    Array.Copy(data, offset, part, 0, count);
+                                    var chunk = new S7Tag(tag.Area, tag.DbNumber,
+                                        tag.ByteOffset + offset, 0, TransportSize.BYTE,
+                                        null, checked((ushort)count), true);
+                                    work.Add((name, chunk, part));
+                                    offset += count;
+                                }
+                                continue;
+                            }
                             for (var offset = 0; offset < tag.Quantity;)
                             {
                                 var count = ChunkCount(tag, offset, capacity);
-                                var elementSize = tag.SizeInBytes / tag.Quantity;
                                 var size = count * elementSize;
                                 var part = new byte[size];
                                 Array.Copy(data, offset * elementSize, part, 0, size);
@@ -1648,7 +1790,8 @@ namespace org.apache.plc4net.drivers.s7
                         {
                             var seconds = (longDateTime.GetDateTime().Ticks - DateTime.UnixEpoch.Ticks) /
                                 TimeSpan.TicksPerSecond;
-                            if (seconds < 0 || (decimal)seconds * 1_000_000_000 +
+                            if (longDateTime.GetDateTime().Ticks < DateTime.UnixEpoch.Ticks ||
+                                (decimal)seconds * 1_000_000_000 +
                                 longDateTime.GetNanosecondsOfSecond() > ulong.MaxValue)
                                 throw new InvalidCastException("An S7 DATE_AND_LTIME must fit the 64-bit Unix nanosecond range.");
                         }
@@ -1697,8 +1840,10 @@ namespace org.apache.plc4net.drivers.s7
                     return WholeNumber(f);
                 case double d:
                     return WholeNumber(d);
-                case decimal m:
-                    return WholeNumber((double)m);
+                case decimal m when m == decimal.Truncate(m):
+                    return checked((long)m);
+                case decimal _:
+                    throw new FormatException("An integer must be whole.");
                 case ulong u:
                     return checked((long)u);
                 case string s:
