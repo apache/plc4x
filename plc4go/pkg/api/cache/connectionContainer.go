@@ -48,7 +48,8 @@ type connectionContainer struct {
 	// released is closed once the lease that was out when the container got closed came back
 	// and its connection was closed.
 	released chan struct{}
-	// wg tracks the reconnects the container started itself.
+	// wg tracks the reconnects the container started itself and those of leases given back
+	// invalid, which run on the goroutine of the lease holder.
 	wg sync.WaitGroup
 	// The current state of this connection.
 	state cachedPlcConnectionState
@@ -458,6 +459,11 @@ func (c *connectionContainer) returnConnection(ctx context.Context, newState cac
 			c.lock.Unlock()
 			return c.returnToClosed()
 		}
+		// The reconnect runs on the caller's goroutine but counts as one the container started,
+		// so close waits for it. close waits for c.wg only after it set closed, so this Add
+		// happens before that Wait.
+		c.wg.Add(1)
+		defer c.wg.Done()
 		stale := c.connection
 		c.connection = nil
 		c.lock.Unlock()

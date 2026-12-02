@@ -457,3 +457,43 @@ func Test_plcConnectionCache_Close_waitsForAReturnInFlightAtTheDeadline(t *testi
 		assert.Equal(t, int32(1), connection.closes.Load())
 	})
 }
+
+// The reconnect for a lease given back invalid ran on the lease holder's goroutine, outside the
+// container's tracking: Close returned at the maximum wait time while it was still under way.
+func Test_plcConnectionCache_Close_waitsForTheReconnectOfAnInvalidReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		manager := &fakeDriverManager{}
+		cache := newFakeCache(t, manager, WithMaxWaitTime(time.Minute))
+		lease, err := cache.GetConnection(t.Context(), "fake://a")
+		require.NoError(t, err)
+		stale := manager.opened()[0]
+		stale.closing = make(chan struct{})
+		manager.connect = func(ctx context.Context) error { return ctx.Err() }
+
+		lease.(*plcConnectionLease).Invalidate()
+		returned := make(chan struct{})
+		go func() {
+			defer close(returned)
+			_ = lease.Close()
+		}()
+		synctest.Wait() // the lease holder closes the stale connection before reconnecting
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			assert.NoError(t, cache.Close())
+		}()
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Error("Close returned while the reconnect of an invalid lease was under way")
+		default:
+		}
+
+		close(stale.closing)
+		<-returned
+		<-closed
+		assert.Equal(t, int32(1), stale.closes.Load())
+		assert.Len(t, manager.opened(), 1, "Close cancels the reconnect: no connection may be opened")
+	})
+}
