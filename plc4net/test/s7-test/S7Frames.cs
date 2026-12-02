@@ -50,6 +50,9 @@ namespace org.apache.plc4net.drivers.s7.test
         /// <summary>The S7 message of a job: ten header bytes, the parameter, the data.</summary>
         public static byte[] Job(ushort reference, byte[] parameter, byte[] data) => Message(0x01, reference, parameter, data, false);
 
+        public static byte[] UserData(ushort reference, byte[] parameter, byte[] data)
+            => Message(0x07, reference, parameter, data, false);
+
         /// <summary>An acknowledgement with data (message type 3): twelve header bytes, the parameter, the data.</summary>
         public static byte[] AckData(ushort reference, byte[] parameter, byte[] data, byte errorClass = 0, byte errorCode = 0)
             => Message(0x03, reference, parameter, data, true, errorClass, errorCode);

@@ -120,6 +120,7 @@ namespace org.apache.plc4net.drivers.s7
         private TaskCompletionSource<bool>? _dataArrival;
         private int _tpduReference;
         private ushort _expectedTpduReference;
+        private bool _expectedUserData;
         private S7Response? _response;
 
         public S7Connection(ConnectionString connectionString, ITransportInstance transport)
@@ -346,6 +347,58 @@ namespace org.apache.plc4net.drivers.s7
                 throw new S7DriverException($"S7 ping failed: {response.GetResponseCode("ping")}.");
         }
 
+        /// <summary>Lists block numbers using the S7 UserData block-functions service.</summary>
+        public async Task<IReadOnlyList<int>> ListBlocksOfTypeAsync(
+            string blockType, CancellationToken cancellationToken = default)
+        {
+            var code = blockType?.ToUpperInvariant() switch
+            {
+                "OB" => 0x3038,
+                "DB" => 0x3041,
+                "SDB" => 0x3042,
+                "FC" => 0x3043,
+                "SFC" => 0x3044,
+                "FB" => 0x3045,
+                "SFB" => 0x3046,
+                _ => throw new ArgumentException("Unknown S7 block type.", nameof(blockType))
+            };
+            var reference = NextTpduReference();
+            var parameter = new S7ParameterUserData(new List<S7ParameterUserDataItem>
+            {
+                new S7ParameterUserDataItemCPUFunctions(0x11, 0x04, 0x03, 0x02, 0,
+                    null, null, null)
+            });
+            var payload = new S7PayloadUserData(new List<S7PayloadUserDataItem>
+            {
+                new S7PayloadUserDataItemCpuFunctionListBlocksOfTypeRequest(
+                    DataTransportErrorCode.OK, DataTransportSize.OCTET_STRING, 2, (ushort)code)
+            });
+            var request = new S7MessageUserData(reference, parameter, payload);
+            if (request.GetLengthInBytes() > PduLength)
+                throw new S7DriverException("The S7 block-list request exceeds the negotiated PDU.");
+            var response = await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
+            if (response.HasError)
+                throw new S7DriverException("The S7 block-list request was refused.");
+            if (response.UserData?.Parameter is not S7ParameterUserData responseParameter ||
+                response.UserData.Payload is not S7PayloadUserData responsePayload ||
+                responseParameter.Items.Count != 1 || responsePayload.Items.Count != 1 ||
+                responseParameter.Items[0] is not S7ParameterUserDataItemCPUFunctions function ||
+                function.CpuFunctionType != 0x08 || function.CpuFunctionGroup != 0x03 ||
+                function.CpuSubfunction != 0x02 || function.ErrorCode.GetValueOrDefault() != 0 ||
+                responsePayload.Items[0] is not S7PayloadUserDataItemCpuFunctionListBlocksOfTypeResponse blocks ||
+                blocks.ReturnCode != DataTransportErrorCode.OK ||
+                blocks.TransportSize != DataTransportSize.OCTET_STRING ||
+                blocks.DataLength != blocks.Items.Length || blocks.Items.Length % 4 != 0)
+                throw new S7DriverException("The S7 block-list response is malformed or reports an error.");
+            var numbers = new List<int>(blocks.Items.Length / 4);
+            for (var i = 0; i < blocks.Items.Length; i += 4)
+                numbers.Add((blocks.Items[i] << 8) | blocks.Items[i + 1]);
+            return numbers;
+        }
+
+        public Task<IReadOnlyList<int>> ListDataBlocksAsync(CancellationToken cancellationToken = default)
+            => ListBlocksOfTypeAsync("DB", cancellationToken);
+
         public override void Close()
         {
             _subscriptions.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -357,18 +410,21 @@ namespace org.apache.plc4net.drivers.s7
         /// <summary>The parts of an acknowledgement that the driver acts on.</summary>
         private sealed class S7Response
         {
-            public S7Response(byte errorClass, byte errorCode, S7Parameter? parameter, S7Payload? payload)
+            public S7Response(byte errorClass, byte errorCode, S7Parameter? parameter, S7Payload? payload,
+                S7MessageUserData? userData = null)
             {
                 ErrorClass = errorClass;
                 ErrorCode = errorCode;
                 Parameter = parameter;
                 Payload = payload;
+                UserData = userData;
             }
 
             public byte ErrorClass { get; }
             public byte ErrorCode { get; }
             public S7Parameter? Parameter { get; }
             public S7Payload? Payload { get; }
+            public S7MessageUserData? UserData { get; }
 
             /// <summary>The CPU refused the whole job: the error class and code of the header.</summary>
             public bool HasError => ErrorClass != 0x00 || ErrorCode != 0x00;
@@ -395,6 +451,10 @@ namespace org.apache.plc4net.drivers.s7
                     reference = ack.TpduReference;
                     response = new S7Response(ack.ErrorClass, ack.ErrorCode, ack.Parameter, ack.Payload);
                     break;
+                case S7MessageUserData userData:
+                    reference = userData.TpduReference;
+                    response = new S7Response(0, 0, userData.Parameter, userData.Payload, userData);
+                    break;
                 default:
                     Logger.LogDebug("S7: ignored a {Type}, which no job of ours is waiting for", message.GetType().Name);
                     return;
@@ -406,6 +466,13 @@ namespace org.apache.plc4net.drivers.s7
                 Logger.LogDebug(
                     "S7: discarded a stale answer (TPDU reference {Got}, waiting for {Want})",
                     reference, _expectedTpduReference);
+                return;
+            }
+            if (_expectedUserData
+                ? message is not S7MessageUserData && !response.HasError
+                : message is S7MessageUserData)
+            {
+                Logger.LogDebug("S7: ignored an unexpected response type for TPDU reference {Reference}", reference);
                 return;
             }
             _response = response;
@@ -422,6 +489,7 @@ namespace org.apache.plc4net.drivers.s7
             try
             {
                 _expectedTpduReference = reference;
+                _expectedUserData = request is S7MessageUserData;
                 _response = null;
 
                 _codec.Send(request);

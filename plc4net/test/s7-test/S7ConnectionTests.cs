@@ -846,6 +846,38 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public async Task Block_browse_uses_the_userdata_service_and_parses_block_numbers()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var parameter = Hex("000112081283020000000000");
+            var payload = Hex("FF0900080001000000070000");
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2, parameter, payload)));
+
+            var numbers = await connection.ListDataBlocksAsync();
+            await cpu.Running;
+
+            Assert.Equal(new[] { 1, 7 }, numbers);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411430200"), Hex("FF0900023041"))), cpu.Requests[0]);
+        }
+
+        [Theory]
+        [InlineData("000112081283020000000000", "FF0900050001000000")]
+        [InlineData("000112081283020000000001", "FF09000400010000")]
+        public async Task Block_browse_rejects_a_malformed_response(string parameterHex, string payloadHex)
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2, Hex(parameterHex), Hex(payloadHex))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.ListDataBlocksAsync());
+            await cpu.Running;
+        }
+
+        [Fact]
         public async Task A_write_to_a_flag_word_puts_the_value_big_endian_on_the_wire()
         {
             // Spelled out in bytes, not rebuilt from the tag: job header, parameter, one data item.
