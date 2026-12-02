@@ -52,7 +52,7 @@ namespace org.apache.plc4net.drivers.s7
     /// a <c>REAL</c>.
     /// </para>
     /// <para>
-    /// Counters, timers and the other memory areas are not supported here yet; they are rejected rather
+    /// Counters, timers and local data are not supported here yet; they are rejected rather
     /// than read as something else. Fixed-length STRING and WSTRING are supported only in data blocks.
     /// </para>
     /// </remarks>
@@ -138,10 +138,11 @@ namespace org.apache.plc4net.drivers.s7
             if (quantity == 0)
                 throw new PlcInvalidFieldException("An S7 array must contain at least one element.");
             if (area != MemoryArea.DATA_BLOCKS && area != MemoryArea.INPUTS
-                && area != MemoryArea.OUTPUTS && area != MemoryArea.FLAGS_MARKERS)
+                && area != MemoryArea.OUTPUTS && area != MemoryArea.FLAGS_MARKERS
+                && area != MemoryArea.DIRECT_PERIPHERAL_ACCESS)
             {
                 throw new PlcInvalidFieldException(
-                    $"The memory area {area} is not supported yet; supported: data blocks, inputs, outputs and flags.");
+                    $"The memory area {area} is not supported yet; supported: data blocks, inputs, outputs, flags and direct peripheral access.");
             }
             if (!SupportedTypes.Contains(dataType) && dataType != TransportSize.STRING
                 && dataType != TransportSize.WSTRING)
@@ -275,7 +276,7 @@ namespace org.apache.plc4net.drivers.s7
             throw new PlcInvalidFieldException(
                 $"'{tagAddress}' is not a supported S7 tag address. Expected " +
                 "%DB{block}.DB{X|B|W|D}{byte}[.{bit}]:{TYPE}, %DB{block}:{byte}[.{bit}]:{TYPE} or " +
-                "%{I|Q|M}[X|B|W|D]{byte}[.{bit}]:{TYPE}, for example %DB1.DBW10:INT or %M0.0:BOOL; " +
+                "%{I|Q|M|D}[X|B|W|D]{byte}[.{bit}]:{TYPE}, for example %DB1.DBW10:INT or %M0.0:BOOL; " +
                 "a data-block string uses %DB{block}:{byte}:STRING({length}) or :WSTRING({length}). The other memory areas " +
                 "are not supported yet.");
         }
@@ -353,9 +354,11 @@ namespace org.apache.plc4net.drivers.s7
                     return MemoryArea.OUTPUTS;
                 case "M":
                     return MemoryArea.FLAGS_MARKERS;
+                case "D":
+                    return MemoryArea.DIRECT_PERIPHERAL_ACCESS;
                 default:
                     throw new PlcInvalidFieldException(
-                        $"The memory area '{letter}' is not supported yet; supported: DB, I, Q and M.");
+                        $"The memory area '{letter}' is not supported yet; supported: DB, I, Q, M and D.");
             }
         }
 
@@ -403,6 +406,8 @@ namespace org.apache.plc4net.drivers.s7
                     return $"%I{ByteOffset}{bit}{selection}:{type}";
                 case MemoryArea.OUTPUTS:
                     return $"%Q{ByteOffset}{bit}{selection}:{type}";
+                case MemoryArea.DIRECT_PERIPHERAL_ACCESS:
+                    return $"%D{ByteOffset}{bit}{selection}:{type}";
                 default:
                     return $"%M{ByteOffset}{bit}{selection}:{type}";
             }

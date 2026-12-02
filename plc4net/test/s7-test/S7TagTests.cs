@@ -51,6 +51,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%M10.3:BOOL", MemoryArea.FLAGS_MARKERS, 0, 10, 3, TransportSize.BOOL)]
         [InlineData("%MD12:REAL", MemoryArea.FLAGS_MARKERS, 0, 12, 0, TransportSize.REAL)]
         [InlineData("%M20:INT", MemoryArea.FLAGS_MARKERS, 0, 20, 0, TransportSize.INT)]
+        [InlineData("%DW10:WORD", MemoryArea.DIRECT_PERIPHERAL_ACCESS, 0, 10, 0, TransportSize.WORD)]
         [InlineData("%DB65535.DBW65534:INT", MemoryArea.DATA_BLOCKS, 65535, 65534, 0, TransportSize.INT)]
         [InlineData("%DB1:0:LINT", MemoryArea.DATA_BLOCKS, 1, 0, 0, TransportSize.LINT)]
         [InlineData("%DB1:8:ULINT", MemoryArea.DATA_BLOCKS, 1, 8, 0, TransportSize.ULINT)]
@@ -306,7 +307,6 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%T0:WORD")]
         [InlineData("%PIW0:WORD")]
         [InlineData("%L0.0:BOOL")]
-        [InlineData("%D10:INT")]
         public void The_other_memory_areas_are_refused_with_an_explanation(string address)
         {
             var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));

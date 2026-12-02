@@ -42,6 +42,7 @@ namespace org.apache.plc4net.drivers.s7.test
     /// </summary>
     public class S7ConnectionTests
     {
+        private const byte DirectPeripheralAccess = 0x80;
         private const byte Inputs = 0x81;
         private const byte Outputs = 0x82;
         private const byte Flags = 0x83;
@@ -225,6 +226,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%MW30:WORD", 0x04, 0, Flags, 30, 0, 2, 0x04)]
         [InlineData("%QD4:DWORD", 0x06, 0, Outputs, 4, 0, 4, 0x04)]
         [InlineData("%IB2:BYTE", 0x02, 0, Inputs, 2, 0, 1, 0x04)]
+        [InlineData("%DW10:WORD", 0x04, 0, DirectPeripheralAccess, 10, 0, 2, 0x04)]
         public async Task A_read_asks_for_the_address_with_the_transport_size_of_the_type(
             string address, byte transportSize, ushort block, byte area, int byteOffset, int bitOffset,
             int dataBytes, byte answerSize)
@@ -672,6 +674,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1.DBB1:SINT", -2, 0x02, 0x04, "FE")]
         [InlineData("%DB1.DBB1:USINT", 254, 0x02, 0x04, "FE")]
         [InlineData("%QW4:WORD", 48879, 0x04, 0x04, "BEEF")]
+        [InlineData("%DW10:WORD", 48879, 0x04, 0x04, "BEEF")]
         [InlineData("%DB1.DBD4:DWORD", 3735928559L, 0x06, 0x04, "DEADBEEF")]
         [InlineData("%DB1.DBD4:DINT", -200, 0x07, 0x05, "FFFFFF38")]
         [InlineData("%DB1.DBD4:UDINT", 4294967096L, 0x07, 0x05, "FFFFFF38")]
@@ -683,7 +686,8 @@ namespace org.apache.plc4net.drivers.s7.test
             var connection = ConnectQuietly(transport);
             transport.InjectTestData(S7Frames.WriteAck(2, 0xFF));
             var tag = S7Tag.Parse(address);
-            var area = tag.Area == MemoryArea.DATA_BLOCKS ? DataBlocks
+            var area = tag.Area == MemoryArea.DIRECT_PERIPHERAL_ACCESS ? DirectPeripheralAccess
+                : tag.Area == MemoryArea.DATA_BLOCKS ? DataBlocks
                 : tag.Area == MemoryArea.OUTPUTS ? Outputs
                 : tag.Area == MemoryArea.INPUTS ? Inputs : Flags;
 
