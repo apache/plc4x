@@ -917,6 +917,104 @@ namespace org.apache.plc4net.drivers.s7.test
                 (0x05, Hex("000400050006"))), cpu.Requests[1]);
         }
 
+        [Fact]
+        public async Task A_bool_array_reads_packed_bits_and_writes_only_selected_bits()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex("4005"))),
+                S7Frames.WriteAck(3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF));
+            const string address = "%DB1.DBX16.6[0..4]:BOOL";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(new[] { true, false, true, false, true },
+                read.GetList().Select(value => value.GetBool()).ToArray());
+            var write = await WriteAsync(connection, address,
+                new[] { true, false, true, false, true });
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var readItem = S7Frames.AddressItem(0x02, 1, DataBlocks, 16, 0);
+            readItem[5] = 2;
+            Assert.Equal(S7Frames.ReadRequest(2, readItem), cpu.Requests[0]);
+            var bits = new[] { (16, 6), (16, 7), (17, 0), (17, 1), (17, 2) }
+                .Select(bit => S7Frames.AddressItem(0x01, 1, DataBlocks, bit.Item1, bit.Item2)).ToArray();
+            Assert.Equal(S7Frames.WriteRequest(3, bits,
+                (0x03, Hex("01")), (0x03, Hex("00")), (0x03, Hex("01")),
+                (0x03, Hex("00")), (0x03, Hex("01"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_failed_bool_array_item_is_not_hidden_by_later_successes()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            transport.InjectTestData(S7Frames.WriteAck(2, 0x03, 0xFF, 0xFF));
+
+            var response = await WriteAsync(connection, "%M0.5[0..2]:BOOL",
+                new[] { true, false, true });
+
+            Assert.Equal(PlcResponseCode.AccessDenied, response.GetResponseCode("v"));
+        }
+
+        [Fact]
+        public async Task A_large_array_is_split_for_read_and_write_at_the_PDU_boundary()
+        {
+            var transport = Ready(240);
+            using var connection = ConnectQuietly(transport);
+            var bytes = Enumerable.Range(0, 230).Select(i => (byte)i).ToArray();
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, bytes[..222])),
+                S7Frames.ReadAck(3, (0xFF, 0x04, bytes[222..])),
+                S7Frames.WriteAck(4, 0xFF),
+                S7Frames.WriteAck(5, 0xFF));
+            const string address = "%DB1.DBB0[0..229]:BYTE";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(bytes, read.GetList().Select(value => value.GetByte()).ToArray());
+            var write = await WriteAsync(connection, address, bytes);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var firstRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            firstRead[5] = 222;
+            var secondRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 222, 0);
+            secondRead[5] = 8;
+            Assert.Equal(S7Frames.ReadRequest(2, firstRead), cpu.Requests[0]);
+            Assert.Equal(S7Frames.ReadRequest(3, secondRead), cpu.Requests[1]);
+            var firstWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            firstWrite[5] = 212;
+            var secondWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 212, 0);
+            secondWrite[5] = 18;
+            Assert.Equal(S7Frames.WriteRequest(4, new[] { firstWrite }, (0x04, bytes[..212])), cpu.Requests[2]);
+            Assert.Equal(S7Frames.WriteRequest(5, new[] { secondWrite }, (0x04, bytes[212..])), cpu.Requests[3]);
+        }
+
+        [Fact]
+        public async Task A_fixed_string_array_reads_and_writes_each_header_and_value()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var data = Hex("0402486900000402596F0000");
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x09, data)),
+                S7Frames.WriteAck(3, 0xFF));
+            const string address = "%DB1:10[1..2]:STRING(4)";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(new[] { "Hi", "Yo" },
+                read.GetList().Select(value => value.GetString()).ToArray());
+            var write = await WriteAsync(connection, address, new[] { "Hi", "Yo" });
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x03, 1, DataBlocks, 16, 0);
+            item[5] = 12;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x09, data)), cpu.Requests[1]);
+        }
+
         [Theory]
         [InlineData("CHAR", 0x03, "41")]
         [InlineData("WCHAR", 0x13, "0041")]

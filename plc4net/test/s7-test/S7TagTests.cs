@@ -240,10 +240,39 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1.DBW10[65536]:INT")]
         [InlineData("%DB1.DBW65534[0..1]:INT")]
         [InlineData("%DB1.DBW10[1,2]:INT")]
-        [InlineData("%DB1.DBX0.0[0..1]:BOOL")]
+        [InlineData("%DB1.DBX65535.7[0..1]:BOOL")]
         public void Invalid_or_unsupported_array_selection_is_rejected(string address)
         {
             Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
+        }
+
+        [Fact]
+        public void Bool_array_selection_counts_bits_across_byte_boundaries()
+        {
+            var tag = S7Tag.Parse("%DB1.DBX16.6[1..5]:BOOL");
+            Assert.Equal(16, tag.ByteOffset);
+            Assert.Equal((byte)7, tag.BitOffset);
+            Assert.Equal((ushort)5, tag.Quantity);
+            Assert.Equal(2, tag.SizeInBytes);
+            Assert.True(tag.ExplicitRange);
+            Assert.Equal(tag.ToString(), S7Tag.Parse(tag.ToString()).ToString());
+
+            var single = S7Tag.Parse("%DB1.DBX16.6[3]:BOOL");
+            Assert.Equal(17, single.ByteOffset);
+            Assert.Equal((byte)1, single.BitOffset);
+            Assert.False(single.ExplicitRange);
+        }
+
+        [Theory]
+        [InlineData("STRING", 6)]
+        [InlineData("WSTRING", 12)]
+        public void Fixed_string_arrays_use_the_complete_element_stride(string type, int stride)
+        {
+            var tag = S7Tag.Parse($"%DB1:10[1..2]:{type}(4)");
+            Assert.Equal(10 + stride, tag.ByteOffset);
+            Assert.Equal((ushort)2, tag.Quantity);
+            Assert.Equal(2 * stride, tag.SizeInBytes);
+            Assert.Equal(tag.ToString(), S7Tag.Parse(tag.ToString()).ToString());
         }
 
         [Theory]

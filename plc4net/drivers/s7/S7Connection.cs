@@ -599,13 +599,14 @@ namespace org.apache.plc4net.drivers.s7
             // Fixed strings are addressed by their complete byte representation, including
             // the length header, using CHAR transport elements.
             var isString = tag.DataType == TransportSize.STRING || tag.DataType == TransportSize.WSTRING;
+            var isBoolArray = tag.DataType == TransportSize.BOOL && tag.ExplicitRange;
             return new S7AddressAny(
-                isString ? TransportSize.CHAR : tag.DataType,
-                isString ? checked((ushort)tag.SizeInBytes) : tag.Quantity,
+                isString ? TransportSize.CHAR : isBoolArray ? TransportSize.BYTE : tag.DataType,
+                isString || isBoolArray ? checked((ushort)tag.SizeInBytes) : tag.Quantity,
                 (ushort)tag.DbNumber,
                 tag.Area,
                 (ushort)tag.ByteOffset,
-                tag.BitOffset);
+                isBoolArray ? (byte)0 : tag.BitOffset);
         }
 
         // ── PlcReader ──────────────────────────────────────────
@@ -615,12 +616,16 @@ namespace org.apache.plc4net.drivers.s7
         {
             var results = new Dictionary<string, PlcResponseItem<IPlcValue>>();
             var work = new List<(string Name, S7Tag Tag)>();
+            var split = new List<(string Name, S7Tag Tag)>();
 
             foreach (var name in request.TagNames)
             {
                 if (request.GetTagByName(name) is S7Tag tag)
                 {
-                    work.Add((name, tag));
+                    if (tag.ExplicitRange && tag.SizeInBytes > PduLength - AckSize - DataItemHeaderSize)
+                        split.Add((name, tag));
+                    else
+                        work.Add((name, tag));
                 }
                 else
                 {
@@ -652,7 +657,54 @@ namespace org.apache.plc4net.drivers.s7
                 }
             }
 
+            foreach (var (name, tag) in split)
+                results[name] = await ReadArrayChunksAsync(tag, cancellationToken).ConfigureAwait(false);
+
             return new DefaultPlcReadResponse(request, results);
+        }
+
+        private async Task<PlcResponseItem<IPlcValue>> ReadArrayChunksAsync(
+            S7Tag tag, CancellationToken cancellationToken)
+        {
+            var capacity = PduLength - AckSize - DataItemHeaderSize;
+            var values = new List<IPlcValue>(tag.Quantity);
+            for (var offset = 0; offset < tag.Quantity;)
+            {
+                var count = ChunkCount(tag, offset, capacity);
+                var chunk = ChunkTag(tag, offset, count);
+                var fields = new Dictionary<string, PlcTagItem<IPlcTag>>
+                {
+                    ["chunk"] = new DefaultPlcTagItem<IPlcTag>("chunk", chunk)
+                };
+                var response = (DefaultPlcReadResponse)await Read(
+                    new DefaultPlcReadRequest(this, fields), cancellationToken).ConfigureAwait(false);
+                var code = response.GetResponseCode("chunk");
+                if (code != PlcResponseCode.Ok)
+                    return new DefaultPlcTagErrorItem<IPlcValue>(code);
+                values.AddRange(response.GetValue("chunk")!.GetList());
+                offset += count;
+            }
+            return new DefaultPlcResponseItem<IPlcValue>(PlcResponseCode.Ok, new PlcList(values));
+        }
+
+        private static int ChunkCount(S7Tag tag, int offset, int capacity)
+        {
+            var available = tag.DataType == TransportSize.BOOL
+                ? capacity * 8 - (tag.BitOffset + offset) % 8
+                : capacity / (tag.SizeInBytes / tag.Quantity);
+            if (available < 1)
+                throw new S7DriverException($"An S7 {tag.DataType} item cannot fit in the negotiated PDU.");
+            return Math.Min(tag.Quantity - offset, available);
+        }
+
+        private static S7Tag ChunkTag(S7Tag tag, int offset, int count)
+        {
+            var bit = tag.BitOffset + offset;
+            return new S7Tag(tag.Area, tag.DbNumber,
+                tag.ByteOffset + (tag.DataType == TransportSize.BOOL
+                    ? bit / 8 : offset * (tag.SizeInBytes / tag.Quantity)),
+                tag.DataType == TransportSize.BOOL ? (byte)(bit % 8) : (byte)0,
+                tag.DataType, tag.StringLength, checked((ushort)count), true);
         }
 
         private async Task ReadJobAsync(
@@ -730,7 +782,16 @@ namespace org.apache.plc4net.drivers.s7
                 return ParseElement(tag, new ReadBuffer(data));
 
             var values = new List<IPlcValue>(tag.Quantity);
-            var elementSize = tag.DataType.GetSizeInBytes();
+            if (tag.DataType == TransportSize.BOOL)
+            {
+                for (var i = 0; i < tag.Quantity; i++)
+                {
+                    var bit = tag.BitOffset + i;
+                    values.Add(new PlcBOOL((data[bit / 8] & (1 << (bit % 8))) != 0));
+                }
+                return new PlcList(values);
+            }
+            var elementSize = tag.SizeInBytes / tag.Quantity;
             for (var i = 0; i < tag.Quantity; i++)
                 values.Add(ParseElement(tag, new ReadBuffer(data, i * elementSize, elementSize)));
             return new PlcList(values);
@@ -773,7 +834,41 @@ namespace org.apache.plc4net.drivers.s7
                 // reaches the CPU.
                 try
                 {
-                    work.Add((name, tag, EncodeValue(tag, value)));
+                    if (tag.DataType == TransportSize.BOOL && tag.ExplicitRange)
+                    {
+                        // Write each selected bit with BIT transport so adjacent bits survive.
+                        // Prepare every item before adding any of them to the outgoing work.
+                        var values = ArrayItems(value, tag.Quantity);
+                        var pieces = new List<(string Name, S7Tag Tag, byte[] Data)>(values.Length);
+                        for (var i = 0; i < values.Length; i++)
+                        {
+                            var bit = tag.BitOffset + i;
+                            var scalar = new S7Tag(tag.Area, tag.DbNumber,
+                                tag.ByteOffset + bit / 8, (byte)(bit % 8), TransportSize.BOOL);
+                            pieces.Add((name, scalar, EncodeValue(scalar, values[i])));
+                        }
+                        work.AddRange(pieces);
+                    }
+                    else
+                    {
+                        var data = EncodeValue(tag, value);
+                        var capacity = PduLength - JobSize - AddressItemSize - DataItemHeaderSize;
+                        if (tag.ExplicitRange && data.Length > capacity)
+                        {
+                            for (var offset = 0; offset < tag.Quantity;)
+                            {
+                                var count = ChunkCount(tag, offset, capacity);
+                                var elementSize = tag.SizeInBytes / tag.Quantity;
+                                var size = count * elementSize;
+                                var part = new byte[size];
+                                Array.Copy(data, offset * elementSize, part, 0, size);
+                                work.Add((name, ChunkTag(tag, offset, count), part));
+                                offset += count;
+                            }
+                        }
+                        else
+                            work.Add((name, tag, data));
+                    }
                 }
                 catch (Exception ex) when (ex is FormatException || ex is InvalidCastException || ex is OverflowException)
                 {
@@ -801,7 +896,7 @@ namespace org.apache.plc4net.drivers.s7
                     var code = MapException(ex);
                     foreach (var (name, _, _) in items)
                     {
-                        codes[name] = code;
+                        RecordCode(codes, name, code);
                     }
                 }
             }
@@ -833,7 +928,7 @@ namespace org.apache.plc4net.drivers.s7
                 var refused = MapHeaderError(response.ErrorClass, response.ErrorCode);
                 foreach (var (name, _, _) in items)
                 {
-                    codes[name] = refused;
+                    RecordCode(codes, name, refused);
                 }
                 return;
             }
@@ -846,12 +941,19 @@ namespace org.apache.plc4net.drivers.s7
 
             for (var i = 0; i < items.Count; i++)
             {
-                codes[items[i].Name] = i >= payload.Items.Count
+                var code = i >= payload.Items.Count
                     ? PlcResponseCode.InternalError
                     : payload.Items[i].ReturnCode == DataTransportErrorCode.OK
                         ? PlcResponseCode.Ok
                         : MapReturnCode(payload.Items[i].ReturnCode);
+                RecordCode(codes, items[i].Name, code);
             }
+        }
+
+        private static void RecordCode(Dictionary<string, PlcResponseCode> codes, string name, PlcResponseCode code)
+        {
+            if (!codes.TryGetValue(name, out var previous) || previous == PlcResponseCode.Ok)
+                codes[name] = code;
         }
 
         /// <summary>
@@ -865,13 +967,7 @@ namespace org.apache.plc4net.drivers.s7
         {
             if (tag.ExplicitRange)
             {
-                var values = value is IPlcValue plc && plc.IsList()
-                    ? plc.GetList().Cast<object>().ToArray()
-                    : value is IEnumerable sequence && value is not string
-                        ? sequence.Cast<object>().ToArray()
-                        : new[] { value };
-                if (values.Length != tag.Quantity)
-                    throw new InvalidCastException($"The S7 array needs {tag.Quantity} values, but got {values.Length}.");
+                var values = ArrayItems(value, tag.Quantity);
                 var scalar = new S7Tag(tag.Area, tag.DbNumber, tag.ByteOffset,
                     tag.BitOffset, tag.DataType, tag.StringLength);
                 var bytes = new List<byte>(tag.SizeInBytes);
@@ -944,6 +1040,18 @@ namespace org.apache.plc4net.drivers.s7
                 ControllerType.ANY,
                 tag.StringLength ?? 0);
             return buffer.GetBytes();
+        }
+
+        private static object[] ArrayItems(object value, ushort quantity)
+        {
+            var values = value is IPlcValue plc && plc.IsList()
+                ? plc.GetList().Cast<object>().ToArray()
+                : value is IEnumerable sequence && value is not string
+                    ? sequence.Cast<object>().ToArray()
+                    : new[] { value };
+            if (values.Length != quantity)
+                throw new InvalidCastException($"The S7 array needs {quantity} values, but got {values.Length}.");
+            return values;
         }
 
         private static string ToStringValue(object value)

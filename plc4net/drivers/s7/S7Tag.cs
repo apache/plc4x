@@ -52,7 +52,7 @@ namespace org.apache.plc4net.drivers.s7
     /// a <c>REAL</c>.
     /// </para>
     /// <para>
-    /// BOOL and string array selections, the 64-bit types, the date and time types, counters,
+    /// The 64-bit types, the date and time types, counters,
     /// timers and the other memory areas are not supported here yet; they are rejected rather
     /// than read as something else. Fixed-length STRING and WSTRING are supported only in data blocks.
     /// </para>
@@ -122,9 +122,6 @@ namespace org.apache.plc4net.drivers.s7
         {
             if (quantity == 0)
                 throw new PlcInvalidFieldException("An S7 array must contain at least one element.");
-            if ((quantity != 1 || explicitRange) &&
-                (dataType == TransportSize.BOOL || dataType == TransportSize.STRING || dataType == TransportSize.WSTRING))
-                throw new PlcInvalidFieldException("S7 BOOL and string array selections are not supported yet.");
             if (area != MemoryArea.DATA_BLOCKS && area != MemoryArea.INPUTS
                 && area != MemoryArea.OUTPUTS && area != MemoryArea.FLAGS_MARKERS)
             {
@@ -150,7 +147,8 @@ namespace org.apache.plc4net.drivers.s7
                 {
                     throw new PlcInvalidFieldException("An S7 STRING or WSTRING cannot have a bit offset.");
                 }
-                var sizeInBytes = (stringLength.Value + 2) * (dataType == TransportSize.WSTRING ? 2 : 1);
+                var sizeInBytes = (stringLength.Value + 2) *
+                    (dataType == TransportSize.WSTRING ? 2 : 1) * quantity;
                 if (byteOffset > MaxByteOffset - (sizeInBytes - 1))
                 {
                     throw new PlcInvalidFieldException(
@@ -177,7 +175,9 @@ namespace org.apache.plc4net.drivers.s7
                     $"The S7 byte offset must be between 0 and {MaxByteOffset}, but was {byteOffset}.");
             }
             if ((quantity != 1 || explicitRange) &&
-                (long)byteOffset + (long)quantity * dataType.GetSizeInBytes() > MaxByteOffset + 1L)
+                (long)byteOffset + (dataType == TransportSize.BOOL
+                    ? ((long)bitOffset + quantity + 7) / 8
+                    : (long)quantity * dataType.GetSizeInBytes()) > MaxByteOffset + 1L)
                 throw new PlcInvalidFieldException("The S7 array extends past the addressable byte range.");
             if (bitOffset > 7 || (dataType != TransportSize.BOOL && bitOffset != 0))
             {
@@ -216,8 +216,10 @@ namespace org.apache.plc4net.drivers.s7
 
         /// <summary>The bytes the value takes on the wire, including a string's length header.</summary>
         public int SizeInBytes => StringLength.HasValue
-            ? (StringLength.Value + 2) * (DataType == TransportSize.WSTRING ? 2 : 1)
-            : DataType.GetSizeInBytes() * Quantity;
+            ? (StringLength.Value + 2) * (DataType == TransportSize.WSTRING ? 2 : 1) * Quantity
+            : DataType == TransportSize.BOOL && ExplicitRange
+                ? (BitOffset + Quantity + 7) / 8
+                : DataType.GetSizeInBytes() * Quantity;
 
         /// <summary>
         /// Parses a tag address such as <c>%DB1.DBW10:INT</c> or <c>%M0.0:BOOL</c>.
@@ -264,6 +266,20 @@ namespace org.apache.plc4net.drivers.s7
         {
             var dataType = TypeOf(match.Groups["type"].Value);
             var byteOffset = int.Parse(match.Groups["byte"].Value, CultureInfo.InvariantCulture);
+            int? stringLength = null;
+            if (match.Groups["stringLength"].Success)
+            {
+                if (dataType != TransportSize.STRING && dataType != TransportSize.WSTRING)
+                    throw new PlcInvalidFieldException($"'{match.Value}': a length is supported only for STRING or WSTRING.");
+                stringLength = int.Parse(match.Groups["stringLength"].Value, CultureInfo.InvariantCulture);
+            }
+            else if (dataType == TransportSize.STRING || dataType == TransportSize.WSTRING)
+                throw new PlcInvalidFieldException($"'{match.Value}': STRING and WSTRING need a declared length, as in :STRING(10).");
+            byte bitOffset = 0;
+            if (match.Groups["bit"].Success)
+                bitOffset = byte.Parse(match.Groups["bit"].Value, CultureInfo.InvariantCulture);
+            else if (dataType == TransportSize.BOOL)
+                throw new PlcInvalidFieldException($"'{match.Value}': a BOOL needs a bit offset, as in %M0.0:BOOL.");
             ushort quantity = 1;
             var explicitRange = false;
             if (match.Groups["array"].Success)
@@ -280,40 +296,22 @@ namespace org.apache.plc4net.drivers.s7
                     !int.TryParse(selection.Groups["end"].Value, NumberStyles.None,
                         CultureInfo.InvariantCulture, out end))
                     throw new PlcInvalidFieldException($"'{match.Value}': invalid array selection.");
-                if (end < start || (long)end - start + 1 > ushort.MaxValue ||
-                    dataType == TransportSize.BOOL || dataType == TransportSize.STRING ||
-                    dataType == TransportSize.WSTRING)
+                if (end < start || (long)end - start + 1 > ushort.MaxValue)
                     throw new PlcInvalidFieldException($"'{match.Value}': array selection is not supported for this type or range.");
                 quantity = checked((ushort)((long)end - start + 1));
-                var resolved = (long)byteOffset + (long)start * dataType.GetSizeInBytes();
+                var firstBit = (long)bitOffset + start;
+                var elementSize = stringLength.HasValue
+                    ? (stringLength.Value + 2) * (dataType == TransportSize.WSTRING ? 2 : 1)
+                    : dataType.GetSizeInBytes();
+                var resolved = (long)byteOffset + (dataType == TransportSize.BOOL
+                    ? firstBit / 8
+                    : (long)start * elementSize);
                 if (resolved > MaxByteOffset)
                     throw new PlcInvalidFieldException($"'{match.Value}': array selection exceeds the addressable byte range.");
                 byteOffset = (int)resolved;
+                if (dataType == TransportSize.BOOL)
+                    bitOffset = (byte)(firstBit % 8);
             }
-            int? stringLength = null;
-            if (match.Groups["stringLength"].Success)
-            {
-                if (dataType != TransportSize.STRING && dataType != TransportSize.WSTRING)
-                {
-                    throw new PlcInvalidFieldException($"'{match.Value}': a length is supported only for STRING or WSTRING.");
-                }
-                stringLength = int.Parse(match.Groups["stringLength"].Value, CultureInfo.InvariantCulture);
-            }
-            else if (dataType == TransportSize.STRING || dataType == TransportSize.WSTRING)
-            {
-                throw new PlcInvalidFieldException($"'{match.Value}': STRING and WSTRING need a declared length, as in :STRING(10).");
-            }
-
-            byte bitOffset = 0;
-            if (match.Groups["bit"].Success)
-            {
-                bitOffset = byte.Parse(match.Groups["bit"].Value, CultureInfo.InvariantCulture);
-            }
-            else if (dataType == TransportSize.BOOL)
-            {
-                throw new PlcInvalidFieldException($"'{match.Value}': a BOOL needs a bit offset, as in %M0.0:BOOL.");
-            }
-
             var size = match.Groups["size"];
             if (size.Success && size.Length > 0
                 && char.ToUpperInvariant(size.Value[0]) != (char)dataType.GetShortName())
