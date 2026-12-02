@@ -43,6 +43,12 @@ Bug Fixes
   maxSegmentsAccepted (default 16) instead of "more than 64"; a
   device that answers a large read with more segments needs a
   higher maxSegmentsAccepted in the connection string.
+- plc4go connection cache: Close now closes every cached
+  connection, also an idle-expired or dead one and one whose
+  connect was still under way, and waits for the cache's
+  goroutines. A connection returned after Close is closed
+  instead of reconnected, and GetConnection fails after Close.
+  An abandoned lease request no longer leaves a goroutine.
 
 ==============================================================
 Apache PLC4X 1.0.0

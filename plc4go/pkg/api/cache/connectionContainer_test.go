@@ -54,8 +54,9 @@ func Test_connectionContainer_String(t1 *testing.T) {
 		want   string
 	}{
 		{
-			name: "string it",
-			want: "connectionContainer{:%!s(<nil>), leaseCounter: 0, closed: false, state: StateInitialized}",
+			name:   "string it",
+			fields: fields{lock: &sync.RWMutex{}},
+			want:   "connectionContainer{:%!s(<nil>), leaseCounter: 0, closed: false, state: StateInitialized}",
 		},
 	}
 	for _, tt := range tests {

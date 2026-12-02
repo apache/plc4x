@@ -34,7 +34,6 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/tracer"
-	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 type PlcConnectionCache interface {
@@ -132,7 +131,12 @@ type plcConnectionCache struct {
 
 	cacheLock   *sync.RWMutex
 	connections map[string]*connectionContainer
-	tracer      tracer.Tracer
+	// closed is set by Close: GetConnection opens no connection any more. Guarded by cacheLock.
+	closed bool
+	// closeDone is closed once the first Close finished, so a concurrent Close waits for it.
+	// Guarded by cacheLock.
+	closeDone chan struct{}
+	tracer    tracer.Tracer
 
 	wg sync.WaitGroup // use to track spawned go routines
 
@@ -170,8 +174,16 @@ func (c *plcConnectionCache) GetTracer() tracer.Tracer {
 	return c.tracer
 }
 
+// errCacheClosed is what GetConnection returns once the cache is closed.
+var errCacheClosed = errors.New("connection cache is closed")
+
 func (c *plcConnectionCache) GetConnection(ctx context.Context, connectionString string) (plc4go.PlcConnection, error) {
 	c.cacheLock.Lock()
+	if c.closed {
+		// Close waits for the goroutines started below; it must not miss a late one.
+		c.cacheLock.Unlock()
+		return nil, errCacheClosed
+	}
 
 	// If a connection for this connection string didn't exist yet, create a new container
 	// and make that container connect.
@@ -226,15 +238,15 @@ func (c *plcConnectionCache) GetConnection(ctx context.Context, connectionString
 		return nil, errors.Wrap(err, "error while trying to get lease on connection")
 
 	case <-ctx.Done(): // abort on context cancel
-		// Drain the channels in the background: a lease may still be delivered to
-		// the (buffered) channel after we've given up. Without returning it, the
-		// connection would stay leased-to-nobody (StateInUse) forever.
-		c.drainAbandonedLease(connection, connChan, errChan)
+		// A lease may still have been delivered to the (buffered) channel after we've
+		// given up. Without returning it, the connection would stay leased-to-nobody
+		// (StateInUse) forever.
+		connection.abandon(connChan)
 		return nil, ctx.Err()
 
 	case <-maximumWaitTimeout.C: // Timeout after the maximum waiting time.
-		// In this case we need to drain the chan and return it immediate
-		c.drainAbandonedLease(connection, connChan, errChan)
+		// In this case we need to withdraw the request and return a lease it got immediately
+		connection.abandon(connChan)
 		if c.tracer != nil {
 			c.tracer.AddTransactionalTrace(txId, "get-connection", "timeout")
 		}
@@ -243,40 +255,35 @@ func (c *plcConnectionCache) GetConnection(ctx context.Context, connectionString
 	}
 }
 
-// drainAbandonedLease waits in the background for the outcome of a lease request
-// whose caller has given up, and returns a delivered lease straight back to the
-// container. Errors just get discarded. The container guarantees every queued
-// request eventually receives either a lease or an error (even on failed
-// connects), so this goroutine always terminates.
-func (c *plcConnectionCache) drainAbandonedLease(connection *connectionContainer, connChan chan *plcConnectionLease, errChan chan error) {
-	c.wg.Go(func() {
-		select {
-		case <-connChan:
-			_ = connection.returnConnection(context.Background(), StateIdle)
-		case <-errChan:
-		}
-	})
-}
-
+// Close closes every cached connection and makes GetConnection fail from now on. A connection
+// nobody holds a lease on is closed right away, whether it is alive, dead or past its idle time;
+// one that is leased out is closed once its lease comes back, or after the maximum wait time even
+// when it does not. A lease given back later is closed, never reconnected. Connects under way are
+// cancelled, and Close returns once they ended and their connections are closed. A Close
+// running at the same time or later waits for the first one to finish.
 func (c *plcConnectionCache) Close() error {
-	ctx := context.TODO()
 	c.log.Debug().Msg("Closing connection cache started.")
 	c.log.Trace().Msg("Acquire lock")
 	c.cacheLock.Lock()
-	defer c.cacheLock.Unlock()
 	c.log.Trace().Msg("lock acquired")
-
-	if len(c.connections) == 0 {
-		c.log.Debug().Msg("Closing connection cache finished.")
+	if c.closed {
+		closeDone := c.closeDone
+		c.cacheLock.Unlock()
+		c.log.Debug().Msg("Connection cache already closed, waiting for the close to finish.")
+		<-closeDone
 		return nil
 	}
+	c.closed = true
+	c.closeDone = make(chan struct{})
+	defer close(c.closeDone)
+	containers := make([]*connectionContainer, 0, len(c.connections))
+	for _, connectionContainer := range c.connections {
+		containers = append(containers, connectionContainer)
+	}
+	c.cacheLock.Unlock()
 
 	var wg sync.WaitGroup
-	for _, connectionContainer := range c.connections {
-		ccLog := c.log.With().Interface("connectionContainer", connectionContainer).Logger()
-		ccLog.Trace().Msg("Closing connection")
-		// Mark the connection as being closed to not try to re-establish it.
-		connectionContainer.closed = true
+	for _, connectionContainer := range containers {
 		wg.Go(func() {
 			defer func() {
 				if err := recover(); err != nil {
@@ -286,40 +293,13 @@ func (c *plcConnectionCache) Close() error {
 						Msg("panic-ed")
 				}
 			}()
-			// Try to get a lease as this way we kow we're not closing the connection
-			// while some go func is still using it.
-			ccLog.Trace().Msg("getting a lease")
-			ctx, cancel := utils.WithNamedTimeout(ctx, "lease wait timeout", c.maxWaitTime)
-			connChan, errChan := connectionContainer.lease(ctx)
-			select {
-			// We're just getting the lease as this way we can be sure nobody else is using it.
-			// We also really don't care if it worked, or not ... it's just an attempt of being
-			// nice.
-			case _ = <-connChan:
-				ccLog.Debug().Msg("Gracefully closing connection ...")
-				// Give back the connection.
-				if connectionContainer.connection != nil {
-					ccLog.Trace().Msg("closing actual connection")
-					if err := connectionContainer.connection.Close(); err != nil {
-						ccLog.Debug().Err(err).Msg("Error while closing connection")
-					}
-				}
-			case err := <-errChan:
-				ccLog.Debug().Err(err).Msg("Error while trying to get lease on connection, ignoring.")
-			// If we're timing out brutally kill the connection.
-			case <-ctx.Done():
-				ccLog.Debug().Msg("Forcefully closing connection ...")
-				// Forcefully close this connection.
-				if connectionContainer.connection != nil {
-					if err := connectionContainer.connection.Close(); err != nil {
-						ccLog.Debug().Err(err).Msg("Error while closing connection")
-					}
-				}
-			}
-			cancel()
+			c.log.Trace().Interface("connectionContainer", connectionContainer).Msg("Closing connection")
+			connectionContainer.close(c.maxWaitTime)
 		})
 	}
 	wg.Wait()
+	// The initial connects of the containers.
+	c.wg.Wait()
 	c.log.Debug().Msg("Closing connection cache finished.")
 	return nil
 }
