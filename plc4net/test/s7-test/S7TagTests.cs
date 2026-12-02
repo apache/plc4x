@@ -34,6 +34,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1.DBX0.0:BOOL", MemoryArea.DATA_BLOCKS, 1, 0, 0, TransportSize.BOOL)]
         [InlineData("%DB100.DBX5.7:BOOL", MemoryArea.DATA_BLOCKS, 100, 5, 7, TransportSize.BOOL)]
         [InlineData("%DB1.DBB3:BYTE", MemoryArea.DATA_BLOCKS, 1, 3, 0, TransportSize.BYTE)]
+        [InlineData("%DB1.DBB3:RAW_BYTE_ARRAY", MemoryArea.DATA_BLOCKS, 1, 3, 0, TransportSize.BYTE)]
         [InlineData("%DB1.DBB3:SINT", MemoryArea.DATA_BLOCKS, 1, 3, 0, TransportSize.SINT)]
         [InlineData("%DB1.DBB3:USINT", MemoryArea.DATA_BLOCKS, 1, 3, 0, TransportSize.USINT)]
         [InlineData("%DB1.DBW2:WORD", MemoryArea.DATA_BLOCKS, 1, 2, 0, TransportSize.WORD)]
@@ -300,6 +301,17 @@ namespace org.apache.plc4net.drivers.s7.test
         {
             var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse("%M0.0:FLOATY"));
             Assert.Contains("Unknown S7 data type", exception.Message);
+        }
+
+        [Fact]
+        public void A_raw_byte_array_uses_the_byte_wire_type()
+        {
+            var tag = S7Tag.Parse("%DB1.DBB0[0..15]:RAW_BYTE_ARRAY");
+
+            Assert.Equal(TransportSize.BYTE, tag.DataType);
+            Assert.Equal((ushort)16, tag.Quantity);
+            Assert.Equal("%DB1.DB0[0..15]:BYTE", tag.ToString());
+            Assert.Equal(16, S7Connection.ToAddress(tag).NumberOfElements);
         }
 
         [Theory]

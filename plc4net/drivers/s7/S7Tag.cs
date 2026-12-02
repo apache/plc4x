@@ -364,6 +364,9 @@ namespace org.apache.plc4net.drivers.s7
 
         private static TransportSize TypeOf(string name)
         {
+            // PLC4J accepts this legacy name for a BYTE array; the wire type is BYTE.
+            if (string.Equals(name, "RAW_BYTE_ARRAY", StringComparison.OrdinalIgnoreCase))
+                return TransportSize.BYTE;
             // The generated C# enum assigns COUNTER and DATE_AND_TIME the same
             // numeric value. DT has the DATE_AND_TIME wire layout without that collision.
             if (string.Equals(name, "DATE_AND_TIME", StringComparison.OrdinalIgnoreCase))
