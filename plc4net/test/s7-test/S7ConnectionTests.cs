@@ -879,6 +879,37 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public async Task Alarm_query_returns_the_buffered_wire_data()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284130000000000"), Hex("FF09000412345678"))));
+
+            var alarms = await connection.QueryBufferedAlarmsAsync(QueryType.ALARM_S);
+            await cpu.Running;
+
+            Assert.Equal(Hex("12345678"), alarms);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411441300"), Hex("FF09000C000112081A00043404"))), cpu.Requests[0]);
+        }
+
+        [Fact]
+        public async Task Alarm_query_rejects_a_refused_item()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284130000000000"), Hex("05090000"))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() =>
+                connection.QueryBufferedAlarmsAsync(QueryType.ALARM_8));
+            await cpu.Running;
+        }
+
+        [Fact]
         public async Task Native_cyclic_subscription_receives_a_push_and_unsubscribes()
         {
             var transport = Ready();

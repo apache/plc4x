@@ -403,6 +403,41 @@ namespace org.apache.plc4net.drivers.s7
         public Task<IReadOnlyList<int>> ListDataBlocksAsync(CancellationToken cancellationToken = default)
             => ListBlocksOfTypeAsync("DB", cancellationToken);
 
+        /// <summary>Queries the PLC's buffered ALARM_S or ALARM_8 messages.</summary>
+        public async Task<byte[]> QueryBufferedAlarmsAsync(
+            QueryType queryType, CancellationToken cancellationToken = default)
+        {
+            if (queryType != QueryType.ALARM_S && queryType != QueryType.ALARM_8)
+                throw new ArgumentOutOfRangeException(nameof(queryType));
+            var reference = NextTpduReference();
+            var request = new S7MessageUserData(reference,
+                new S7ParameterUserData(new List<S7ParameterUserDataItem>
+                {
+                    new S7ParameterUserDataItemCPUFunctions(0x11, 0x04, 0x04, 0x13, 0,
+                        null, null, null)
+                }),
+                new S7PayloadUserData(new List<S7PayloadUserDataItem>
+                {
+                    new S7PayloadUserDataItemCpuFunctionAlarmQueryRequest(
+                        DataTransportErrorCode.OK, DataTransportSize.OCTET_STRING, 12,
+                        SyntaxIdType.ALARM_QUERYREQSET, queryType,
+                        queryType == QueryType.ALARM_8 ? AlarmType.ALARM_8 : AlarmType.ALARM_S)
+                }));
+            var response = await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
+            if (response.HasError || response.UserData?.Parameter is not S7ParameterUserData parameter ||
+                response.UserData.Payload is not S7PayloadUserData payload ||
+                parameter.Items.Count != 1 || payload.Items.Count != 1 ||
+                parameter.Items[0] is not S7ParameterUserDataItemCPUFunctions function ||
+                function.CpuFunctionType != 8 || function.CpuFunctionGroup != 4 ||
+                function.CpuSubfunction != 0x13 || function.ErrorCode.GetValueOrDefault() != 0 ||
+                payload.Items[0] is not S7PayloadUserDataItemCpuFunctionAlarmQueryResponse alarms ||
+                alarms.ReturnCode != DataTransportErrorCode.OK ||
+                alarms.TransportSize != DataTransportSize.OCTET_STRING ||
+                alarms.DataLength != alarms.Items.Length)
+                throw new S7DriverException("The S7 alarm-query response was refused or malformed.");
+            return alarms.Items;
+        }
+
         /// <summary>Requests PLC-driven cyclic pushes for one fixed-size S7 tag.</summary>
         public async Task<S7CyclicSubscription> SubscribeCyclicAsync(
             string address, TimeSpan interval, CancellationToken cancellationToken = default)
