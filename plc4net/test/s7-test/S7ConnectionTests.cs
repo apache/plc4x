@@ -1049,6 +1049,113 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
+        [InlineData("TIME", "000003E8")]
+        [InlineData("DATE", "0001")]
+        [InlineData("TIME_OF_DAY", "000003E8")]
+        [InlineData("S5TIME", "0100")]
+        [InlineData("DATE_AND_TIME", "2408191435071232")]
+        [InlineData("DTL", "07E801020303040500000000")]
+        public async Task Temporal_types_round_trip_their_documented_wire_layout(string type, string wireHex)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex(wireHex))),
+                S7Frames.WriteAck(3, 0xFF));
+            object value = type switch
+            {
+                "TIME" or "S5TIME" => TimeSpan.FromSeconds(1),
+                "DATE" => new DateOnly(1990, 1, 2),
+                "TIME_OF_DAY" => new TimeOnly(0, 0, 1),
+                "DATE_AND_TIME" => new DateTime(2024, 8, 19, 14, 35, 7, 123),
+                _ => new DateTime(2024, 1, 2, 3, 4, 5)
+            };
+            var address = "%DB1:0:" + type;
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(value switch
+            {
+                TimeSpan duration => duration,
+                DateOnly date => date,
+                TimeOnly time => time,
+                DateTime dateTime => dateTime,
+                _ => throw new InvalidOperationException()
+            }, read switch
+            {
+                PlcTIME duration => (object)duration.GetDuration(),
+                PlcDATE date => date.GetDate(),
+                PlcTIME_OF_DAY time => time.GetTime(),
+                PlcDATE_AND_TIME dateTime => dateTime.GetDateTime(),
+                PlcDATE_AND_LTIME longDateTime => longDateTime.GetDateTime(),
+                _ => throw new InvalidOperationException()
+            });
+            var write = await WriteAsync(connection, address, value);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            item[5] = (byte)Hex(wireHex).Length;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x04, Hex(wireHex))), cpu.Requests[1]);
+        }
+
+        [Theory]
+        [InlineData("LTIME")]
+        [InlineData("LTIME_OF_DAY")]
+        [InlineData("DATE_AND_LTIME")]
+        public async Task Nanosecond_types_preserve_their_64_bit_wire_value(string type)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex("000000003B9ACA00"))),
+                S7Frames.WriteAck(3, 0xFF));
+            var address = "%DB1:0:" + type;
+            object value = type == "DATE_AND_LTIME"
+                ? DateTime.UnixEpoch.AddSeconds(1) : 1_000_000_000UL;
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(1_000_000_000UL, type switch
+            {
+                "LTIME" => Assert.IsType<PlcLTIME>(read).GetNanoseconds(),
+                "LTIME_OF_DAY" => Assert.IsType<PlcLTIME_OF_DAY>(read).GetNanosecondsSinceMidnight(),
+                _ => Assert.IsType<PlcDATE_AND_LTIME>(read).GetNanosecondsSinceEpoch()
+            });
+            var write = await WriteAsync(connection, address, value);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            item[5] = 8;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item },
+                (0x04, Hex("000000003B9ACA00"))), cpu.Requests[1]);
+        }
+
+        [Theory]
+        [InlineData("TIME")]
+        [InlineData("S5TIME")]
+        [InlineData("DATE")]
+        [InlineData("DATE_AND_TIME")]
+        public async Task Unrepresentable_temporal_values_are_rejected_before_send(string type)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            object value = type switch
+            {
+                "TIME" => TimeSpan.FromMilliseconds(-1),
+                "S5TIME" => TimeSpan.FromMilliseconds(11),
+                "DATE" => new DateOnly(1989, 12, 31),
+                _ => new DateTime(2090, 1, 1)
+            };
+
+            var response = await WriteAsync(connection, "%DB1:0:" + type, value);
+
+            Assert.Equal(PlcResponseCode.InvalidDatatype, response.GetResponseCode("v"));
+            Assert.Empty(transport.GetAllWrittenData());
+        }
+
+        [Theory]
         [InlineData("CHAR", 0x03, "41")]
         [InlineData("WCHAR", 0x13, "0041")]
         public async Task Character_tags_read_and_write_one_character(

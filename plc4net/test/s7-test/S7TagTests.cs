@@ -280,9 +280,6 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("%DB1.DBD0:TIME")]
-        [InlineData("%DB1.DBW0:DATE")]
-        [InlineData("%DB1.DBW0:S5TIME")]
         [InlineData("%DB1.DBX0.0:COUNTER")]
         public void The_types_that_are_not_supported_yet_are_refused_with_an_explanation(string address)
         {
@@ -322,7 +319,7 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Throws<PlcInvalidFieldException>(
                 () => new S7Tag(MemoryArea.COUNTERS, 0, 0, 0, TransportSize.WORD));
             Assert.Throws<PlcInvalidFieldException>(
-                () => new S7Tag(MemoryArea.DATA_BLOCKS, 1, 0, 0, TransportSize.TIME));
+                () => new S7Tag(MemoryArea.DATA_BLOCKS, 1, 0, 0, (TransportSize)0xFF));
             Assert.Throws<PlcInvalidFieldException>(
                 () => new S7Tag(MemoryArea.FLAGS_MARKERS, 5, 0, 0, TransportSize.BYTE)); // a block number outside a data block
             Assert.Throws<PlcInvalidFieldException>(

@@ -52,8 +52,7 @@ namespace org.apache.plc4net.drivers.s7
     /// a <c>REAL</c>.
     /// </para>
     /// <para>
-    /// Date and time types, counters,
-    /// timers and the other memory areas are not supported here yet; they are rejected rather
+    /// Counters, timers and the other memory areas are not supported here yet; they are rejected rather
     /// than read as something else. Fixed-length STRING and WSTRING are supported only in data blocks.
     /// </para>
     /// </remarks>
@@ -79,6 +78,18 @@ namespace org.apache.plc4net.drivers.s7
             TransportSize.LREAL,
             TransportSize.CHAR,
             TransportSize.WCHAR,
+            TransportSize.S5TIME,
+            TransportSize.TIME,
+            TransportSize.LTIME,
+            TransportSize.DATE,
+            TransportSize.TIME_OF_DAY,
+            TransportSize.TOD,
+            TransportSize.LTIME_OF_DAY,
+            TransportSize.LTOD,
+            TransportSize.DT,
+            TransportSize.DATE_AND_LTIME,
+            TransportSize.LDT,
+            TransportSize.DTL,
         };
 
         /// <summary>The highest data block number: it travels in 16 bits.</summary>
@@ -350,6 +361,12 @@ namespace org.apache.plc4net.drivers.s7
 
         private static TransportSize TypeOf(string name)
         {
+            // The generated C# enum assigns COUNTER and DATE_AND_TIME the same
+            // numeric value. DT has the DATE_AND_TIME wire layout without that collision.
+            if (string.Equals(name, "DATE_AND_TIME", StringComparison.OrdinalIgnoreCase))
+                return TransportSize.DT;
+            if (string.Equals(name, "COUNTER", StringComparison.OrdinalIgnoreCase))
+                throw new PlcInvalidFieldException(UnsupportedType(name));
             // Enum.TryParse would also accept a number; only the names are data types.
             foreach (var candidate in Enum.GetNames(typeof(TransportSize)))
             {
@@ -375,7 +392,8 @@ namespace org.apache.plc4net.drivers.s7
         public override string ToString()
         {
             var bit = DataType == TransportSize.BOOL ? $".{BitOffset}" : string.Empty;
-            var type = StringLength.HasValue ? $"{DataType}({StringLength})" : DataType.ToString();
+            var typeName = DataType.ToString();
+            var type = StringLength.HasValue ? $"{typeName}({StringLength})" : typeName;
             var selection = ExplicitRange ? $"[0..{Quantity - 1}]" : string.Empty;
             switch (Area)
             {

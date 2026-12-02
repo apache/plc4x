@@ -1030,6 +1030,20 @@ namespace org.apache.plc4net.drivers.s7
                 case TransportSize.WSTRING:
                     plcValue = new PlcWSTRING(ToStringValue(value));
                     break;
+                case TransportSize.S5TIME:
+                case TransportSize.TIME:
+                case TransportSize.LTIME:
+                case TransportSize.DATE:
+                case TransportSize.TIME_OF_DAY:
+                case TransportSize.TOD:
+                case TransportSize.LTIME_OF_DAY:
+                case TransportSize.LTOD:
+                case TransportSize.DT:
+                case TransportSize.DATE_AND_LTIME:
+                case TransportSize.LDT:
+                case TransportSize.DTL:
+                    plcValue = ToTemporalValue(tag.DataType, value);
+                    break;
                 case TransportSize.CHAR:
                 case TransportSize.WCHAR:
                     var character = value is char ch ? ch.ToString() : ToStringValue(value);
@@ -1065,6 +1079,93 @@ namespace org.apache.plc4net.drivers.s7
             if (values.Length != quantity)
                 throw new InvalidCastException($"The S7 array needs {quantity} values, but got {values.Length}.");
             return values;
+        }
+
+        private static IPlcValue ToTemporalValue(TransportSize type, object value)
+        {
+            switch (type)
+            {
+                case TransportSize.S5TIME:
+                case TransportSize.TIME:
+                    var time = value as PlcTIME ?? (value is TimeSpan duration ? new PlcTIME(duration) : null);
+                    if (time != null)
+                    {
+                        var span = time.GetDuration();
+                        var milliseconds = span.TotalMilliseconds;
+                        if (span.Ticks % TimeSpan.TicksPerMillisecond != 0 || milliseconds < 0 ||
+                            milliseconds > (type == TransportSize.S5TIME ? 9_990_000 : uint.MaxValue))
+                            throw new InvalidCastException($"An S7 {type} duration is outside its millisecond range.");
+                        if (type == TransportSize.S5TIME)
+                        {
+                            var resolution = milliseconds <= 9_990 ? 10 :
+                                milliseconds <= 99_900 ? 100 : milliseconds <= 999_000 ? 1_000 : 10_000;
+                            if (milliseconds % resolution != 0)
+                                throw new InvalidCastException("An S7 S5TIME duration is not representable exactly.");
+                        }
+                        return time;
+                    }
+                    break;
+                case TransportSize.LTIME:
+                    if (value is PlcLTIME longTime) return longTime;
+                    if (value is ulong nanoseconds) return new PlcLTIME(nanoseconds);
+                    break;
+                case TransportSize.DATE:
+                    var date = value as PlcDATE ?? (value is DateOnly day ? new PlcDATE(day) : null);
+                    if (date != null)
+                    {
+                        var days = date.GetDate().DayNumber - new DateOnly(1990, 1, 1).DayNumber;
+                        if (days < 0 || days > ushort.MaxValue)
+                            throw new InvalidCastException("An S7 DATE must fit the Siemens 16-bit day range.");
+                        return date;
+                    }
+                    break;
+                case TransportSize.TIME_OF_DAY:
+                case TransportSize.TOD:
+                    if (value is PlcTIME_OF_DAY timeOfDay) return timeOfDay;
+                    if (value is TimeOnly clock) return new PlcTIME_OF_DAY(clock);
+                    break;
+                case TransportSize.LTIME_OF_DAY:
+                case TransportSize.LTOD:
+                    if (value is PlcLTIME_OF_DAY longTimeOfDay) return longTimeOfDay;
+                    if (value is ulong nanosecondsSinceMidnight)
+                    {
+                        if (nanosecondsSinceMidnight >= 86_400_000_000_000UL)
+                            throw new InvalidCastException("An S7 LTIME_OF_DAY must be within one day.");
+                        return new PlcLTIME_OF_DAY(nanosecondsSinceMidnight);
+                    }
+                    break;
+                case TransportSize.DT:
+                    var dateTime = value as PlcDATE_AND_TIME ??
+                        (value is DateTime dateAndTime ? new PlcDATE_AND_TIME(dateAndTime) : null);
+                    if (dateTime != null)
+                    {
+                        var instant = dateTime.GetDateTime();
+                        if (instant.Year < 1990 || instant.Year > 2089 ||
+                            instant.Ticks % TimeSpan.TicksPerMillisecond != 0)
+                            throw new InvalidCastException("An S7 DATE_AND_TIME needs a representable year and millisecond.");
+                        return dateTime;
+                    }
+                    break;
+                case TransportSize.DATE_AND_LTIME:
+                case TransportSize.LDT:
+                case TransportSize.DTL:
+                    var longDateTime = value as PlcDATE_AND_LTIME ??
+                        (value is DateTime longDateAndTime ? new PlcDATE_AND_LTIME(longDateAndTime, 0) : null);
+                    if (longDateTime != null)
+                    {
+                        if (type != TransportSize.DTL)
+                        {
+                            var seconds = (longDateTime.GetDateTime().Ticks - DateTime.UnixEpoch.Ticks) /
+                                TimeSpan.TicksPerSecond;
+                            if (seconds < 0 || (decimal)seconds * 1_000_000_000 +
+                                longDateTime.GetNanosecondsOfSecond() > ulong.MaxValue)
+                                throw new InvalidCastException("An S7 DATE_AND_LTIME must fit the 64-bit Unix nanosecond range.");
+                        }
+                        return longDateTime;
+                    }
+                    break;
+            }
+            throw new InvalidCastException($"An S7 {type} requires a matching temporal value.");
         }
 
         private static string ToStringValue(object value)
