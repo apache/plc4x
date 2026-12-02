@@ -21,6 +21,7 @@ package knxnetip
 
 import (
 	"context"
+	"time"
 
 	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi"
@@ -85,7 +86,16 @@ func (m *Connection) sendGatewaySearchRequest(ctx context.Context) (driverModel.
 	}
 }
 
+// sendGatewayConnectionRequest asks the gateway for a tunnel. Once the CONNECT_REQUEST went out,
+// the gateway may assign a tunnel even when ctx ends before its CONNECT_RESPONSE comes in, and
+// keeps it for its connection alive time (two minutes in the KNXnet/IP core spec) unless told
+// otherwise. So the request itself is not cancelled with ctx: when ctx ends first, this waits
+// on until the request times out for the response, and if the gateway did assign a tunnel,
+// sends a DISCONNECT_REQUEST for it. It returns the error of ctx either way.
 func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverModel.ConnectionResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Wrap(err, "not sending the connection request as the context is done")
+	}
 	localAddress, err := m.getLocalAddress()
 	if err != nil {
 		return nil, errors.Wrap(err, "error getting local address")
@@ -98,9 +108,15 @@ func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverMo
 		driverModel.NewConnectionRequestInformationTunnelConnection(m.getTunnelConnectionType()),
 	)
 
+	timeout := m.getRequestTimeout()
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) > timeout {
+		timeout = time.Until(deadline)
+	}
+	requestCtx, cancelRequest := utils.WithNamedTimeout(context.WithoutCancel(ctx), "gateway connection request timeout", timeout)
+	defer cancelRequest()
 	result := make(chan driverModel.ConnectionResponse, 1)
 	errorResult := make(chan error, 1)
-	if err = m.messageCodec.SendRequest(ctx, "gateway_connection_request", connectionRequest, func(message spi.Message) bool {
+	if err = m.messageCodec.SendRequest(requestCtx, "gateway_connection_request", connectionRequest, func(message spi.Message) bool {
 		_, ok := message.(driverModel.ConnectionResponse)
 		return ok
 	}, func(message spi.Message) error {
@@ -124,7 +140,32 @@ func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverMo
 		return response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
 	}
+	m.log.Debug().Msg("Connect cancelled while waiting for the gateway's connection response, waiting on to release a tunnel it assigns")
+	select {
+	case response := <-result:
+		m.releaseTunnel(response)
+	case <-errorResult:
+	case <-requestCtx.Done():
+	}
+	return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the connection response")
+}
+
+// releaseTunnel disconnects the tunnel a CONNECT_RESPONSE assigned, which the connection is not
+// going to use.
+func (m *Connection) releaseTunnel(response driverModel.ConnectionResponse) {
+	if response.GetStatus() != driverModel.Status_NO_ERROR {
+		return
+	}
+	m.CommunicationChannelId = response.GetCommunicationChannelId()
+	ctx, cancel := utils.WithNamedTimeout(context.Background(), "disconnect request timeout", m.getRequestTimeout())
+	defer cancel()
+	if _, err := m.sendGatewayDisconnectionRequest(ctx); err != nil {
+		m.log.Debug().Err(err).Uint8("channel", m.CommunicationChannelId).Msg("Error releasing the tunnel of a cancelled connect")
+		return
+	}
+	m.log.Debug().Uint8("channel", m.CommunicationChannelId).Msg("Released the tunnel of a cancelled connect")
 }
 
 func (m *Connection) sendGatewayDisconnectionRequest(ctx context.Context) (driverModel.DisconnectResponse, error) {

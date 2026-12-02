@@ -348,3 +348,33 @@ func Test_Connection_Close_doesNotWaitForAnUnansweredHeartbeat(t *testing.T) {
 	require.NoError(t, connection.Close())
 	assert.Less(t, time.Since(start), connection.getRequestTimeout()/2, "Close waited for the heartbeat to time out")
 }
+
+// A connect cancelled while it waited for the CONNECT_RESPONSE gave up on the tunnel without a
+// word to the gateway. The gateway had assigned the tunnel all the same and kept it for its
+// connection alive time (two minutes), so a gateway with a single tunnel refused the next
+// connect until then.
+func Test_Connection_Connect_cancelledSetupReleasesTheTunnel(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	hold := make(chan struct{})
+	gateway.mu.Lock()
+	gateway.holdConnectResponse = hold
+	gateway.mu.Unlock()
+	connection := newFakeGatewayConnection(t, gateway)
+	t.Cleanup(func() { _ = connection.messageCodec.Disconnect() })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	connected := make(chan error, 1)
+	go func() { connected <- connection.Connect(ctx) }()
+	require.Eventually(t, func() bool { return gateway.ConnectRequests() > 0 }, 5*time.Second, time.Millisecond)
+	cancel()
+	close(hold) // the gateway assigns the tunnel after all
+
+	select {
+	case err := <-connected:
+		require.Error(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("Connect did not return")
+	}
+	assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "the assigned tunnel must be released")
+	assert.Empty(t, gateway.Violations())
+}

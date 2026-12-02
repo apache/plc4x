@@ -78,7 +78,11 @@ type fakeKnxGateway struct {
 	heartbeats  int
 	// silentHeartbeats makes the gateway leave CONNECTIONSTATE_REQUESTs unanswered.
 	silentHeartbeats bool
-	requests         []driverModel.LDataExtended // every L_Data.req of the client
+	// holdConnectResponse, when set, holds the CONNECT_RESPONSE back until it is closed.
+	holdConnectResponse chan struct{}
+	connectRequests     int
+	disconnects         []uint8                     // the channel of every DISCONNECT_REQUEST
+	requests            []driverModel.LDataExtended // every L_Data.req of the client
 
 	outbox chan driverModel.CEMI
 	acks   chan uint8
@@ -214,10 +218,22 @@ func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.U
 		))
 	case driverModel.ConnectionRequest:
 		g.client, g.recvSeq = from, 0
-		g.send(from, driverModel.NewConnectionResponse(g.channel, driverModel.Status_NO_ERROR,
+		g.connectRequests++
+		response := driverModel.NewConnectionResponse(g.channel, driverModel.Status_NO_ERROR,
 			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}),
 				uint16(g.conn.LocalAddr().(*net.UDPAddr).Port)),
-			driverModel.NewConnectionResponseDataBlockTunnelConnection(fakeTunnelAddress)))
+			driverModel.NewConnectionResponseDataBlockTunnelConnection(fakeTunnelAddress))
+		if hold := g.holdConnectResponse; hold != nil {
+			g.wg.Go(func() {
+				select {
+				case <-hold:
+					g.send(from, response)
+				case <-g.done:
+				}
+			})
+			return
+		}
+		g.send(from, response)
 	case driverModel.ConnectionStateRequest:
 		g.heartbeats++
 		if g.silentHeartbeats {
@@ -225,6 +241,7 @@ func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.U
 		}
 		g.send(from, driverModel.NewConnectionStateResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
 	case driverModel.DisconnectRequest:
+		g.disconnects = append(g.disconnects, m.GetCommunicationChannelId())
 		g.send(from, driverModel.NewDisconnectResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
 	case driverModel.TunnelingResponse:
 		select {
@@ -414,18 +431,25 @@ func (g *fakeKnxGateway) sendLoop() {
 	}
 }
 
+// ConnectRequests returns the number of CONNECT_REQUESTs the client sent.
+func (g *fakeKnxGateway) ConnectRequests() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.connectRequests
+}
+
+// Disconnects returns the channel of every DISCONNECT_REQUEST the client sent.
+func (g *fakeKnxGateway) Disconnects() []uint8 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]uint8(nil), g.disconnects...)
+}
+
 // connectToFakeGateway opens a plc4go connection to the gateway over the real udp transport and
 // closes it when the test ends.
 func connectToFakeGateway(t *testing.T, ctx context.Context, g *fakeKnxGateway) *Connection {
 	t.Helper()
-	// The frames the codec logs at trace level slow it down so much, under the race detector,
-	// that the gateway would miss its ACKs. Deliberately not EnrichOptionsWithOptionsForTesting:
-	// its worker pool stops after the test and shows up in the goroutine counts of the
-	// discoverer tests.
-	_options := []options.WithOption{options.WithCustomLogger(testutils.ProduceTestingLogger(t).Level(zerolog.DebugLevel))}
-	transportInstance, err := udp.NewTransport(_options...).CreateTransportInstance(g.url(), map[string][]string{}, _options...)
-	require.NoError(t, err)
-	connection := NewConnection(transportInstance, map[string][]string{}, NewTagHandler(), _options...)
+	connection := newFakeGatewayConnection(t, g)
 	require.NoError(t, connection.Connect(ctx))
 	t.Cleanup(func() {
 		if err := connection.Close(); err != nil && !errors.Is(err, context.Canceled) {
@@ -434,4 +458,18 @@ func connectToFakeGateway(t *testing.T, ctx context.Context, g *fakeKnxGateway) 
 		_ = connection.messageCodec.Disconnect()
 	})
 	return connection
+}
+
+// newFakeGatewayConnection creates a plc4go connection to the gateway over the real udp
+// transport, without connecting it.
+func newFakeGatewayConnection(t *testing.T, g *fakeKnxGateway) *Connection {
+	t.Helper()
+	// The frames the codec logs at trace level slow it down so much, under the race detector,
+	// that the gateway would miss its ACKs. Deliberately not EnrichOptionsWithOptionsForTesting:
+	// its worker pool stops after the test and shows up in the goroutine counts of the
+	// discoverer tests.
+	_options := []options.WithOption{options.WithCustomLogger(testutils.ProduceTestingLogger(t).Level(zerolog.DebugLevel))}
+	transportInstance, err := udp.NewTransport(_options...).CreateTransportInstance(g.url(), map[string][]string{}, _options...)
+	require.NoError(t, err)
+	return NewConnection(transportInstance, map[string][]string{}, NewTagHandler(), _options...)
 }
