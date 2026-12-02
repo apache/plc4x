@@ -1016,6 +1016,39 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
+        [InlineData("LINT", "FFFFFFFFFFFFFFFE", -2L)]
+        [InlineData("ULINT", "FFFFFFFFFFFFFFFF", ulong.MaxValue)]
+        [InlineData("LWORD", "0123456789ABCDEF", 0x0123456789ABCDEFUL)]
+        [InlineData("LREAL", "3FF0000000000000", 1.0)]
+        public async Task Eight_byte_types_use_byte_addresses_and_round_trip_values(
+            string type, string wireHex, object value)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex(wireHex))),
+                S7Frames.WriteAck(3, 0xFF));
+            var address = "%DB1:0:" + type;
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            switch (type)
+            {
+                case "LINT": Assert.Equal(-2L, Assert.IsType<PlcLINT>(read).GetLong()); break;
+                case "ULINT": Assert.Equal(ulong.MaxValue, Assert.IsType<PlcULINT>(read).GetUlong()); break;
+                case "LWORD": Assert.Equal(0x0123456789ABCDEFUL, Assert.IsType<PlcLWORD>(read).GetUlong()); break;
+                default: Assert.Equal(1.0, Assert.IsType<PlcLREAL>(read).GetDouble()); break;
+            }
+            var write = await WriteAsync(connection, address, value);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            item[5] = 8;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x04, Hex(wireHex))), cpu.Requests[1]);
+        }
+
+        [Theory]
         [InlineData("CHAR", 0x03, "41")]
         [InlineData("WCHAR", 0x13, "0041")]
         public async Task Character_tags_read_and_write_one_character(

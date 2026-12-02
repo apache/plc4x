@@ -600,9 +600,10 @@ namespace org.apache.plc4net.drivers.s7
             // the length header, using CHAR transport elements.
             var isString = tag.DataType == TransportSize.STRING || tag.DataType == TransportSize.WSTRING;
             var isBoolArray = tag.DataType == TransportSize.BOOL && tag.ExplicitRange;
+            var rawBytes = !isString && !isBoolArray && tag.DataType.GetCode() == 0;
             return new S7AddressAny(
-                isString ? TransportSize.CHAR : isBoolArray ? TransportSize.BYTE : tag.DataType,
-                isString || isBoolArray ? checked((ushort)tag.SizeInBytes) : tag.Quantity,
+                isString ? TransportSize.CHAR : isBoolArray || rawBytes ? TransportSize.BYTE : tag.DataType,
+                isString || isBoolArray || rawBytes ? checked((ushort)tag.SizeInBytes) : tag.Quantity,
                 (ushort)tag.DbNumber,
                 tag.Area,
                 (ushort)tag.ByteOffset,
@@ -984,6 +985,9 @@ namespace org.apache.plc4net.drivers.s7
                 case TransportSize.REAL:
                     plcValue = new PlcREAL(ToSingle(value));
                     break;
+                case TransportSize.LREAL:
+                    plcValue = new PlcLREAL(ToDouble(value));
+                    break;
                 case TransportSize.BYTE:
                     plcValue = new PlcBYTE(checked((byte)ToInteger(value)));
                     break;
@@ -1005,11 +1009,20 @@ namespace org.apache.plc4net.drivers.s7
                 case TransportSize.DWORD:
                     plcValue = new PlcDWORD(checked((uint)ToInteger(value)));
                     break;
+                case TransportSize.LWORD:
+                    plcValue = new PlcLWORD(ToUnsigned(value));
+                    break;
                 case TransportSize.DINT:
                     plcValue = new PlcDINT(checked((int)ToInteger(value)));
                     break;
                 case TransportSize.UDINT:
                     plcValue = new PlcUDINT(checked((uint)ToInteger(value)));
+                    break;
+                case TransportSize.LINT:
+                    plcValue = new PlcLINT(ToInteger(value));
+                    break;
+                case TransportSize.ULINT:
+                    plcValue = new PlcULINT(ToUnsigned(value));
                     break;
                 case TransportSize.STRING:
                     plcValue = new PlcSTRING(ToStringValue(value));
@@ -1110,6 +1123,44 @@ namespace org.apache.plc4net.drivers.s7
                 throw new FormatException($"{value.ToString(CultureInfo.InvariantCulture)} is not a whole number.");
             }
             return checked((long)value);
+        }
+
+        private static ulong ToUnsigned(object value)
+        {
+            switch (value)
+            {
+                case bool _:
+                    throw new InvalidCastException("A boolean cannot be written to an unsigned number.");
+                case IPlcValue plc:
+                    return plc.GetUlong();
+                case float f:
+                    return checked((ulong)WholeNumber(f));
+                case double d:
+                    return checked((ulong)WholeNumber(d));
+                case decimal m when m == decimal.Truncate(m):
+                    return checked((ulong)m);
+                case decimal _:
+                    throw new FormatException("An unsigned number must be whole.");
+                case string s:
+                    return ulong.Parse(s, NumberStyles.Integer, CultureInfo.InvariantCulture);
+                default:
+                    return Convert.ToUInt64(value, CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static double ToDouble(object value)
+        {
+            switch (value)
+            {
+                case bool _:
+                    throw new InvalidCastException("A boolean cannot be written to an LREAL.");
+                case IPlcValue plc:
+                    return plc.GetDouble();
+                case string s:
+                    return double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);
+                default:
+                    return Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            }
         }
 
         private static float ToSingle(object value)

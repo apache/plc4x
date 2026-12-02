@@ -52,7 +52,7 @@ namespace org.apache.plc4net.drivers.s7
     /// a <c>REAL</c>.
     /// </para>
     /// <para>
-    /// The 64-bit types, the date and time types, counters,
+    /// Date and time types, counters,
     /// timers and the other memory areas are not supported here yet; they are rejected rather
     /// than read as something else. Fixed-length STRING and WSTRING are supported only in data blocks.
     /// </para>
@@ -72,7 +72,11 @@ namespace org.apache.plc4net.drivers.s7
             TransportSize.DWORD,
             TransportSize.DINT,
             TransportSize.UDINT,
+            TransportSize.LWORD,
+            TransportSize.LINT,
+            TransportSize.ULINT,
             TransportSize.REAL,
+            TransportSize.LREAL,
             TransportSize.CHAR,
             TransportSize.WCHAR,
         };
@@ -179,6 +183,9 @@ namespace org.apache.plc4net.drivers.s7
                     ? ((long)bitOffset + quantity + 7) / 8
                     : (long)quantity * dataType.GetSizeInBytes()) > MaxByteOffset + 1L)
                 throw new PlcInvalidFieldException("The S7 array extends past the addressable byte range.");
+            if (quantity == 1 && !explicitRange && !stringLength.HasValue &&
+                (long)byteOffset + dataType.GetSizeInBytes() > MaxByteOffset + 1L)
+                throw new PlcInvalidFieldException("The S7 value extends past the addressable byte range.");
             if (bitOffset > 7 || (dataType != TransportSize.BOOL && bitOffset != 0))
             {
                 throw new PlcInvalidFieldException(

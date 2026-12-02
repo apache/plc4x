@@ -51,7 +51,11 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%M10.3:BOOL", MemoryArea.FLAGS_MARKERS, 0, 10, 3, TransportSize.BOOL)]
         [InlineData("%MD12:REAL", MemoryArea.FLAGS_MARKERS, 0, 12, 0, TransportSize.REAL)]
         [InlineData("%M20:INT", MemoryArea.FLAGS_MARKERS, 0, 20, 0, TransportSize.INT)]
-        [InlineData("%DB65535.DBW65535:INT", MemoryArea.DATA_BLOCKS, 65535, 65535, 0, TransportSize.INT)]
+        [InlineData("%DB65535.DBW65534:INT", MemoryArea.DATA_BLOCKS, 65535, 65534, 0, TransportSize.INT)]
+        [InlineData("%DB1:0:LINT", MemoryArea.DATA_BLOCKS, 1, 0, 0, TransportSize.LINT)]
+        [InlineData("%DB1:8:ULINT", MemoryArea.DATA_BLOCKS, 1, 8, 0, TransportSize.ULINT)]
+        [InlineData("%DB1:16:LWORD", MemoryArea.DATA_BLOCKS, 1, 16, 0, TransportSize.LWORD)]
+        [InlineData("%DB1:24:LREAL", MemoryArea.DATA_BLOCKS, 1, 24, 0, TransportSize.LREAL)]
         public void A_address_names_its_area_block_offset_and_type(
             string address, MemoryArea area, int block, int byteOffset, int bitOffset, TransportSize type)
         {
@@ -276,9 +280,6 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("%DB1.DBD0:LREAL")]
-        [InlineData("%DB1.DBD0:LWORD")]
-        [InlineData("%DB1.DBD0:LINT")]
         [InlineData("%DB1.DBD0:TIME")]
         [InlineData("%DB1.DBW0:DATE")]
         [InlineData("%DB1.DBW0:S5TIME")]
@@ -287,6 +288,13 @@ namespace org.apache.plc4net.drivers.s7.test
         {
             var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
             Assert.Contains("not supported yet", exception.Message);
+        }
+
+        [Fact]
+        public void A_scalar_must_fit_within_the_addressable_byte_range()
+        {
+            Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse("%DB1.DBW65535:INT"));
+            Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse("%DB1:65529:LINT"));
         }
 
         [Fact]
@@ -314,7 +322,7 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Throws<PlcInvalidFieldException>(
                 () => new S7Tag(MemoryArea.COUNTERS, 0, 0, 0, TransportSize.WORD));
             Assert.Throws<PlcInvalidFieldException>(
-                () => new S7Tag(MemoryArea.DATA_BLOCKS, 1, 0, 0, TransportSize.LREAL));
+                () => new S7Tag(MemoryArea.DATA_BLOCKS, 1, 0, 0, TransportSize.TIME));
             Assert.Throws<PlcInvalidFieldException>(
                 () => new S7Tag(MemoryArea.FLAGS_MARKERS, 5, 0, 0, TransportSize.BYTE)); // a block number outside a data block
             Assert.Throws<PlcInvalidFieldException>(
