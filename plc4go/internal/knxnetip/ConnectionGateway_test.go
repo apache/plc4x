@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi"
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
@@ -313,4 +314,19 @@ func Test_Connection_DeviceReadProperty_genericPropertyIsAListOfBytes(t *testing
 	}
 	assert.Equal(t, []byte{0, 131, 10, 1, 0x12}, programVersion)
 	assert.Equal(t, []byte{0, 131, 10, 1, 0x12}, utils.PlcValueUint8ListToByteArray(result.value))
+}
+
+// Close told the gateway it was leaving but never disconnected the codec, so the UDP socket
+// and the codec's workers stayed behind every closed connection.
+func Test_Connection_Close_closesTheSocket(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	connection := connectToFakeGateway(t, t.Context(), gateway)
+	transportInstance := connection.messageCodec.(spi.TransportInstanceExposer).GetTransportInstance()
+	require.True(t, transportInstance.IsConnected())
+
+	require.NoError(t, connection.Close())
+
+	assert.False(t, connection.messageCodec.IsRunning(), "the codec's workers must stop")
+	assert.False(t, transportInstance.IsConnected(), "the UDP socket must be closed")
+	assert.Empty(t, gateway.Violations())
 }

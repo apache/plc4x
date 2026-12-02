@@ -553,11 +553,15 @@ func (m *Connection) Close() error {
 	_, err := m.sendGatewayDisconnectionRequest(ctx)
 	// Whatever the gateway says, the connection is gone.
 	m.stopConnectionContext()
-	if err != nil {
-		return errors.Wrap(err, "got an error while disconnecting")
+	// Close the UDP socket and stop the codec's workers.
+	var disconnectErr error
+	if m.messageCodec != nil && m.messageCodec.IsRunning() {
+		disconnectErr = m.messageCodec.Disconnect()
 	}
-
-	return nil
+	if err != nil {
+		return errors.Join(errors.Wrap(err, "got an error while disconnecting"), disconnectErr)
+	}
+	return disconnectErr
 }
 
 func (m *Connection) IsConnected() bool {
