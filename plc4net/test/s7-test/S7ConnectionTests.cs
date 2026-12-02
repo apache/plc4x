@@ -23,6 +23,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using org.apache.plc4net.api.value;
 using org.apache.plc4net.drivers.s7.readwrite.model;
 using org.apache.plc4net.exceptions;
 using org.apache.plc4net.messages;
@@ -874,6 +875,64 @@ namespace org.apache.plc4net.drivers.s7.test
                 S7Frames.Dt(S7Frames.UserData(2, Hex(parameterHex), Hex(payloadHex))));
 
             await Assert.ThrowsAsync<S7DriverException>(() => connection.ListDataBlocksAsync());
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Native_cyclic_subscription_receives_a_push_and_unsubscribes()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var push = S7Frames.UserData(0,
+                Hex("000112081202010700000000"), Hex("FF0900080001FF0500101234"));
+            var parsedPush = S7Message.StaticParse(new org.apache.plc4net.spi.generation.ReadBuffer(push));
+            Assert.IsType<S7MessageUserData>(parsedPush);
+            transport.InjectTestData(S7Frames.Dt(push));
+
+            IPlcValue? received = null;
+            await foreach (var value in subscription.ReadAllAsync(timeout.Token))
+            {
+                received = value;
+                break;
+            }
+            await subscription.DisposeAsync();
+            await cpu.Running;
+
+            Assert.Equal(0x1234, received!.GetInt());
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411420100"),
+                Hex("FF09001000010101120A10050001000184000050"))), cpu.Requests[0]);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("0001120411420400"), Hex("FF0900020507"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task Native_cyclic_subscription_exposes_the_initial_value()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF0900080001FF0500101234"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await foreach (var value in subscription.ReadAllAsync(timeout.Token))
+            {
+                Assert.Equal(0x1234, value.GetInt());
+                break;
+            }
+            await subscription.DisposeAsync();
             await cpu.Running;
         }
 
