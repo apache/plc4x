@@ -24,6 +24,7 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -190,7 +191,7 @@ func Test_Connection_connectionStateTimer(t *testing.T) {
 			})
 		connection.CommunicationChannelId = 42
 
-		connection.sendKeepalive()
+		connection.sendKeepalive(t.Context())
 
 		assert.True(t, gotStatusRequest.Load())
 		require.Len(t, codec.sentRequests, 1)
@@ -203,7 +204,7 @@ func Test_Connection_connectionStateTimer(t *testing.T) {
 			func(spi.Message, spi.HandleMessage, spi.HandleError) error {
 				return errors.New("gateway is gone")
 			})
-		assert.NotPanics(t, connection.sendKeepalive)
+		assert.NotPanics(t, func() { connection.sendKeepalive(t.Context()) })
 	})
 }
 
@@ -353,4 +354,46 @@ func Test_Connection_deviceExpectationsDontPanicOnOtherFrames(t *testing.T) {
 		})
 	}
 	assert.True(t, codec.accepts[0](confirmation(driverModel.NewApduControlContainer(false, 0, driverModel.NewApduControlDisconnect()))))
+}
+
+// blockingKeepaliveCodec holds every ConnectionStateRequest until the request's context ends and
+// answers the DisconnectRequest right away.
+type blockingKeepaliveCodec struct {
+	*stubCodec
+	keepaliveSent  chan struct{}
+	keepaliveEnded atomic.Bool
+}
+
+func (c *blockingKeepaliveCodec) IsRunning() bool { return false }
+
+func (c *blockingKeepaliveCodec) SendRequest(ctx context.Context, interactionInfo string, message spi.Message, acceptsMessage spi.AcceptsMessage, handleMessage spi.HandleMessage, handleError spi.HandleError) error {
+	switch message.(type) {
+	case driverModel.ConnectionStateRequest:
+		close(c.keepaliveSent)
+		<-ctx.Done()
+		c.keepaliveEnded.Store(true)
+		return ctx.Err()
+	case driverModel.DisconnectRequest:
+		return handleMessage(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+	}
+	return c.stubCodec.SendRequest(ctx, interactionInfo, message, acceptsMessage, handleMessage, handleError)
+}
+
+// Close stopped the keepalive ticker but did not wait for the keepalive sender: one in the middle
+// of a ConnectionStateRequest kept running, up to the request timeout, after Close returned and
+// the codec was disconnected.
+func Test_Connection_Close_waitsForTheKeepaliveSender(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		connection, stub := newStubbedConnection(t, nil, nil)
+		codec := &blockingKeepaliveCodec{stubCodec: stub, keepaliveSent: make(chan struct{})}
+		connection.messageCodec = codec
+		connection.keepaliveInterval = time.Second
+		connection.startConnectionStateTimer()
+		<-codec.keepaliveSent
+
+		_ = connection.Close()
+
+		assert.True(t, codec.keepaliveEnded.Load(), "Close returned while the keepalive sender was still running")
+		connection.wg.Wait()
+	})
 }

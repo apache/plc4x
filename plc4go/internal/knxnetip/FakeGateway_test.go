@@ -76,7 +76,9 @@ type fakeKnxGateway struct {
 	groupValues map[uint16][]byte // group address -> GroupValue_Response payload (first byte, data)
 	violations  []string
 	heartbeats  int
-	requests    []driverModel.LDataExtended // every L_Data.req of the client
+	// silentHeartbeats makes the gateway leave CONNECTIONSTATE_REQUESTs unanswered.
+	silentHeartbeats bool
+	requests         []driverModel.LDataExtended // every L_Data.req of the client
 
 	outbox chan driverModel.CEMI
 	acks   chan uint8
@@ -218,6 +220,9 @@ func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.U
 			driverModel.NewConnectionResponseDataBlockTunnelConnection(fakeTunnelAddress)))
 	case driverModel.ConnectionStateRequest:
 		g.heartbeats++
+		if g.silentHeartbeats {
+			return
+		}
 		g.send(from, driverModel.NewConnectionStateResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
 	case driverModel.DisconnectRequest:
 		g.send(from, driverModel.NewDisconnectResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))

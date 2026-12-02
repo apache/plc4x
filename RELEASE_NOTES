@@ -57,6 +57,9 @@ Bug Fixes
   connect and waits for it.
 - plc4go KNXnet/IP: closing a connection now closes its UDP
   socket.
+- plc4go KNXnet/IP: Close waits for the keepalive sender and
+  cancels a heartbeat under way, so no CONNECTIONSTATE_REQUEST
+  runs after Close returned.
 
 ==============================================================
 Apache PLC4X 1.0.0

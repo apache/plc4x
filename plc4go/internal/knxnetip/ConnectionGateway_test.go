@@ -330,3 +330,21 @@ func Test_Connection_Close_closesTheSocket(t *testing.T) {
 	assert.False(t, transportInstance.IsConnected(), "the UDP socket must be closed")
 	assert.Empty(t, gateway.Violations())
 }
+
+// Close waits for the keepalive sender, and a heartbeat the gateway does not answer must not
+// hold it up until the request times out.
+func Test_Connection_Close_doesNotWaitForAnUnansweredHeartbeat(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	gateway.mu.Lock()
+	gateway.silentHeartbeats = true
+	gateway.mu.Unlock()
+	connection := connectToFakeGateway(t, t.Context(), gateway)
+	connection.stopConnectionStateTimer()
+	connection.keepaliveInterval = 10 * time.Millisecond
+	connection.startConnectionStateTimer()
+	require.Eventually(t, func() bool { return gateway.Heartbeats() > 0 }, 5*time.Second, time.Millisecond)
+
+	start := time.Now()
+	require.NoError(t, connection.Close())
+	assert.Less(t, time.Since(start), connection.getRequestTimeout()/2, "Close waited for the heartbeat to time out")
+}

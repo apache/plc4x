@@ -213,6 +213,10 @@ func (m *Connection) sendConnectionStateRequest(ctx context.Context) (driverMode
 		return response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only at its expiry: don't hold up the
+		// keepalive sender, which Close waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "connection state request cancelled")
 	}
 }
 

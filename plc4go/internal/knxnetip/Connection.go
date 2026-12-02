@@ -120,12 +120,16 @@ type Connection struct {
 	options      map[string][]string
 	tagHandler   spi.PlcTagHandler
 	valueHandler spi.PlcValueHandler
-	// connectionStateLock guards connectionStateTimer and quitConnectionStateTimer,
-	// which are touched both by the codec worker (on every incoming message) and by
-	// the connect/close paths.
+	// connectionStateLock guards connectionStateTimer, quitConnectionStateTimer,
+	// cancelKeepalive and keepaliveDone, which are touched both by the codec worker (on
+	// every incoming message) and by the connect/close paths.
 	connectionStateLock      sync.Mutex
 	connectionStateTimer     *time.Ticker
 	quitConnectionStateTimer chan struct{}
+	// cancelKeepalive cancels the ConnectionStateRequest the keepalive sender is waiting for.
+	cancelKeepalive context.CancelFunc
+	// keepaliveDone is closed once the keepalive sender ended.
+	keepaliveDone chan struct{}
 	// keepaliveInterval is the interval of the keepalive-ticker. A zero value means
 	// connectionStateInterval; it is only ever set to something else by the tests, which
 	// can't wait a minute for a heartbeat.
@@ -460,11 +464,16 @@ func (m *Connection) startConnectionStateTimer() {
 	}
 	ticker := time.NewTicker(m.getKeepaliveInterval())
 	quit := make(chan struct{})
+	keepaliveCtx, cancelKeepalive := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	m.connectionStateTimer = ticker
 	m.quitConnectionStateTimer = quit
+	m.cancelKeepalive = cancelKeepalive
+	m.keepaliveDone = done
 	m.connectionStateLock.Unlock()
 
 	m.wg.Go(func() {
+		defer close(done)
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -479,7 +488,7 @@ func (m *Connection) startConnectionStateTimer() {
 				m.log.Debug().Msg("Stopping connection-state timer")
 				return
 			case <-ticker.C:
-				m.sendKeepalive()
+				m.sendKeepalive(keepaliveCtx)
 			}
 		}
 	})
@@ -494,8 +503,8 @@ func (m *Connection) getKeepaliveInterval() time.Duration {
 }
 
 // sendKeepalive sends a single ConnectionStateRequest and logs the outcome.
-func (m *Connection) sendKeepalive() {
-	ctx, cancelFunc := utils.WithNamedTimeout(context.Background(), "connection state request timeout", m.getRequestTimeout())
+func (m *Connection) sendKeepalive(ctx context.Context) {
+	ctx, cancelFunc := utils.WithNamedTimeout(ctx, "connection state request timeout", m.getRequestTimeout())
 	defer cancelFunc()
 	connectionStateResponse, err := m.sendConnectionStateRequest(ctx)
 	if err != nil {
@@ -516,18 +525,25 @@ func (m *Connection) stopConnectionContext() {
 	}
 }
 
-// stopConnectionStateTimer stops the keepalive-ticker. Calling it more than once
-// (or without a prior start) is a no-op.
+// stopConnectionStateTimer stops the keepalive-ticker, cancels a ConnectionStateRequest
+// under way and returns once the keepalive sender ended. Calling it more than once
+// (or without a prior start) is a no-op. Never call it from the keepalive sender.
 func (m *Connection) stopConnectionStateTimer() {
 	m.connectionStateLock.Lock()
-	defer m.connectionStateLock.Unlock()
 	if m.connectionStateTimer == nil {
+		m.connectionStateLock.Unlock()
 		return
 	}
 	m.connectionStateTimer.Stop()
 	m.connectionStateTimer = nil
 	close(m.quitConnectionStateTimer)
 	m.quitConnectionStateTimer = nil
+	m.cancelKeepalive()
+	m.cancelKeepalive = nil
+	done := m.keepaliveDone
+	m.keepaliveDone = nil
+	m.connectionStateLock.Unlock()
+	<-done
 }
 
 func (m *Connection) Close() error {
@@ -535,7 +551,8 @@ func (m *Connection) Close() error {
 	ctx, cancelFunc := utils.WithNamedTimeout(ctx, "connection close timeout", m.getRequestTimeout())
 	defer cancelFunc()
 
-	// Stop the connection-state checker.
+	// Stop the connection-state checker and wait for its sender, so no ConnectionStateRequest
+	// is under way when the gateway is told we leave and the codec is disconnected.
 	m.stopConnectionStateTimer()
 
 	// Disconnect from all knx devices we are still connected to.
