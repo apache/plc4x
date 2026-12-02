@@ -734,6 +734,97 @@ namespace org.apache.plc4net.drivers.s7.test
                 Written(transport));
         }
 
+        [Theory]
+        [InlineData("%DB1:10:STRING", "0402", "040248690000", "Hi")]
+        [InlineData("%DB1:10:WSTRING", "00040002", "000400020048006900000000", "Hi")]
+        public async Task A_variable_string_reads_its_header_before_its_value(
+            string address, string headerHex, string valueHex, string expected)
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex(headerHex))),
+                S7Frames.ReadAck(3, (0xFF, 0x09, Hex(valueHex))));
+
+            var response = await ReadAsync(connection, address);
+            await cpu.Running;
+
+            Assert.Equal(expected, ValueOf(response).GetString());
+            var header = S7Frames.AddressItem(0x02, 1, DataBlocks, 10, 0);
+            header[5] = (byte)(headerHex.Length / 2);
+            Assert.Equal(S7Frames.ReadRequest(2, header), cpu.Requests[0]);
+            var value = S7Frames.AddressItem(0x03, 1, DataBlocks, 10, 0);
+            value[5] = (byte)(valueHex.Length / 2);
+            Assert.Equal(S7Frames.ReadRequest(3, value), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_variable_string_write_uses_the_declared_capacity()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex("0402"))),
+                S7Frames.WriteAck(3, 0xFF));
+
+            var response = await WriteAsync(connection, "%DB1:10:STRING", "Hi");
+            await cpu.Running;
+
+            Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("v"));
+            var item = S7Frames.AddressItem(0x03, 1, DataBlocks, 10, 0);
+            item[5] = 6;
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x09, Hex("040248690000"))),
+                cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_variable_string_rejects_an_invalid_length_header()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            transport.InjectTestData(S7Frames.ReadAck(2, (0xFF, 0x04, Hex("0405"))));
+
+            var response = await ReadAsync(connection, "%DB1:10:STRING");
+
+            Assert.Equal(PlcResponseCode.InternalError, response.GetResponseCode("v"));
+        }
+
+        [Fact]
+        public async Task A_large_string_is_read_and_written_across_pdus()
+        {
+            var transport = Ready(240);
+            var connection = ConnectQuietly(transport);
+            var bytes = new byte[232];
+            bytes[0] = 230;
+            bytes[1] = 2;
+            bytes[2] = (byte)'H';
+            bytes[3] = (byte)'i';
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, bytes[..222])),
+                S7Frames.ReadAck(3, (0xFF, 0x04, bytes[222..])),
+                S7Frames.WriteAck(4, 0xFF),
+                S7Frames.WriteAck(5, 0xFF));
+
+            var read = await ReadAsync(connection, "%DB1:10:STRING(230)");
+            var write = await WriteAsync(connection, "%DB1:10:STRING(230)", "Hi");
+            await cpu.Running;
+
+            Assert.Equal("Hi", ValueOf(read).GetString());
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            var firstRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 10, 0);
+            firstRead[5] = 222;
+            var secondRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 232, 0);
+            secondRead[5] = 10;
+            Assert.Equal(S7Frames.ReadRequest(2, firstRead), cpu.Requests[0]);
+            Assert.Equal(S7Frames.ReadRequest(3, secondRead), cpu.Requests[1]);
+            var firstWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 10, 0);
+            firstWrite[5] = 212;
+            var secondWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 222, 0);
+            secondWrite[5] = 20;
+            Assert.Equal(S7Frames.WriteRequest(4, new[] { firstWrite }, (0x04, bytes[..212])), cpu.Requests[2]);
+            Assert.Equal(S7Frames.WriteRequest(5, new[] { secondWrite }, (0x04, bytes[212..])), cpu.Requests[3]);
+        }
+
         [Fact]
         public async Task A_write_to_a_flag_word_puts_the_value_big_endian_on_the_wire()
         {

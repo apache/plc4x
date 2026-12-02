@@ -618,12 +618,17 @@ namespace org.apache.plc4net.drivers.s7
             var results = new Dictionary<string, PlcResponseItem<IPlcValue>>();
             var work = new List<(string Name, S7Tag Tag)>();
             var split = new List<(string Name, S7Tag Tag)>();
+            var strings = new List<(string Name, S7Tag Tag)>();
 
             foreach (var name in request.TagNames)
             {
                 if (request.GetTagByName(name) is S7Tag tag)
                 {
-                    if (tag.ExplicitRange && tag.SizeInBytes > PduLength - AckSize - DataItemHeaderSize)
+                    if (tag.IsVariableString ||
+                        (tag.StringLength.HasValue && !tag.ExplicitRange &&
+                         tag.SizeInBytes > PduLength - AckSize - DataItemHeaderSize))
+                        strings.Add((name, tag));
+                    else if (tag.ExplicitRange && tag.SizeInBytes > PduLength - AckSize - DataItemHeaderSize)
                         split.Add((name, tag));
                     else
                         work.Add((name, tag));
@@ -661,7 +666,87 @@ namespace org.apache.plc4net.drivers.s7
             foreach (var (name, tag) in split)
                 results[name] = await ReadArrayChunksAsync(tag, cancellationToken).ConfigureAwait(false);
 
+            foreach (var (name, tag) in strings)
+            {
+                try
+                {
+                    var resolved = tag;
+                    if (tag.IsVariableString)
+                    {
+                        var (fixedTag, code) = await ResolveVariableStringAsync(tag, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (fixedTag == null)
+                        {
+                            results[name] = new DefaultPlcTagErrorItem<IPlcValue>(code);
+                            continue;
+                        }
+                        resolved = fixedTag;
+                    }
+                    results[name] = await ReadStringAsync(resolved, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "S7 string read of {TagName} failed", name);
+                    results[name] = new DefaultPlcTagErrorItem<IPlcValue>(MapException(ex));
+                }
+            }
+
             return new DefaultPlcReadResponse(request, results);
+        }
+
+        private async Task<DefaultPlcReadResponse> ReadSingleAsync(S7Tag tag, CancellationToken cancellationToken)
+        {
+            var fields = new Dictionary<string, PlcTagItem<IPlcTag>>
+            {
+                ["value"] = new DefaultPlcTagItem<IPlcTag>("value", tag)
+            };
+            return (DefaultPlcReadResponse)await Read(
+                new DefaultPlcReadRequest(this, fields), cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<(S7Tag? Tag, PlcResponseCode Code)> ResolveVariableStringAsync(
+            S7Tag tag, CancellationToken cancellationToken)
+        {
+            var headerLength = tag.SizeInBytes;
+            var headerTag = new S7Tag(tag.Area, tag.DbNumber, tag.ByteOffset, 0,
+                TransportSize.BYTE, null, (ushort)headerLength, true);
+            var response = await ReadSingleAsync(headerTag, cancellationToken).ConfigureAwait(false);
+            var code = response.GetResponseCode("value");
+            if (code != PlcResponseCode.Ok)
+                return (null, code);
+            var bytes = response.GetValue("value")!.GetList().Select(item => item.GetByte()).ToArray();
+            var maximum = tag.DataType == TransportSize.WSTRING
+                ? (bytes[0] << 8) | bytes[1] : bytes[0];
+            var current = tag.DataType == TransportSize.WSTRING
+                ? (bytes[2] << 8) | bytes[3] : bytes[1];
+            var limit = tag.DataType == TransportSize.WSTRING ? 16382 : 254;
+            if (maximum < 1 || maximum > limit || current > maximum ||
+                (long)tag.ByteOffset + (maximum + 2) * (headerLength / 2) > S7Tag.MaxByteOffset + 1L)
+                return (null, PlcResponseCode.InternalError);
+            return (new S7Tag(tag.Area, tag.DbNumber, tag.ByteOffset, 0,
+                tag.DataType, maximum), PlcResponseCode.Ok);
+        }
+
+        private async Task<PlcResponseItem<IPlcValue>> ReadStringAsync(
+            S7Tag tag, CancellationToken cancellationToken)
+        {
+            if (tag.SizeInBytes <= PduLength - AckSize - DataItemHeaderSize)
+            {
+                var response = await ReadSingleAsync(tag, cancellationToken).ConfigureAwait(false);
+                var code = response.GetResponseCode("value");
+                return code == PlcResponseCode.Ok
+                    ? new DefaultPlcResponseItem<IPlcValue>(code, response.GetValue("value")!)
+                    : new DefaultPlcTagErrorItem<IPlcValue>(code);
+            }
+            var bytesTag = new S7Tag(tag.Area, tag.DbNumber, tag.ByteOffset, 0,
+                TransportSize.BYTE, null, checked((ushort)tag.SizeInBytes), true);
+            var bytesResponse = await ReadSingleAsync(bytesTag, cancellationToken).ConfigureAwait(false);
+            var result = bytesResponse.GetResponseCode("value");
+            if (result != PlcResponseCode.Ok)
+                return new DefaultPlcTagErrorItem<IPlcValue>(result);
+            var bytes = bytesResponse.GetValue("value")!.GetList().Select(item => item.GetByte()).ToArray();
+            return new DefaultPlcResponseItem<IPlcValue>(PlcResponseCode.Ok, ParseValue(tag, bytes));
         }
 
         private async Task<PlcResponseItem<IPlcValue>> ReadArrayChunksAsync(
@@ -835,6 +920,17 @@ namespace org.apache.plc4net.drivers.s7
                 // reaches the CPU.
                 try
                 {
+                    if (tag.IsVariableString)
+                    {
+                        var (fixedTag, code) = await ResolveVariableStringAsync(tag, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (fixedTag == null)
+                        {
+                            codes[name] = code;
+                            continue;
+                        }
+                        tag = fixedTag;
+                    }
                     if (tag.DataType == TransportSize.BOOL && tag.ExplicitRange)
                     {
                         // Write each selected bit with BIT transport so adjacent bits survive.
@@ -854,6 +950,22 @@ namespace org.apache.plc4net.drivers.s7
                     {
                         var data = EncodeValue(tag, value);
                         var capacity = PduLength - JobSize - AddressItemSize - DataItemHeaderSize;
+                        if (tag.StringLength.HasValue && !tag.ExplicitRange && data.Length > capacity)
+                        {
+                            // The string layout is a contiguous byte range. Preserve the
+                            // complete header and padding while splitting the wire writes.
+                            var bytesTag = new S7Tag(tag.Area, tag.DbNumber, tag.ByteOffset, 0,
+                                TransportSize.BYTE, null, checked((ushort)data.Length), true);
+                            for (var offset = 0; offset < data.Length;)
+                            {
+                                var count = ChunkCount(bytesTag, offset, capacity);
+                                var part = new byte[count];
+                                Array.Copy(data, offset, part, 0, count);
+                                work.Add((name, ChunkTag(bytesTag, offset, count), part));
+                                offset += count;
+                            }
+                            continue;
+                        }
                         if (tag.ExplicitRange && data.Length > capacity)
                         {
                             for (var offset = 0; offset < tag.Quantity;)

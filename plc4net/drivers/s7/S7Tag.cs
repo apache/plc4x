@@ -101,7 +101,7 @@ namespace org.apache.plc4net.drivers.s7
         // [0-9], not \d: in .NET \d matches every Unicode decimal digit, so a non-ASCII number would
         // pass the pattern and then blow up int.Parse instead of failing here as an invalid tag.
         private const string Tail =
-            @"(?<byte>[0-9]{1,7})(\.(?<bit>[0-7]))?(?<array>\[[^\]]*\])?:(?<type>(S5)?[A-Za-z_]+)(\((?<stringLength>[0-9]{1,3})\))?$";
+            @"(?<byte>[0-9]{1,7})(\.(?<bit>[0-7]))?(?<array>\[[^\]]*\])?:(?<type>(S5)?[A-Za-z_]+)(\((?<stringLength>[0-9]{1,5})\))?$";
 
         private static readonly Regex DataBlockPattern = new Regex(
             @"^%DB(?<db>[0-9]{1,5})\.DB(?<size>[XBWD]?)" + Tail,
@@ -155,15 +155,19 @@ namespace org.apache.plc4net.drivers.s7
                 {
                     throw new PlcInvalidFieldException("S7 STRING and WSTRING tags are supported only in data blocks.");
                 }
-                if (!stringLength.HasValue || stringLength.Value < 1 || stringLength.Value > 254)
+                var maximumLength = dataType == TransportSize.WSTRING ? 16382 : 254;
+                if (stringLength.HasValue && (stringLength.Value < 1 || stringLength.Value > maximumLength))
                 {
-                    throw new PlcInvalidFieldException("An S7 STRING or WSTRING length must be between 1 and 254 characters.");
+                    throw new PlcInvalidFieldException(
+                        $"An S7 {dataType} length must be between 1 and {maximumLength} characters.");
                 }
+                if (!stringLength.HasValue && (quantity != 1 || explicitRange))
+                    throw new PlcInvalidFieldException("A variable-length S7 string cannot have an array selection.");
                 if (bitOffset != 0)
                 {
                     throw new PlcInvalidFieldException("An S7 STRING or WSTRING cannot have a bit offset.");
                 }
-                var sizeInBytes = (stringLength.Value + 2) *
+                var sizeInBytes = (stringLength.GetValueOrDefault() + 2) *
                     (dataType == TransportSize.WSTRING ? 2 : 1) * quantity;
                 if (byteOffset > MaxByteOffset - (sizeInBytes - 1))
                 {
@@ -196,6 +200,7 @@ namespace org.apache.plc4net.drivers.s7
                     : (long)quantity * dataType.GetSizeInBytes()) > MaxByteOffset + 1L)
                 throw new PlcInvalidFieldException("The S7 array extends past the addressable byte range.");
             if (quantity == 1 && !explicitRange && !stringLength.HasValue &&
+                dataType != TransportSize.STRING && dataType != TransportSize.WSTRING &&
                 (long)byteOffset + dataType.GetSizeInBytes() > MaxByteOffset + 1L)
                 throw new PlcInvalidFieldException("The S7 value extends past the addressable byte range.");
             if (bitOffset > 7 || (dataType != TransportSize.BOOL && bitOffset != 0))
@@ -229,6 +234,9 @@ namespace org.apache.plc4net.drivers.s7
         /// <summary>The declared maximum character count for a fixed-length STRING; null otherwise.</summary>
         public int? StringLength { get; }
 
+        public bool IsVariableString =>
+            !StringLength.HasValue && (DataType == TransportSize.STRING || DataType == TransportSize.WSTRING);
+
         public ushort Quantity { get; }
 
         public bool ExplicitRange { get; }
@@ -236,6 +244,7 @@ namespace org.apache.plc4net.drivers.s7
         /// <summary>The bytes the value takes on the wire, including a string's length header.</summary>
         public int SizeInBytes => StringLength.HasValue
             ? (StringLength.Value + 2) * (DataType == TransportSize.WSTRING ? 2 : 1) * Quantity
+            : IsVariableString ? (DataType == TransportSize.WSTRING ? 4 : 2)
             : DataType == TransportSize.BOOL && ExplicitRange
                 ? (BitOffset + Quantity + 7) / 8
                 : DataType.GetSizeInBytes() * Quantity;
@@ -277,7 +286,7 @@ namespace org.apache.plc4net.drivers.s7
                 $"'{tagAddress}' is not a supported S7 tag address. Expected " +
                 "%DB{block}.DB{X|B|W|D}{byte}[.{bit}]:{TYPE}, %DB{block}:{byte}[.{bit}]:{TYPE} or " +
                 "%{I|Q|M|D}[X|B|W|D]{byte}[.{bit}]:{TYPE}, for example %DB1.DBW10:INT or %M0.0:BOOL; " +
-                "a data-block string uses %DB{block}:{byte}:STRING({length}) or :WSTRING({length}). The other memory areas " +
+                "a data-block string uses %DB{block}:{byte}:STRING[(length)] or :WSTRING[(length)]. The other memory areas " +
                 "are not supported yet.");
         }
 
@@ -292,8 +301,6 @@ namespace org.apache.plc4net.drivers.s7
                     throw new PlcInvalidFieldException($"'{match.Value}': a length is supported only for STRING or WSTRING.");
                 stringLength = int.Parse(match.Groups["stringLength"].Value, CultureInfo.InvariantCulture);
             }
-            else if (dataType == TransportSize.STRING || dataType == TransportSize.WSTRING)
-                throw new PlcInvalidFieldException($"'{match.Value}': STRING and WSTRING need a declared length, as in :STRING(10).");
             byte bitOffset = 0;
             if (match.Groups["bit"].Success)
                 bitOffset = byte.Parse(match.Groups["bit"].Value, CultureInfo.InvariantCulture);
@@ -303,6 +310,8 @@ namespace org.apache.plc4net.drivers.s7
             var explicitRange = false;
             if (match.Groups["array"].Success)
             {
+                if ((dataType == TransportSize.STRING || dataType == TransportSize.WSTRING) && !stringLength.HasValue)
+                    throw new PlcInvalidFieldException($"'{match.Value}': a variable-length string cannot have an array selection.");
                 var selection = Regex.Match(match.Groups["array"].Value,
                     @"^\[(?<start>[0-9]+)(\.\.(?<end>[0-9]+))?\]$", RegexOptions.CultureInvariant);
                 if (!selection.Success ||

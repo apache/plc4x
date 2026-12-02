@@ -136,9 +136,31 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("%DB1:10:WSTRING")]
+        [InlineData("%DB1:10:STRING", TransportSize.STRING, 2)]
+        [InlineData("%DB1:10:WSTRING", TransportSize.WSTRING, 4)]
+        public void A_variable_string_uses_its_length_header_first(string address, TransportSize type, int headerSize)
+        {
+            var tag = S7Tag.Parse(address);
+
+            Assert.True(tag.IsVariableString);
+            Assert.Equal(type, tag.DataType);
+            Assert.Equal(headerSize, tag.SizeInBytes);
+            Assert.Equal(tag.ToString(), S7Tag.Parse(tag.ToString()).ToString());
+        }
+
+        [Fact]
+        public void A_wide_string_can_use_its_16_bit_length_header()
+        {
+            var tag = S7Tag.Parse("%DB1:10:WSTRING(16382)");
+
+            Assert.Equal(32768, tag.SizeInBytes);
+            Assert.Equal(16382, tag.StringLength);
+        }
+
+        [Theory]
+        [InlineData("%DB1:10[0..2]:WSTRING")]
         [InlineData("%DB1:10:WSTRING(0)")]
-        [InlineData("%DB1:10:WSTRING(255)")]
+        [InlineData("%DB1:10:WSTRING(16383)")]
         [InlineData("%M10:WSTRING(4)")]
         [InlineData("%DB1:65525:WSTRING(4)")]
         public void An_invalid_fixed_wstring_is_rejected(string address)
