@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -417,4 +418,42 @@ func Test_plcConnectionCache_Close_closesEverythingUnderLoad(t *testing.T) {
 	for i, connection := range opened {
 		assert.Positive(t, connection.closes.Load(), "connection %d is still open", i)
 	}
+}
+
+// Close gave up waiting for a lease at the maximum wait time while the lease holder had already
+// taken the connection back and was still closing it, and so returned with the connection open.
+func Test_plcConnectionCache_Close_waitsForAReturnInFlightAtTheDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		manager := &fakeDriverManager{}
+		cache := newFakeCache(t, manager, WithMaxWaitTime(time.Minute))
+		lease, err := cache.GetConnection(t.Context(), "fake://a")
+		require.NoError(t, err)
+		connection := manager.opened()[0]
+		connection.closing = make(chan struct{})
+
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			assert.NoError(t, cache.Close())
+		}()
+		synctest.Wait() // Close waits for the lease
+		returned := make(chan struct{})
+		go func() {
+			defer close(returned)
+			assert.NoError(t, lease.Close())
+		}()
+		synctest.Wait() // the lease holder is closing the connection
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Error("Close returned while the returned connection was still being closed")
+		default:
+		}
+
+		close(connection.closing)
+		<-returned
+		<-closed
+		assert.Equal(t, int32(1), connection.closes.Load())
+	})
 }

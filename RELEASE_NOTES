@@ -49,6 +49,9 @@ Bug Fixes
   goroutines. A connection returned after Close is closed
   instead of reconnected, and GetConnection fails after Close.
   An abandoned lease request no longer leaves a goroutine.
+- plc4go connection cache: Close no longer returns while a
+  lease given back just at its maximum wait time is still
+  closing its connection.
 - plc4go KNXnet/IP: closing a connection now closes its UDP
   socket.
 

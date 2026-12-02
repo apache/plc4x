@@ -294,9 +294,10 @@ func (c *connectionContainer) closeConnection(connection plc4go.PlcConnection) {
 // close closes the container for good. Lease requests waiting or still to come get
 // errContainerClosed, a connect under way is cancelled, and the connection is closed whatever
 // its state: right away when no lease is out, once the lease comes back otherwise, or after
-// maxWait even when it does not. It returns once the connection is closed and the reconnects
-// the container started ended; a connect running on a caller's goroutine closes its connection
-// itself when it ends.
+// maxWait even when it does not. A lease that came back by maxWait is still being closed by
+// whoever took it back, and close waits for that. It returns once the connection is closed and
+// the reconnects the container started ended; a connect running on a caller's goroutine closes
+// its connection itself when it ends.
 func (c *connectionContainer) close(maxWait time.Duration) {
 	c.lock.Lock()
 	c.closed = true
@@ -320,9 +321,16 @@ func (c *connectionContainer) close(maxWait time.Duration) {
 		select {
 		case <-released:
 		case <-timer.C:
+			c.lock.Lock()
+			if c.released == nil {
+				// The lease came back just now and whoever took it is closing the
+				// connection: wait for that instead of returning with it still open.
+				c.lock.Unlock()
+				<-released
+				break
+			}
 			c.log.Debug().Str("connectionString", spiOptions.RedactConnectionString(c.connectionString)).
 				Msg("Forcefully closing connection ...")
-			c.lock.Lock()
 			c.released = nil
 			connection = c.takeConnection()
 			c.lock.Unlock()
