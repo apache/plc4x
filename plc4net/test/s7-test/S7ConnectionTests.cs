@@ -910,6 +910,52 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public async Task Alarm_subscription_receives_an_indication_and_aborts()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+            var subscription = await connection.SubscribeAlarmsAsync();
+            var push = S7Frames.UserData(0,
+                Hex("0001120412041207"), Hex("FF09000A24120210203000010100"));
+            Assert.IsType<S7MessageUserData>(S7Message.StaticParse(
+                new org.apache.plc4net.spi.generation.ReadBuffer(push)));
+            transport.InjectTestData(S7Frames.Dt(push));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            S7PayloadUserDataItem? received = null;
+            await foreach (var item in subscription.ReadAllAsync(timeout.Token))
+            {
+                received = item;
+                break;
+            }
+            await subscription.DisposeAsync();
+            await cpu.Running;
+
+            Assert.Equal((byte)1, Assert.IsType<S7PayloadAlarmS>(received).AlarmMessage.FunctionId);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200900"))), cpu.Requests[0]);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200800"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task Alarm_subscription_rejects_a_PLC_refusal()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050300090000"))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.SubscribeAlarmsAsync());
+            await cpu.Running;
+        }
+
+        [Fact]
         public async Task Native_cyclic_subscription_receives_a_push_and_unsubscribes()
         {
             var transport = Ready();

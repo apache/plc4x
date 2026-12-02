@@ -119,6 +119,7 @@ namespace org.apache.plc4net.drivers.s7
         private readonly ConcurrentDictionary<byte, S7CyclicSubscription> _nativeSubscriptions = new();
         private readonly CancellationTokenSource _nativeStop = new();
         private Task? _nativePump;
+        private S7AlarmSubscription? _alarmSubscription;
 
         // Set by an async transport's read thread. The exchange loop owns clearing it.
         private TaskCompletionSource<bool>? _dataArrival;
@@ -438,6 +439,71 @@ namespace org.apache.plc4net.drivers.s7
             return alarms.Items;
         }
 
+        /// <summary>Subscribes to the PLC's ALARM_S/SQ or ALARM_8 indication stream.</summary>
+        public async Task<S7AlarmSubscription> SubscribeAlarmsAsync(
+            bool alarm8 = false, CancellationToken cancellationToken = default)
+        {
+            if (Volatile.Read(ref _alarmSubscription) != null)
+                throw new InvalidOperationException("This S7 connection already has an alarm subscription.");
+            var response = await SendAlarmSubscriptionAsync(alarm8, false, cancellationToken)
+                .ConfigureAwait(false);
+            ValidateAlarmSubscriptionResponse(response);
+            var subscription = new S7AlarmSubscription(this, alarm8);
+            if (Interlocked.CompareExchange(ref _alarmSubscription, subscription, null) != null)
+                throw new InvalidOperationException("This S7 connection already has an alarm subscription.");
+            lock (_nativeSubscriptions)
+                _nativePump ??= Task.Run(RunNativePumpAsync);
+            return subscription;
+        }
+
+        internal async Task UnsubscribeAlarmsAsync(S7AlarmSubscription subscription)
+        {
+            if (!ReferenceEquals(
+                    Interlocked.CompareExchange(ref _alarmSubscription, null, subscription), subscription) ||
+                !TransportInstance.IsOpen)
+                return;
+            var response = await SendAlarmSubscriptionAsync(subscription.Alarm8, true, CancellationToken.None)
+                .ConfigureAwait(false);
+            ValidateAlarmSubscriptionResponse(response);
+        }
+
+        private async Task<S7Response> SendAlarmSubscriptionAsync(
+            bool alarm8, bool abort, CancellationToken cancellationToken)
+        {
+            var reference = NextTpduReference();
+            var state = alarm8
+                ? abort ? AlarmStateType.ALARM_ABORT : AlarmStateType.ALARM_INITIATE
+                : abort ? AlarmStateType.ALARM_S_ABORT : AlarmStateType.ALARM_S_INITIATE;
+            var request = new S7MessageUserData(reference,
+                new S7ParameterUserData(new List<S7ParameterUserDataItem>
+                {
+                    new S7ParameterUserDataItemCPUFunctions(0x11, 0x04, 0x04, 0x02, 0,
+                        null, null, null)
+                }),
+                new S7PayloadUserData(new List<S7PayloadUserDataItem>
+                {
+                    new S7PayloadUserDataItemCpuFunctionMsgSubscriptionRequest(
+                        DataTransportErrorCode.OK, DataTransportSize.OCTET_STRING, 12,
+                        0x80, "HmiRtm  ", state, 0)
+                }));
+            return await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static void ValidateAlarmSubscriptionResponse(S7Response response)
+        {
+            if (response.HasError || response.UserData?.Parameter is not S7ParameterUserData parameter ||
+                response.UserData.Payload is not S7PayloadUserData payload ||
+                parameter.Items.Count != 1 || payload.Items.Count != 1 ||
+                parameter.Items[0] is not S7ParameterUserDataItemCPUFunctions function ||
+                function.CpuFunctionType != 8 || function.CpuFunctionGroup != 4 ||
+                function.CpuSubfunction != 2 || function.ErrorCode.GetValueOrDefault() != 0 ||
+                payload.Items[0].ReturnCode != DataTransportErrorCode.OK ||
+                payload.Items[0] is not S7PayloadUserDataItemCpuFunctionMsgSubscriptionResponse &&
+                payload.Items[0] is not S7PayloadUserDataItemCpuFunctionMsgSubscriptionAlarmResponse
+                    { Result: 0 or 2 })
+                throw new S7DriverException("The S7 alarm-subscription response was refused or malformed.");
+        }
+
         /// <summary>Requests PLC-driven cyclic pushes for one fixed-size S7 tag.</summary>
         public async Task<S7CyclicSubscription> SubscribeCyclicAsync(
             string address, TimeSpan interval, CancellationToken cancellationToken = default)
@@ -543,6 +609,7 @@ namespace org.apache.plc4net.drivers.s7
         public override void Close()
         {
             _nativeStop.Cancel();
+            Interlocked.Exchange(ref _alarmSubscription, null)?.Complete();
             foreach (var subscription in _nativeSubscriptions.Values)
                 subscription.Complete();
             _nativeSubscriptions.Clear();
@@ -582,6 +649,8 @@ namespace org.apache.plc4net.drivers.s7
         private void OnMessage(S7Message message)
         {
             if (message is S7MessageUserData pushMessage && TryPublishNativePush(pushMessage))
+                return;
+            if (message is S7MessageUserData alarmMessage && TryPublishNativeAlarm(alarmMessage))
                 return;
             ushort reference;
             S7Response response;
@@ -649,6 +718,23 @@ namespace org.apache.plc4net.drivers.s7
                     Logger.LogWarning(ex, "S7 cyclic push for job {JobId} is malformed", function.SequenceNumber);
                 }
             }
+            return true;
+        }
+
+        private bool TryPublishNativeAlarm(S7MessageUserData message)
+        {
+            if (message.Parameter is not S7ParameterUserData parameter ||
+                parameter.Items.Count != 1 ||
+                parameter.Items[0] is not S7ParameterUserDataItemCPUFunctions function ||
+                function.CpuFunctionType != 0 || function.CpuFunctionGroup != 4 ||
+                message.Payload is not S7PayloadUserData payload || payload.Items.Count != 1)
+                return false;
+            var item = payload.Items[0];
+            if (item is not (S7PayloadAlarmS or S7PayloadAlarmSQ or S7PayloadAlarmSC or
+                S7PayloadAlarm8 or S7PayloadNotify or S7PayloadNotify8 or S7PayloadAlarmAckInd))
+                return false;
+            if (item.ReturnCode == DataTransportErrorCode.OK)
+                Volatile.Read(ref _alarmSubscription)?.Publish(item);
             return true;
         }
 
