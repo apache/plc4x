@@ -826,6 +826,26 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public async Task A_counter_uses_its_numbered_address_and_octet_value()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x09, Hex("1234"))),
+                S7Frames.WriteAck(3, 0xFF));
+
+            var read = await ReadAsync(connection, "%C9:COUNTER");
+            var write = await WriteAsync(connection, "%C9:COUNTER", 0x5678);
+            await cpu.Running;
+
+            Assert.Equal((ushort)0x1234, ValueOf(read).GetUshort());
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            var address = S7Frames.AddressItem(0x1C, 0, 0x1C, 1, 1);
+            Assert.Equal(S7Frames.ReadRequest(2, address), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { address }, (0x09, Hex("5678"))), cpu.Requests[1]);
+        }
+
+        [Fact]
         public async Task A_write_to_a_flag_word_puts_the_value_big_endian_on_the_wire()
         {
             // Spelled out in bytes, not rebuilt from the tag: job header, parameter, one data item.

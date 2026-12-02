@@ -134,17 +134,25 @@ namespace org.apache.plc4net.drivers.s7
         public S7Tag(
             MemoryArea area, int dbNumber, int byteOffset, byte bitOffset,
             TransportSize dataType, int? stringLength, ushort quantity, bool explicitRange)
+            : this(area, dbNumber, byteOffset, bitOffset, dataType, stringLength, quantity, explicitRange, false)
+        {
+        }
+
+        private S7Tag(
+            MemoryArea area, int dbNumber, int byteOffset, byte bitOffset,
+            TransportSize dataType, int? stringLength, ushort quantity, bool explicitRange, bool isCounter)
         {
             if (quantity == 0)
                 throw new PlcInvalidFieldException("An S7 array must contain at least one element.");
             if (area != MemoryArea.DATA_BLOCKS && area != MemoryArea.INPUTS
                 && area != MemoryArea.OUTPUTS && area != MemoryArea.FLAGS_MARKERS
-                && area != MemoryArea.DIRECT_PERIPHERAL_ACCESS)
+                && area != MemoryArea.DIRECT_PERIPHERAL_ACCESS
+                && !(isCounter && area == MemoryArea.COUNTERS))
             {
                 throw new PlcInvalidFieldException(
                     $"The memory area {area} is not supported yet; supported: data blocks, inputs, outputs, flags and direct peripheral access.");
             }
-            if (!SupportedTypes.Contains(dataType) && dataType != TransportSize.STRING
+            if (!isCounter && !SupportedTypes.Contains(dataType) && dataType != TransportSize.STRING
                 && dataType != TransportSize.WSTRING)
             {
                 throw new PlcInvalidFieldException(UnsupportedType(dataType.ToString()));
@@ -189,21 +197,26 @@ namespace org.apache.plc4net.drivers.s7
                 throw new PlcInvalidFieldException(
                     $"The S7 memory area {area} must use data block number 0, but was {dbNumber}.");
             }
-            if (byteOffset < 0 || byteOffset > MaxByteOffset)
+            var highestOffset = isCounter ? MaxByteOffset * 8L + 7 : MaxByteOffset;
+            if (byteOffset < 0 || byteOffset > highestOffset)
             {
                 throw new PlcInvalidFieldException(
-                    $"The S7 byte offset must be between 0 and {MaxByteOffset}, but was {byteOffset}.");
+                    $"The S7 address offset must be between 0 and {highestOffset}, but was {byteOffset}.");
             }
-            if ((quantity != 1 || explicitRange) &&
+            if (isCounter && (dataType != TransportSize.COUNTER || stringLength.HasValue || bitOffset != 0))
+                throw new PlcInvalidFieldException("An S7 COUNTER uses a numbered address without a bit or string length.");
+            if (isCounter && (long)byteOffset + quantity - 1 > highestOffset)
+                throw new PlcInvalidFieldException("The S7 counter array extends past the addressable range.");
+            if (!isCounter && (quantity != 1 || explicitRange) &&
                 (long)byteOffset + (dataType == TransportSize.BOOL
                     ? ((long)bitOffset + quantity + 7) / 8
                     : (long)quantity * dataType.GetSizeInBytes()) > MaxByteOffset + 1L)
                 throw new PlcInvalidFieldException("The S7 array extends past the addressable byte range.");
-            if (quantity == 1 && !explicitRange && !stringLength.HasValue &&
+            if (!isCounter && quantity == 1 && !explicitRange && !stringLength.HasValue &&
                 dataType != TransportSize.STRING && dataType != TransportSize.WSTRING &&
                 (long)byteOffset + dataType.GetSizeInBytes() > MaxByteOffset + 1L)
                 throw new PlcInvalidFieldException("The S7 value extends past the addressable byte range.");
-            if (bitOffset > 7 || (dataType != TransportSize.BOOL && bitOffset != 0))
+            if (bitOffset > 7 || (!isCounter && dataType != TransportSize.BOOL && bitOffset != 0))
             {
                 throw new PlcInvalidFieldException(
                     "The S7 bit offset must be 0 to 7, and only a BOOL has one that is not 0.");
@@ -211,9 +224,10 @@ namespace org.apache.plc4net.drivers.s7
 
             Area = area;
             DbNumber = dbNumber;
-            ByteOffset = byteOffset;
-            BitOffset = bitOffset;
+            ByteOffset = isCounter ? byteOffset / 8 : byteOffset;
+            BitOffset = isCounter ? (byte)(byteOffset % 8) : bitOffset;
             DataType = dataType;
+            IsCounter = isCounter;
             StringLength = stringLength;
             Quantity = quantity;
             ExplicitRange = explicitRange || quantity > 1;
@@ -231,6 +245,16 @@ namespace org.apache.plc4net.drivers.s7
 
         public TransportSize DataType { get; }
 
+        public bool IsCounter { get; }
+
+        internal S7Tag CounterSlice(int offset, int count)
+        {
+            if (!IsCounter)
+                throw new InvalidOperationException("Only a counter tag can be sliced as counters.");
+            return new S7Tag(Area, DbNumber, (ByteOffset << 3) + BitOffset + offset,
+                0, TransportSize.COUNTER, null, checked((ushort)count), true, true);
+        }
+
         /// <summary>The declared maximum character count for a fixed-length STRING; null otherwise.</summary>
         public int? StringLength { get; }
 
@@ -244,6 +268,7 @@ namespace org.apache.plc4net.drivers.s7
         /// <summary>The bytes the value takes on the wire, including a string's length header.</summary>
         public int SizeInBytes => StringLength.HasValue
             ? (StringLength.Value + 2) * (DataType == TransportSize.WSTRING ? 2 : 1) * Quantity
+            : IsCounter ? 2 * Quantity
             : IsVariableString ? (DataType == TransportSize.WSTRING ? 4 : 2)
             : DataType == TransportSize.BOOL && ExplicitRange
                 ? (BitOffset + Quantity + 7) / 8
@@ -302,6 +327,10 @@ namespace org.apache.plc4net.drivers.s7
                 stringLength = int.Parse(match.Groups["stringLength"].Value, CultureInfo.InvariantCulture);
             }
             byte bitOffset = 0;
+            if (dataType == TransportSize.COUNTER &&
+                string.Equals(match.Groups["type"].Value, "COUNTER", StringComparison.OrdinalIgnoreCase) &&
+                match.Groups["bit"].Success)
+                throw new PlcInvalidFieldException($"'{match.Value}': a counter number cannot have a bit offset.");
             if (match.Groups["bit"].Success)
                 bitOffset = byte.Parse(match.Groups["bit"].Value, CultureInfo.InvariantCulture);
             else if (dataType == TransportSize.BOOL)
@@ -331,10 +360,12 @@ namespace org.apache.plc4net.drivers.s7
                 var elementSize = stringLength.HasValue
                     ? (stringLength.Value + 2) * (dataType == TransportSize.WSTRING ? 2 : 1)
                     : dataType.GetSizeInBytes();
-                var resolved = (long)byteOffset + (dataType == TransportSize.BOOL
+                var isCounter = dataType == TransportSize.COUNTER &&
+                    string.Equals(match.Groups["type"].Value, "COUNTER", StringComparison.OrdinalIgnoreCase);
+                var resolved = (long)byteOffset + (isCounter ? start : dataType == TransportSize.BOOL
                     ? firstBit / 8
                     : (long)start * elementSize);
-                if (resolved > MaxByteOffset)
+                if (resolved > (isCounter ? MaxByteOffset * 8L + 7 : MaxByteOffset))
                     throw new PlcInvalidFieldException($"'{match.Value}': array selection exceeds the addressable byte range.");
                 byteOffset = (int)resolved;
                 if (dataType == TransportSize.BOOL)
@@ -349,8 +380,9 @@ namespace org.apache.plc4net.drivers.s7
                     $"which is '{(char)dataType.GetShortName()}'.");
             }
 
+            var counter = string.Equals(match.Groups["type"].Value, "COUNTER", StringComparison.OrdinalIgnoreCase);
             return new S7Tag(area, dbNumber, byteOffset, bitOffset, dataType,
-                stringLength, quantity, explicitRange);
+                stringLength, quantity, explicitRange, counter);
         }
 
         private static MemoryArea AreaOf(string letter)
@@ -365,6 +397,8 @@ namespace org.apache.plc4net.drivers.s7
                     return MemoryArea.FLAGS_MARKERS;
                 case "D":
                     return MemoryArea.DIRECT_PERIPHERAL_ACCESS;
+                case "C":
+                    return MemoryArea.COUNTERS;
                 default:
                     throw new PlcInvalidFieldException(
                         $"The memory area '{letter}' is not supported yet; supported: DB, I, Q, M and D.");
@@ -381,7 +415,7 @@ namespace org.apache.plc4net.drivers.s7
             if (string.Equals(name, "DATE_AND_TIME", StringComparison.OrdinalIgnoreCase))
                 return TransportSize.DT;
             if (string.Equals(name, "COUNTER", StringComparison.OrdinalIgnoreCase))
-                throw new PlcInvalidFieldException(UnsupportedType(name));
+                return TransportSize.COUNTER;
             // Enum.TryParse would also accept a number; only the names are data types.
             foreach (var candidate in Enum.GetNames(typeof(TransportSize)))
             {
@@ -407,13 +441,16 @@ namespace org.apache.plc4net.drivers.s7
         public override string ToString()
         {
             var bit = DataType == TransportSize.BOOL ? $".{BitOffset}" : string.Empty;
-            var typeName = DataType.ToString();
+            var typeName = IsCounter ? "COUNTER" : DataType.ToString();
             var type = StringLength.HasValue ? $"{typeName}({StringLength})" : typeName;
             var selection = ExplicitRange ? $"[0..{Quantity - 1}]" : string.Empty;
+            var offset = IsCounter ? (ByteOffset << 3) | BitOffset : ByteOffset;
             switch (Area)
             {
                 case MemoryArea.DATA_BLOCKS:
-                    return $"%DB{DbNumber}.DB{ByteOffset}{bit}{selection}:{type}";
+                    return $"%DB{DbNumber}.DB{offset}{bit}{selection}:{type}";
+                case MemoryArea.COUNTERS:
+                    return $"%C{offset}{selection}:{type}";
                 case MemoryArea.INPUTS:
                     return $"%I{ByteOffset}{bit}{selection}:{type}";
                 case MemoryArea.OUTPUTS:

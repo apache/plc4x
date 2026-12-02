@@ -58,6 +58,8 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1:8:ULINT", MemoryArea.DATA_BLOCKS, 1, 8, 0, TransportSize.ULINT)]
         [InlineData("%DB1:16:LWORD", MemoryArea.DATA_BLOCKS, 1, 16, 0, TransportSize.LWORD)]
         [InlineData("%DB1:24:LREAL", MemoryArea.DATA_BLOCKS, 1, 24, 0, TransportSize.LREAL)]
+        [InlineData("%C9:COUNTER", MemoryArea.COUNTERS, 0, 1, 1, TransportSize.COUNTER)]
+        [InlineData("%DB1.DB100:COUNTER", MemoryArea.DATA_BLOCKS, 1, 12, 4, TransportSize.COUNTER)]
         public void A_address_names_its_area_block_offset_and_type(
             string address, MemoryArea area, int block, int byteOffset, int bitOffset, TransportSize type)
         {
@@ -303,12 +305,12 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(tag.ToString(), S7Tag.Parse(tag.ToString()).ToString());
         }
 
-        [Theory]
-        [InlineData("%DB1.DBX0.0:COUNTER")]
-        public void The_types_that_are_not_supported_yet_are_refused_with_an_explanation(string address)
+        [Fact]
+        public void A_counter_number_cannot_have_a_bit_offset()
         {
-            var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
-            Assert.Contains("not supported yet", exception.Message);
+            var exception = Assert.Throws<PlcInvalidFieldException>(
+                () => S7Tag.Parse("%DB1.DBX0.0:COUNTER"));
+            Assert.Contains("bit offset", exception.Message);
         }
 
         [Fact]
@@ -334,6 +336,20 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal((ushort)16, tag.Quantity);
             Assert.Equal("%DB1.DB0[0..15]:BYTE", tag.ToString());
             Assert.Equal(16, S7Connection.ToAddress(tag).NumberOfElements);
+        }
+
+        [Fact]
+        public void A_counter_preserves_its_number_and_wire_transport()
+        {
+            var tag = S7Tag.Parse("%C9[0..2]:COUNTER");
+
+            Assert.True(tag.IsCounter);
+            Assert.Equal((ushort)3, tag.Quantity);
+            Assert.Equal(6, tag.SizeInBytes);
+            Assert.Equal("%C9[0..2]:COUNTER", tag.ToString());
+            Assert.Equal((byte)0x1C, S7Connection.ToAddress(tag).TransportSize.GetCode());
+            Assert.Equal((ushort)1, S7Connection.ToAddress(tag).ByteAddress);
+            Assert.Equal((byte)1, S7Connection.ToAddress(tag).BitAddress);
         }
 
         [Theory]

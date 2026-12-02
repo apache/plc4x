@@ -596,6 +596,9 @@ namespace org.apache.plc4net.drivers.s7
         /// <summary>The S7-ANY address of one tag.</summary>
         internal static S7AddressAny ToAddress(S7Tag tag)
         {
+            if (tag.IsCounter)
+                return new S7AddressAny(TransportSize.COUNTER, tag.Quantity,
+                    (ushort)tag.DbNumber, tag.Area, (ushort)tag.ByteOffset, tag.BitOffset);
             // Fixed strings are addressed by their complete byte representation, including
             // the length header, using CHAR transport elements.
             var isString = tag.DataType == TransportSize.STRING || tag.DataType == TransportSize.WSTRING;
@@ -785,6 +788,8 @@ namespace org.apache.plc4net.drivers.s7
 
         private static S7Tag ChunkTag(S7Tag tag, int offset, int count)
         {
+            if (tag.IsCounter)
+                return tag.CounterSlice(offset, count);
             var bit = tag.BitOffset + offset;
             return new S7Tag(tag.Area, tag.DbNumber,
                 tag.ByteOffset + (tag.DataType == TransportSize.BOOL
@@ -863,6 +868,13 @@ namespace org.apache.plc4net.drivers.s7
             {
                 throw new S7DriverException(
                     $"The S7 answer carries {data.Length} byte(s) for {tag}; a {tag.DataType} takes {tag.SizeInBytes}.");
+            }
+            if (tag.IsCounter)
+            {
+                var counterValues = new List<IPlcValue>(tag.Quantity);
+                for (var i = 0; i < tag.Quantity; i++)
+                    counterValues.Add(new PlcWORD((ushort)((data[i * 2] << 8) | data[i * 2 + 1])));
+                return tag.ExplicitRange ? new PlcList(counterValues) : counterValues[0];
             }
             if (!tag.ExplicitRange)
                 return ParseElement(tag, new ReadBuffer(data));
@@ -1078,6 +1090,18 @@ namespace org.apache.plc4net.drivers.s7
         /// <exception cref="InvalidCastException">The value is not of a kind the data type takes.</exception>
         internal static byte[] EncodeValue(S7Tag tag, object value)
         {
+            if (tag.IsCounter)
+            {
+                var values = tag.ExplicitRange ? ArrayItems(value, tag.Quantity) : new[] { value };
+                var data = new byte[values.Length * 2];
+                for (var i = 0; i < values.Length; i++)
+                {
+                    var word = checked((ushort)ToInteger(values[i]));
+                    data[i * 2] = (byte)(word >> 8);
+                    data[i * 2 + 1] = (byte)word;
+                }
+                return data;
+            }
             if (tag.ExplicitRange)
             {
                 var values = ArrayItems(value, tag.Quantity);
