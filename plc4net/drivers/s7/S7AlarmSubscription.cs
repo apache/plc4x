@@ -32,7 +32,7 @@ namespace org.apache.plc4net.drivers.s7
         private readonly S7Connection _connection;
         private readonly Channel<S7PayloadUserDataItem> _items = Channel.CreateBounded<S7PayloadUserDataItem>(
             new BoundedChannelOptions(1024) { SingleReader = false, SingleWriter = true,
-                FullMode = BoundedChannelFullMode.Wait });
+                FullMode = BoundedChannelFullMode.DropOldest });
         private int _disposed;
 
         internal S7AlarmSubscription(S7Connection connection, bool alarm8)
@@ -46,11 +46,7 @@ namespace org.apache.plc4net.drivers.s7
         public IAsyncEnumerable<S7PayloadUserDataItem> ReadAllAsync(CancellationToken cancellationToken = default)
             => _items.Reader.ReadAllAsync(cancellationToken);
 
-        internal void Publish(S7PayloadUserDataItem item)
-        {
-            if (!_items.Writer.TryWrite(item))
-                _items.Writer.TryComplete(new InvalidOperationException("The S7 alarm stream exceeded its 1024-item buffer."));
-        }
+        internal void Publish(S7PayloadUserDataItem item) => _items.Writer.TryWrite(item);
 
         internal void Complete() => _items.Writer.TryComplete();
 

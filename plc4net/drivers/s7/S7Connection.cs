@@ -119,6 +119,7 @@ namespace org.apache.plc4net.drivers.s7
         private readonly ConcurrentDictionary<byte, S7CyclicSubscription> _nativeSubscriptions = new();
         private readonly Dictionary<byte, S7PayloadUserDataItemCyclicServicesPush> _earlyCyclicPushes = new();
         private readonly object _earlyCyclicLock = new();
+        private readonly object _nativeLifecycleLock = new();
         private readonly SemaphoreSlim _alarmLifecycleGate = new SemaphoreSlim(1, 1);
         private readonly CancellationTokenSource _nativeStop = new();
         private Task? _nativePump;
@@ -126,6 +127,7 @@ namespace org.apache.plc4net.drivers.s7
         private int _pendingCyclicSubscriptions;
         private int _closed;
         private int _disposed;
+        private int _nativePumpStopped;
 
         // Set by an async transport's read thread. The exchange loop owns clearing it.
         private TaskCompletionSource<bool>? _dataArrival;
@@ -467,13 +469,18 @@ namespace org.apache.plc4net.drivers.s7
                     ValidateAlarmSubscriptionResponse(response);
                     if (Volatile.Read(ref _closed) != 0)
                         throw new S7DriverException("The S7 connection is closed.");
-                    lock (_nativeSubscriptions)
+                    lock (_nativeLifecycleLock)
+                    {
+                        if (_closed != 0 || _nativePumpStopped != 0 || !TransportInstance.IsOpen)
+                            throw new S7DriverException("The S7 connection closed during alarm subscription.");
                         _nativePump ??= Task.Run(RunNativePumpAsync);
+                    }
                     return subscription;
                 }
                 catch
                 {
-                    Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
+                    if (!TransportInstance.IsOpen || Volatile.Read(ref _closed) != 0)
+                        Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
                     subscription.Complete();
                     throw;
                 }
@@ -496,10 +503,13 @@ namespace org.apache.plc4net.drivers.s7
                             CancellationToken.None).ConfigureAwait(false);
                         ValidateAlarmSubscriptionResponse(response);
                     }
-                }
-                finally
-                {
                     Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
+                }
+                catch
+                {
+                    if (!TransportInstance.IsOpen || Volatile.Read(ref _closed) != 0)
+                        Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
+                    throw;
                 }
             }
             finally { _alarmLifecycleGate.Release(); }
@@ -569,9 +579,12 @@ namespace org.apache.plc4net.drivers.s7
                 }));
             if (request.GetLengthInBytes() > PduLength)
                 throw new S7DriverException("The S7 cyclic-subscribe request exceeds the negotiated PDU.");
-            if (Volatile.Read(ref _closed) != 0)
-                throw new S7DriverException("The S7 connection is closed.");
-            Interlocked.Increment(ref _pendingCyclicSubscriptions);
+            lock (_nativeLifecycleLock)
+            {
+                if (_closed != 0 || !TransportInstance.IsOpen)
+                    throw new S7DriverException("The S7 connection is closed.");
+                Interlocked.Increment(ref _pendingCyclicSubscriptions);
+            }
             try
             {
                 var response = await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
@@ -597,6 +610,8 @@ namespace org.apache.plc4net.drivers.s7
                 {
                     if (Volatile.Read(ref _closed) != 0)
                         throw new S7DriverException("The S7 connection is closed.");
+                    if (!TransportInstance.IsOpen)
+                        throw new S7DriverException("The S7 transport disconnected during cyclic subscription.");
                     if (!_nativeSubscriptions.TryAdd(subscription.JobId, subscription))
                         throw new S7DriverException("The PLC reused an active S7 cyclic job ID.");
                     if (initialValue != null)
@@ -604,8 +619,16 @@ namespace org.apache.plc4net.drivers.s7
                     if (_earlyCyclicPushes.Remove(subscription.JobId, out var early))
                         PublishCyclicValue(subscription, early);
                 }
-                lock (_nativeSubscriptions)
+                lock (_nativeLifecycleLock)
+                {
+                    if (_closed != 0 || _nativePumpStopped != 0 || !TransportInstance.IsOpen)
+                    {
+                        _nativeSubscriptions.TryRemove(subscription.JobId, out _);
+                        subscription.Complete();
+                        throw new S7DriverException("The S7 connection closed during cyclic subscription.");
+                    }
                     _nativePump ??= Task.Run(RunNativePumpAsync);
+                }
                 return subscription;
             }
             finally
@@ -637,9 +660,14 @@ namespace org.apache.plc4net.drivers.s7
 
         internal async Task UnsubscribeNativeAsync(S7CyclicSubscription subscription)
         {
-            if (!_nativeSubscriptions.TryRemove(subscription.JobId, out var active) ||
-                !ReferenceEquals(active, subscription) || !TransportInstance.IsOpen)
+            if (!_nativeSubscriptions.TryGetValue(subscription.JobId, out var active) ||
+                !ReferenceEquals(active, subscription))
                 return;
+            if (!TransportInstance.IsOpen)
+            {
+                RemoveNativeSubscription(subscription);
+                return;
+            }
             var reference = NextTpduReference();
             var request = new S7MessageUserData(reference,
                 new S7ParameterUserData(new List<S7ParameterUserDataItem>
@@ -663,13 +691,21 @@ namespace org.apache.plc4net.drivers.s7
                 payload.Items[0] is not S7PayloadUserDataItemCyclicServicesUnsubscribeResponse result ||
                 result.ReturnCode != DataTransportErrorCode.OK)
                 throw new S7DriverException("The S7 cyclic-unsubscribe response was refused or malformed.");
+            RemoveNativeSubscription(subscription);
         }
+
+        private void RemoveNativeSubscription(S7CyclicSubscription subscription)
+            => ((ICollection<KeyValuePair<byte, S7CyclicSubscription>>)_nativeSubscriptions)
+                .Remove(new KeyValuePair<byte, S7CyclicSubscription>(subscription.JobId, subscription));
 
         public override void Close()
         {
-            if (Interlocked.Exchange(ref _closed, 1) != 0)
-                return;
-            _nativeStop.Cancel();
+            lock (_nativeLifecycleLock)
+            {
+                if (Interlocked.Exchange(ref _closed, 1) != 0)
+                    return;
+                _nativeStop.Cancel();
+            }
             Interlocked.Exchange(ref _alarmSubscription, null)?.Complete();
             lock (_earlyCyclicLock)
             {
@@ -851,13 +887,17 @@ namespace org.apache.plc4net.drivers.s7
             {
                 if (disconnected)
                 {
-                    Interlocked.Exchange(ref _alarmSubscription, null)?.Complete();
-                    lock (_earlyCyclicLock)
+                    lock (_nativeLifecycleLock)
                     {
-                        foreach (var subscription in _nativeSubscriptions.Values)
-                            subscription.Complete();
-                        _nativeSubscriptions.Clear();
-                        _earlyCyclicPushes.Clear();
+                        _nativePumpStopped = 1;
+                        Interlocked.Exchange(ref _alarmSubscription, null)?.Complete();
+                        lock (_earlyCyclicLock)
+                        {
+                            foreach (var subscription in _nativeSubscriptions.Values)
+                                subscription.Complete();
+                            _nativeSubscriptions.Clear();
+                            _earlyCyclicPushes.Clear();
+                        }
                     }
                 }
             }
