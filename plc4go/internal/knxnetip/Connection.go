@@ -115,6 +115,12 @@ const connectionStateInterval = 60 * time.Second
 // (KnxNetIpConfiguration#requestTimeout = 10_000ms).
 const defaultRequestTimeout = 10 * time.Second
 
+// lateConnectResponseGrace is how long a connection request waits on for a CONNECT_RESPONSE
+// after it timed out (or Connect was cancelled), so a tunnel the gateway assigns late can be
+// disconnected instead of staying taken for the gateway's connection alive time (two minutes).
+// It only delays a Connect that fails anyway, on a gateway that answered the search request.
+const lateConnectResponseGrace = 2 * time.Second
+
 type Connection struct {
 	messageCodec spi.MessageCodec
 	options      map[string][]string
@@ -134,6 +140,9 @@ type Connection struct {
 	// connectionStateInterval; it is only ever set to something else by the tests, which
 	// can't wait a minute for a heartbeat.
 	keepaliveInterval time.Duration
+	// lateConnectResponseGrace overrides the package constant of the same name when set; only
+	// the tests do.
+	lateConnectResponseGrace time.Duration
 	// subscribersMutex guards subscribers, which is appended to / removed from by the
 	// (un)subscription paths while the codec worker iterates it on every incoming
 	// group-value write.

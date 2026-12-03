@@ -64,6 +64,10 @@ Bug Fixes
   CONNECT_REQUEST went out now disconnects a tunnel the gateway
   still assigns, instead of leaving the slot taken for about
   two minutes.
+- plc4go KNXnet/IP: a CONNECT_RESPONSE that arrives up to two
+  seconds after the connect timed out now gets its tunnel
+  disconnected, instead of leaving the slot taken for about two
+  minutes.
 
 ==============================================================
 Apache PLC4X 1.0.0

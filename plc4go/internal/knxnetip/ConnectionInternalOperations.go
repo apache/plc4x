@@ -87,11 +87,13 @@ func (m *Connection) sendGatewaySearchRequest(ctx context.Context) (driverModel.
 }
 
 // sendGatewayConnectionRequest asks the gateway for a tunnel. Once the CONNECT_REQUEST went out,
-// the gateway may assign a tunnel even when ctx ends before its CONNECT_RESPONSE comes in, and
-// keeps it for its connection alive time (two minutes in the KNXnet/IP core spec) unless told
-// otherwise. So the request itself is not cancelled with ctx: when ctx ends first, this waits
-// on until the request times out for the response, and if the gateway did assign a tunnel,
-// sends a DISCONNECT_REQUEST for it. It returns the error of ctx either way.
+// the gateway may assign a tunnel even when ctx ends or the request times out before its
+// CONNECT_RESPONSE comes in, and keeps it for its connection alive time (two minutes in the
+// KNXnet/IP core spec) unless told otherwise. So the request itself is not cancelled with ctx,
+// and its expectation outlives the request timeout by the late connect response grace: when ctx
+// ends or the request times out first, this waits on for the response until the grace ran out,
+// and if the gateway did assign a tunnel, sends a DISCONNECT_REQUEST for it. It returns the error
+// of ctx, or the timeout, either way.
 func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverModel.ConnectionResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err, "not sending the connection request as the context is done")
@@ -112,8 +114,12 @@ func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverMo
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) > timeout {
 		timeout = time.Until(deadline)
 	}
-	requestCtx, cancelRequest := utils.WithNamedTimeout(context.WithoutCancel(ctx), "gateway connection request timeout", timeout)
+	// A late CONNECT_RESPONSE must still meet the expectation: once it expired, the response
+	// would go unanswered and its tunnel stay taken on the gateway.
+	requestCtx, cancelRequest := utils.WithNamedTimeout(context.WithoutCancel(ctx), "gateway connection request timeout", timeout+m.getLateConnectResponseGrace())
 	defer cancelRequest()
+	answerTimer := time.NewTimer(timeout)
+	defer answerTimer.Stop()
 	result := make(chan driverModel.ConnectionResponse, 1)
 	errorResult := make(chan error, 1)
 	if err = m.messageCodec.SendRequest(requestCtx, "gateway_connection_request", connectionRequest, func(message spi.Message) bool {
@@ -141,15 +147,35 @@ func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverMo
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
 	case <-ctx.Done():
+		m.log.Debug().Msg("Connect cancelled while waiting for the gateway's connection response, waiting on to release a tunnel it assigns")
+		m.awaitAbandonedConnectionResponse(requestCtx, result, errorResult)
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the connection response")
+	case <-answerTimer.C:
+		m.handleTimeout()
+		m.log.Debug().Dur("timeout", timeout).Msg("No connection response in time, waiting on to release a tunnel the gateway assigns late")
+		m.awaitAbandonedConnectionResponse(requestCtx, result, errorResult)
+		return nil, errors.Wrap(utils.NewTimeoutError(timeout), "got error processing request")
 	}
-	m.log.Debug().Msg("Connect cancelled while waiting for the gateway's connection response, waiting on to release a tunnel it assigns")
+}
+
+// awaitAbandonedConnectionResponse waits, until requestCtx ends, for the CONNECT_RESPONSE of a
+// connection request Connect gave up on, and releases the tunnel it assigns.
+func (m *Connection) awaitAbandonedConnectionResponse(requestCtx context.Context, result <-chan driverModel.ConnectionResponse, errorResult <-chan error) {
 	select {
 	case response := <-result:
 		m.releaseTunnel(response)
 	case <-errorResult:
 	case <-requestCtx.Done():
 	}
-	return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the connection response")
+}
+
+// getLateConnectResponseGrace returns how long a connection request waits on for a
+// CONNECT_RESPONSE after it timed out, to release the tunnel it assigns.
+func (m *Connection) getLateConnectResponseGrace() time.Duration {
+	if m.lateConnectResponseGrace > 0 {
+		return m.lateConnectResponseGrace
+	}
+	return lateConnectResponseGrace
 }
 
 // releaseTunnel disconnects the tunnel a CONNECT_RESPONSE assigned, which the connection is not

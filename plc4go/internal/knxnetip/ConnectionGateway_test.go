@@ -378,3 +378,35 @@ func Test_Connection_Connect_cancelledSetupReleasesTheTunnel(t *testing.T) {
 	assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "the assigned tunnel must be released")
 	assert.Empty(t, gateway.Violations())
 }
+
+// A CONNECT_RESPONSE that came in after the connection request timed out found its expectation
+// gone and the socket closed. The gateway had assigned the tunnel all the same and kept it for
+// its connection alive time (two minutes), so a gateway with a single tunnel refused the next
+// connect until then.
+func Test_Connection_Connect_lateConnectResponseReleasesTheTunnel(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	hold := make(chan struct{})
+	gateway.mu.Lock()
+	gateway.holdConnectResponse = hold
+	gateway.mu.Unlock()
+	connection := newFakeGatewayConnection(t, gateway)
+	connection.options["request-timeout-ms"] = []string{"100"}
+	connection.lateConnectResponseGrace = 30 * time.Second
+	t.Cleanup(func() { _ = connection.messageCodec.Disconnect() })
+
+	connected := make(chan error, 1)
+	go func() { connected <- connection.Connect(t.Context()) }()
+	require.Eventually(t, func() bool { return gateway.ConnectRequests() > 0 }, 5*time.Second, time.Millisecond)
+	time.Sleep(10 * connection.getRequestTimeout()) // well past the request timeout
+	close(hold)                                     // the gateway assigns the tunnel late
+
+	select {
+	case err := <-connected:
+		var timeoutError utils.TimeoutError
+		require.ErrorAs(t, err, &timeoutError)
+	case <-time.After(30 * time.Second):
+		t.Fatal("Connect did not return")
+	}
+	assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "the late assigned tunnel must be released")
+	assert.Empty(t, gateway.Violations())
+}
