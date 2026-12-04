@@ -159,14 +159,14 @@ func (m *DriverContext) getStringLengthForDataTypeTableEntry(entry driverModel.A
 	dataTypeName := entry.GetMainName()
 	if strings.HasPrefix(dataTypeName, "STRING(") {
 		lenStr := dataTypeName[7 : len(dataTypeName)-1]
-		lenVal, err := strconv.Atoi(lenStr)
+		lenVal, err := strconv.ParseInt(lenStr, 10, 32)
 		if err != nil {
 			return -1
 		}
 		return int32(lenVal)
 	} else if strings.HasPrefix(dataTypeName, "WSTRING(") {
 		lenStr := dataTypeName[8 : len(dataTypeName)-1]
-		lenVal, err := strconv.Atoi(lenStr)
+		lenVal, err := strconv.ParseInt(lenStr, 10, 32)
 		if err != nil {
 			return -1
 		}

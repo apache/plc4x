@@ -601,30 +601,30 @@ func (m *Connection) resolveSymbolicAddress(ctx context.Context, addressParts []
 }
 
 func (m *Connection) getPlcValueForAdsDataTypeTableEntry(entry readWriteModel.AdsDataTypeTableEntry) (apiValues.PlcValueType, int32) {
-	stringLength := -1
+	stringLength := int32(-1)
 	// The main name carries the type's name ("BYTE", "STRING(80)", ...); the secondary
 	// name is only set for aliased types (matching the Java driver's use of getMainName()).
 	dataTypeName := entry.GetMainName()
 	if strings.HasPrefix(dataTypeName, "STRING(") {
-		var err error
-		stringLength, err = strconv.Atoi(dataTypeName[7 : len(dataTypeName)-1])
+		parsed, err := strconv.ParseInt(dataTypeName[7:len(dataTypeName)-1], 10, 32)
 		if err != nil {
 			return apiValues.NULL, -1
 		}
+		stringLength = int32(parsed)
 		dataTypeName = "STRING"
 	} else if strings.HasPrefix(dataTypeName, "WSTRING(") {
-		var err error
-		stringLength, err = strconv.Atoi(dataTypeName[8 : len(dataTypeName)-1])
+		parsed, err := strconv.ParseInt(dataTypeName[8:len(dataTypeName)-1], 10, 32)
 		if err != nil {
 			return apiValues.NULL, -1
 		}
+		stringLength = int32(parsed)
 		dataTypeName = "WSTRING"
 	}
 	plcValueType, ok := apiValues.PlcValueTypeByName(dataTypeName)
 	if !ok {
 		return apiValues.NULL, -1
 	}
-	return plcValueType, int32(stringLength)
+	return plcValueType, stringLength
 }
 
 func (m *Connection) GetMessageCodec() spi.MessageCodec {
