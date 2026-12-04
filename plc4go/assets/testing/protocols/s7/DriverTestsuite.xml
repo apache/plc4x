@@ -132,7 +132,7 @@
             <tpduCode dataType="uint" bitLength="8">240</tpduCode>
             <COTPPacketData>
               <eot dataType="bit" bitLength="1">true</eot>
-              <tpduRef dataType="uint" bitLength="7">1</tpduRef>
+              <tpduRef dataType="uint" bitLength="7">0</tpduRef>
             </COTPPacketData>
             <parameters isList="true">
             </parameters>
@@ -221,7 +221,7 @@
             <tpduCode dataType="uint" bitLength="8">240</tpduCode>
             <COTPPacketData>
               <eot dataType="bit" bitLength="1">true</eot>
-              <tpduRef dataType="uint" bitLength="7">10</tpduRef>
+              <tpduRef dataType="uint" bitLength="7">0</tpduRef>
             </COTPPacketData>
             <parameters isList="true">
             </parameters>
@@ -404,7 +404,7 @@
               <tpduCode dataType="uint" bitLength="8">240</tpduCode>
               <COTPPacketData>
                 <eot dataType="bit" bitLength="1">true</eot>
-                <tpduRef dataType="uint" bitLength="7">11</tpduRef>
+                <tpduRef dataType="uint" bitLength="7">0</tpduRef>
               </COTPPacketData>
               <parameters isList="true">
               </parameters>
@@ -582,7 +582,7 @@
               <tpduCode dataType="uint" bitLength="8">240</tpduCode>
               <COTPPacketData>
                 <eot dataType="bit" bitLength="1">true</eot>
-                <tpduRef dataType="uint" bitLength="7">11</tpduRef>
+                <tpduRef dataType="uint" bitLength="7">0</tpduRef>
               </COTPPacketData>
               <parameters isList="true">
               </parameters>
