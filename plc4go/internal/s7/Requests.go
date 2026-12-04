@@ -171,14 +171,8 @@ func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenera
 	tm transactions.RequestTransactionManager, name string, parameter readWriteModel.S7Parameter,
 	payload readWriteModel.S7Payload) (readWriteModel.S7Message, error) {
 	tpduId := tpduGenerator.getAndIncrement()
-	// TODO: why do we use a uint16 above and the cotp a uint8?
-	tpktPacket := readWriteModel.NewTPKTPacket(
-		readWriteModel.NewCOTPPacketData(
-			nil,
-			readWriteModel.NewS7MessageRequest(tpduId, parameter, payload),
-			true,
-			uint8(tpduId),
-		),
+	tpktPacket := newClass0DataTPKT(
+		readWriteModel.NewS7MessageRequest(tpduId, parameter, payload),
 	)
 	type outcome struct {
 		message readWriteModel.S7Message

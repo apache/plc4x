@@ -381,8 +381,7 @@ func (c *Connection) createS7ConnectionRequest(cotpPacketConnectionResponse read
 		c.driverContext.MaxAmqCaller, c.driverContext.MaxAmqCallee, c.driverContext.PduSize,
 	)
 	s7Message := readWriteModel.NewS7MessageRequest(0, s7ParameterSetupCommunication, nil)
-	cotpPacketData := readWriteModel.NewCOTPPacketData(nil, s7Message, true, 1)
-	return readWriteModel.NewTPKTPacket(cotpPacketData)
+	return newClass0DataTPKT(s7Message)
 }
 
 func (c *Connection) createCOTPConnectionRequest() readWriteModel.COTPPacket {
@@ -423,8 +422,7 @@ func (c *Connection) Ping(ctx context.Context) error {
 		return errors.New("not connected")
 	}
 	tpduId := c.tpduGenerator.getAndIncrement()
-	pingRequest := readWriteModel.NewTPKTPacket(readWriteModel.NewCOTPPacketData(
-		nil,
+	pingRequest := newClass0DataTPKT(
 		readWriteModel.NewS7MessageRequest(
 			tpduId,
 			readWriteModel.NewS7ParameterReadVarRequest([]readWriteModel.S7VarRequestParameterItem{
@@ -434,9 +432,7 @@ func (c *Connection) Ping(ctx context.Context) error {
 			}),
 			nil,
 		),
-		true,
-		uint8(tpduId),
-	))
+	)
 	successChan := make(chan struct{}, 1)
 	errChan := make(chan error, 1)
 	if err := c.messageCodec.SendRequest(ctx, "ping", pingRequest, func(message spi.Message) bool {
