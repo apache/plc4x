@@ -33,7 +33,8 @@ namespace org.apache.plc4net.drivers.s7
         private readonly Channel<S7PayloadUserDataItem> _items = Channel.CreateBounded<S7PayloadUserDataItem>(
             new BoundedChannelOptions(1024) { SingleReader = false, SingleWriter = true,
                 FullMode = BoundedChannelFullMode.DropOldest });
-        private int _disposed;
+        private readonly SemaphoreSlim _disposeGate = new(1, 1);
+        private bool _disposed;
 
         internal S7AlarmSubscription(S7Connection connection, bool alarm8)
         {
@@ -52,10 +53,16 @@ namespace org.apache.plc4net.drivers.s7
 
         public async ValueTask DisposeAsync()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-            try { await _connection.UnsubscribeAlarmsAsync(this).ConfigureAwait(false); }
-            finally { Complete(); }
+            await _disposeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed)
+                    return;
+                await _connection.UnsubscribeAlarmsAsync(this).ConfigureAwait(false);
+                _disposed = true;
+                Complete();
+            }
+            finally { _disposeGate.Release(); }
         }
     }
 }

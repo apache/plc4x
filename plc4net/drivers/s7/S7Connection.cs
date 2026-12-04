@@ -447,7 +447,11 @@ namespace org.apache.plc4net.drivers.s7
             return alarms.Items;
         }
 
-        /// <summary>Subscribes to the PLC's ALARM_S/SQ or ALARM_8 indication stream.</summary>
+        /// <summary>
+        /// Subscribes to the PLC's ALARM_S/SQ or ALARM_8 indication stream. Cancellation prevents
+        /// the request from being sent; after it is sent, the acknowledgement is drained so the
+        /// client does not lose track of a subscription the PLC may have created.
+        /// </summary>
         public async Task<S7AlarmSubscription> SubscribeAlarmsAsync(
             bool alarm8 = false, CancellationToken cancellationToken = default)
         {
@@ -462,11 +466,14 @@ namespace org.apache.plc4net.drivers.s7
                 // arrive in the same transport read and be decoded in one pass.
                 var subscription = new S7AlarmSubscription(this, alarm8);
                 Volatile.Write(ref _alarmSubscription, subscription);
+                var plcAccepted = false;
                 try
                 {
-                    var response = await SendAlarmSubscriptionAsync(alarm8, false, cancellationToken)
+                    var response = await SendAlarmSubscriptionAsync(alarm8, false, cancellationToken,
+                        drainAfterSendOnCancellation: true)
                         .ConfigureAwait(false);
                     ValidateAlarmSubscriptionResponse(response);
+                    plcAccepted = true;
                     if (Volatile.Read(ref _closed) != 0)
                         throw new S7DriverException("The S7 connection is closed.");
                     lock (_nativeLifecycleLock)
@@ -479,9 +486,22 @@ namespace org.apache.plc4net.drivers.s7
                 }
                 catch
                 {
-                    if (!TransportInstance.IsOpen || Volatile.Read(ref _closed) != 0)
-                        Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
+                    Interlocked.CompareExchange(ref _alarmSubscription, null, subscription);
                     subscription.Complete();
+                    if (plcAccepted && TransportInstance.IsOpen && Volatile.Read(ref _closed) == 0)
+                    {
+                        try
+                        {
+                            var abort = await SendAlarmSubscriptionAsync(alarm8, true, CancellationToken.None)
+                                .ConfigureAwait(false);
+                            ValidateAlarmSubscriptionResponse(abort);
+                        }
+                        catch (Exception cleanupException)
+                        {
+                            Logger.LogWarning(cleanupException,
+                                "S7 alarm subscription cleanup failed after setup failed");
+                        }
+                    }
                     throw;
                 }
             }
@@ -516,7 +536,8 @@ namespace org.apache.plc4net.drivers.s7
         }
 
         private async Task<S7Response> SendAlarmSubscriptionAsync(
-            bool alarm8, bool abort, CancellationToken cancellationToken)
+            bool alarm8, bool abort, CancellationToken cancellationToken,
+            bool drainAfterSendOnCancellation = false)
         {
             var reference = NextTpduReference();
             var state = alarm8
@@ -534,7 +555,8 @@ namespace org.apache.plc4net.drivers.s7
                         DataTransportErrorCode.OK, DataTransportSize.OCTET_STRING, 12,
                         0x80, "HmiRtm  ", state, 0)
                 }));
-            return await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
+            return await ExchangeAsync(request, reference, cancellationToken,
+                drainAfterSendOnCancellation).ConfigureAwait(false);
         }
 
         private static void ValidateAlarmSubscriptionResponse(S7Response response)
@@ -552,7 +574,11 @@ namespace org.apache.plc4net.drivers.s7
                 throw new S7DriverException("The S7 alarm-subscription response was refused or malformed.");
         }
 
-        /// <summary>Requests PLC-driven cyclic pushes for one fixed-size S7 tag.</summary>
+        /// <summary>
+        /// Requests PLC-driven cyclic pushes for one fixed-size S7 tag. Cancellation prevents the
+        /// request from being sent; after it is sent, the acknowledgement is drained so a created
+        /// PLC subscription can be tracked and disposed by the caller.
+        /// </summary>
         public async Task<S7CyclicSubscription> SubscribeCyclicAsync(
             string address, TimeSpan interval, CancellationToken cancellationToken = default)
         {
@@ -587,7 +613,8 @@ namespace org.apache.plc4net.drivers.s7
             }
             try
             {
-                var response = await ExchangeAsync(request, reference, cancellationToken).ConfigureAwait(false);
+                var response = await ExchangeAsync(request, reference, cancellationToken,
+                    drainAfterSendOnCancellation: true).ConfigureAwait(false);
                 if (response.HasError || response.UserData?.Parameter is not S7ParameterUserData parameter ||
                     response.UserData.Payload is not S7PayloadUserData payload ||
                     parameter.Items.Count != 1 || payload.Items.Count != 1 ||
@@ -908,11 +935,13 @@ namespace org.apache.plc4net.drivers.s7
         /// <see cref="TimeoutException"/> when none arrives within the read timeout.
         /// </summary>
         private async Task<S7Response> ExchangeAsync(
-            S7Message request, ushort reference, CancellationToken cancellationToken)
+            S7Message request, ushort reference, CancellationToken cancellationToken,
+            bool drainAfterSendOnCancellation = false)
         {
             await _exchangeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 _expectedTpduReference = reference;
                 _expectedUserData = request is S7MessageUserData;
                 _response = null;
@@ -956,15 +985,18 @@ namespace org.apache.plc4net.drivers.s7
 
                     try
                     {
+                        var waitCancellation = drainAfterSendOnCancellation
+                            ? CancellationToken.None : cancellationToken;
                         if (dataArrival == null)
                         {
-                            await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                            await Task.Delay(delayMs, waitCancellation).ConfigureAwait(false);
                         }
                         else
                         {
-                            await Task.WhenAny(dataArrival.Task, Task.Delay(delayMs, cancellationToken))
+                            await Task.WhenAny(dataArrival.Task, Task.Delay(delayMs, waitCancellation))
                                 .ConfigureAwait(false);
-                            cancellationToken.ThrowIfCancellationRequested();
+                            if (!drainAfterSendOnCancellation)
+                                cancellationToken.ThrowIfCancellationRequested();
                         }
                     }
                     finally

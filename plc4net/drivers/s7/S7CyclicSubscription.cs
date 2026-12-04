@@ -33,7 +33,8 @@ namespace org.apache.plc4net.drivers.s7
         private readonly Channel<IPlcValue> _values = Channel.CreateBounded<IPlcValue>(
             new BoundedChannelOptions(1) { SingleReader = false, SingleWriter = true,
                 FullMode = BoundedChannelFullMode.DropOldest });
-        private int _disposed;
+        private readonly SemaphoreSlim _disposeGate = new(1, 1);
+        private bool _disposed;
 
         internal S7CyclicSubscription(S7Connection connection, byte jobId, S7Tag tag)
         {
@@ -54,10 +55,16 @@ namespace org.apache.plc4net.drivers.s7
 
         public async ValueTask DisposeAsync()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-            try { await _connection.UnsubscribeNativeAsync(this).ConfigureAwait(false); }
-            finally { Complete(); }
+            await _disposeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed)
+                    return;
+                await _connection.UnsubscribeNativeAsync(this).ConfigureAwait(false);
+                _disposed = true;
+                Complete();
+            }
+            finally { _disposeGate.Release(); }
         }
     }
 }

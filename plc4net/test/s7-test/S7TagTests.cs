@@ -377,6 +377,8 @@ namespace org.apache.plc4net.drivers.s7.test
         {
             var exception = Assert.Throws<PlcInvalidFieldException>(() => S7Tag.Parse(address));
             Assert.Contains("not supported yet", exception.Message);
+            if (address == "%C5:WORD")
+                Assert.Contains("counters", exception.Message);
         }
 
         [Fact]

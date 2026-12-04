@@ -956,6 +956,47 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public async Task Alarm_subscription_can_be_retried_after_a_PLC_refusal()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var refusingCpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050300090000"))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.SubscribeAlarmsAsync());
+            await refusingCpu.Running;
+
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+            var subscription = await connection.SubscribeAlarmsAsync();
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_subscription_cancellation_after_send_returns_a_disposable_subscription()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            using var cancellation = new CancellationTokenSource();
+            var cpu = new FakeCpu(transport, 50,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+
+            var subscribing = connection.SubscribeAlarmsAsync(cancellationToken: cancellation.Token);
+            cancellation.Cancel();
+            var subscription = await subscribing;
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
         public async Task Alarm_indication_in_the_same_batch_as_subscribe_ack_is_delivered()
         {
             var transport = Ready();
@@ -1058,6 +1099,65 @@ namespace org.apache.plc4net.drivers.s7.test
                 Assert.Equal(0x1234, value.GetInt());
                 break;
             }
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Native_cyclic_subscription_cancellation_after_send_returns_a_disposable_subscription()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            using var cancellation = new CancellationTokenSource();
+            var cpu = new FakeCpu(transport, 50,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+
+            var subscribing = connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1), cancellation.Token);
+            cancellation.Cancel();
+            var subscription = await subscribing;
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Native_cyclic_unsubscribe_can_be_retried_after_a_PLC_refusal()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("05090000"))),
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => subscription.DisposeAsync().AsTask());
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_unsubscribe_can_be_retried_after_a_PLC_refusal()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050300080000"))),
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+            var subscription = await connection.SubscribeAlarmsAsync();
+
+            await Assert.ThrowsAsync<S7DriverException>(() => subscription.DisposeAsync().AsTask());
             await subscription.DisposeAsync();
             await cpu.Running;
         }

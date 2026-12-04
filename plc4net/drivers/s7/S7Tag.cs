@@ -160,7 +160,7 @@ namespace org.apache.plc4net.drivers.s7
                 && !(isCounter && area == MemoryArea.COUNTERS))
             {
                 throw new PlcInvalidFieldException(
-                    $"The memory area {area} is not supported yet; supported: data blocks, inputs, outputs, flags and direct peripheral access.");
+                    $"The memory area {area} is not supported yet; supported: data blocks, inputs, outputs, flags, direct peripheral access and counters (for COUNTER tags).");
             }
             if (!isCounter && !SupportedTypes.Contains(dataType) && dataType != TransportSize.STRING
                 && dataType != TransportSize.WSTRING)
@@ -411,7 +411,7 @@ namespace org.apache.plc4net.drivers.s7
                     return MemoryArea.COUNTERS;
                 default:
                     throw new PlcInvalidFieldException(
-                        $"The memory area '{letter}' is not supported yet; supported: DB, I, Q, M and D.");
+                        $"The memory area '{letter}' is not supported yet; supported: DB, I, Q, M, D and C (counters).");
             }
         }
 
