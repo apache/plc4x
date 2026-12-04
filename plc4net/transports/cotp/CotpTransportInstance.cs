@@ -488,11 +488,6 @@ namespace org.apache.plc4net.transports.cotp
 
         // ── Data Transfer ────────────────────────────────────────
 
-        // TPDU number for DT frames. Starts at 0 after the handshake
-        // and increments for every DT frame sent (or fragment thereof),
-        // wrapping at 128 per ISO 8073.
-        private int _currentTpduNr;
-
         public override void Write(byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0) return;
@@ -531,13 +526,10 @@ namespace org.apache.plc4net.transports.cotp
                     var chunk = new byte[Math.Min(maxPayload, bytes.Length - offset)];
                     Array.Copy(bytes, offset, chunk, 0, chunk.Length);
 
-                    var nr = _currentTpduNr;
-                    _currentTpduNr = (_currentTpduNr + 1) & 0x7F; // wrap at 128
-
                     var cotpHeader = new byte[3];
                     cotpHeader[0] = 0x02;        // LI
                     cotpHeader[1] = 0xF0;        // DT pdu type
-                    cotpHeader[2] = (byte)(isLast ? (nr | 0x80) : nr); // EOT on last
+                    cotpHeader[2] = (byte)(isLast ? 0x80 : 0x00); // class 0: TPDU number is always 0, EOT on last
 
                     var combined = new byte[3 + chunk.Length];
                     Array.Copy(cotpHeader, 0, combined, 0, 3);

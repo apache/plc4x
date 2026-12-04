@@ -882,7 +882,7 @@ namespace org.apache.plc4net.spi.test.transports
             Assert.Equal(2, inner.Written.Count);
             Assert.Equal(0x00, inner.Written[0][6] & 0x7F);   // TPDU-NR = 0
             Assert.Equal(0x00, inner.Written[0][6] & 0x80);   // no EOT
-            Assert.Equal(0x01, inner.Written[1][6] & 0x7F);   // TPDU-NR = 1
+            Assert.Equal(0x00, inner.Written[1][6] & 0x7F);   // TPDU-NR = 0 (class 0)
             Assert.Equal(0x80, inner.Written[1][6] & 0x80);   // EOT set
         }
 
