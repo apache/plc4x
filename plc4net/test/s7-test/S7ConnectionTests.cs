@@ -23,6 +23,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using org.apache.plc4net.api.value;
 using org.apache.plc4net.drivers.s7.readwrite.model;
 using org.apache.plc4net.exceptions;
 using org.apache.plc4net.messages;
@@ -42,6 +43,7 @@ namespace org.apache.plc4net.drivers.s7.test
     /// </summary>
     public class S7ConnectionTests
     {
+        private const byte DirectPeripheralAccess = 0x80;
         private const byte Inputs = 0x81;
         private const byte Outputs = 0x82;
         private const byte Flags = 0x83;
@@ -225,6 +227,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%MW30:WORD", 0x04, 0, Flags, 30, 0, 2, 0x04)]
         [InlineData("%QD4:DWORD", 0x06, 0, Outputs, 4, 0, 4, 0x04)]
         [InlineData("%IB2:BYTE", 0x02, 0, Inputs, 2, 0, 1, 0x04)]
+        [InlineData("%DW10:WORD", 0x04, 0, DirectPeripheralAccess, 10, 0, 2, 0x04)]
         public async Task A_read_asks_for_the_address_with_the_transport_size_of_the_type(
             string address, byte transportSize, ushort block, byte area, int byteOffset, int bitOffset,
             int dataBytes, byte answerSize)
@@ -672,6 +675,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("%DB1.DBB1:SINT", -2, 0x02, 0x04, "FE")]
         [InlineData("%DB1.DBB1:USINT", 254, 0x02, 0x04, "FE")]
         [InlineData("%QW4:WORD", 48879, 0x04, 0x04, "BEEF")]
+        [InlineData("%DW10:WORD", 48879, 0x04, 0x04, "BEEF")]
         [InlineData("%DB1.DBD4:DWORD", 3735928559L, 0x06, 0x04, "DEADBEEF")]
         [InlineData("%DB1.DBD4:DINT", -200, 0x07, 0x05, "FFFFFF38")]
         [InlineData("%DB1.DBD4:UDINT", 4294967096L, 0x07, 0x05, "FFFFFF38")]
@@ -683,7 +687,8 @@ namespace org.apache.plc4net.drivers.s7.test
             var connection = ConnectQuietly(transport);
             transport.InjectTestData(S7Frames.WriteAck(2, 0xFF));
             var tag = S7Tag.Parse(address);
-            var area = tag.Area == MemoryArea.DATA_BLOCKS ? DataBlocks
+            var area = tag.Area == MemoryArea.DIRECT_PERIPHERAL_ACCESS ? DirectPeripheralAccess
+                : tag.Area == MemoryArea.DATA_BLOCKS ? DataBlocks
                 : tag.Area == MemoryArea.OUTPUTS ? Outputs
                 : tag.Area == MemoryArea.INPUTS ? Inputs : Flags;
 
@@ -728,6 +733,453 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("v"));
             Assert.Equal(S7Frames.WriteRequest(2, new[] { address }, (0x09, Hex("000400034E2DD83DDE420000"))),
                 Written(transport));
+        }
+
+        [Theory]
+        [InlineData("%DB1:10:STRING", "0402", "040248690000", "Hi")]
+        [InlineData("%DB1:10:WSTRING", "00040002", "000400020048006900000000", "Hi")]
+        public async Task A_variable_string_reads_its_header_before_its_value(
+            string address, string headerHex, string valueHex, string expected)
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex(headerHex))),
+                S7Frames.ReadAck(3, (0xFF, 0x09, Hex(valueHex))));
+
+            var response = await ReadAsync(connection, address);
+            await cpu.Running;
+
+            Assert.Equal(expected, ValueOf(response).GetString());
+            var header = S7Frames.AddressItem(0x02, 1, DataBlocks, 10, 0);
+            header[5] = (byte)(headerHex.Length / 2);
+            Assert.Equal(S7Frames.ReadRequest(2, header), cpu.Requests[0]);
+            var value = S7Frames.AddressItem(0x03, 1, DataBlocks, 10, 0);
+            value[5] = (byte)(valueHex.Length / 2);
+            Assert.Equal(S7Frames.ReadRequest(3, value), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_variable_string_write_uses_the_declared_capacity()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex("0402"))),
+                S7Frames.WriteAck(3, 0xFF));
+
+            var response = await WriteAsync(connection, "%DB1:10:STRING", "Hi");
+            await cpu.Running;
+
+            Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("v"));
+            var item = S7Frames.AddressItem(0x03, 1, DataBlocks, 10, 0);
+            item[5] = 6;
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x09, Hex("040248690000"))),
+                cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_variable_string_rejects_an_invalid_length_header()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            transport.InjectTestData(S7Frames.ReadAck(2, (0xFF, 0x04, Hex("0405"))));
+
+            var response = await ReadAsync(connection, "%DB1:10:STRING");
+
+            Assert.Equal(PlcResponseCode.InternalError, response.GetResponseCode("v"));
+        }
+
+        [Fact]
+        public async Task A_large_string_is_read_and_written_across_pdus()
+        {
+            var transport = Ready(240);
+            var connection = ConnectQuietly(transport);
+            var bytes = new byte[232];
+            bytes[0] = 230;
+            bytes[1] = 2;
+            bytes[2] = (byte)'H';
+            bytes[3] = (byte)'i';
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, bytes[..222])),
+                S7Frames.ReadAck(3, (0xFF, 0x04, bytes[222..])),
+                S7Frames.WriteAck(4, 0xFF),
+                S7Frames.WriteAck(5, 0xFF));
+
+            var read = await ReadAsync(connection, "%DB1:10:STRING(230)");
+            var write = await WriteAsync(connection, "%DB1:10:STRING(230)", "Hi");
+            await cpu.Running;
+
+            Assert.Equal("Hi", ValueOf(read).GetString());
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            var firstRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 10, 0);
+            firstRead[5] = 222;
+            var secondRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 232, 0);
+            secondRead[5] = 10;
+            Assert.Equal(S7Frames.ReadRequest(2, firstRead), cpu.Requests[0]);
+            Assert.Equal(S7Frames.ReadRequest(3, secondRead), cpu.Requests[1]);
+            var firstWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 10, 0);
+            firstWrite[5] = 212;
+            var secondWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 222, 0);
+            secondWrite[5] = 20;
+            Assert.Equal(S7Frames.WriteRequest(4, new[] { firstWrite }, (0x04, bytes[..212])), cpu.Requests[2]);
+            Assert.Equal(S7Frames.WriteRequest(5, new[] { secondWrite }, (0x04, bytes[212..])), cpu.Requests[3]);
+        }
+
+        [Fact]
+        public async Task A_counter_uses_its_numbered_address_and_octet_value()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x09, Hex("1234"))),
+                S7Frames.WriteAck(3, 0xFF));
+
+            var read = await ReadAsync(connection, "%C9:COUNTER");
+            var write = await WriteAsync(connection, "%C9:COUNTER", 0x5678);
+            await cpu.Running;
+
+            Assert.Equal((ushort)0x1234, ValueOf(read).GetUshort());
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            var address = S7Frames.AddressItem(0x1C, 0, 0x1C, 1, 1);
+            Assert.Equal(S7Frames.ReadRequest(2, address), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { address }, (0x09, Hex("5678"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task Block_browse_uses_the_userdata_service_and_parses_block_numbers()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var parameter = Hex("000112081283020000000000");
+            var payload = Hex("FF0900080001000000070000");
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2, parameter, payload)));
+
+            var numbers = await connection.ListDataBlocksAsync();
+            await cpu.Running;
+
+            Assert.Equal(new[] { 1, 7 }, numbers);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411430200"), Hex("FF0900023041"))), cpu.Requests[0]);
+        }
+
+        [Theory]
+        [InlineData("000112081283020000000000", "FF0900050001000000")]
+        [InlineData("000112081283020000000001", "FF09000400010000")]
+        public async Task Block_browse_rejects_a_malformed_response(string parameterHex, string payloadHex)
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2, Hex(parameterHex), Hex(payloadHex))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.ListDataBlocksAsync());
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_query_returns_the_buffered_wire_data()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284130000000000"), Hex("FF09000412345678"))));
+
+            var alarms = await connection.QueryBufferedAlarmsAsync(QueryType.ALARM_S);
+            await cpu.Running;
+
+            Assert.Equal(Hex("12345678"), alarms);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411441300"), Hex("FF09000C000112081A00043404"))), cpu.Requests[0]);
+        }
+
+        [Fact]
+        public async Task Alarm_query_rejects_a_refused_item()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284130000000000"), Hex("05090000"))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() =>
+                connection.QueryBufferedAlarmsAsync(QueryType.ALARM_8));
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_subscription_receives_an_indication_and_aborts()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+            var subscription = await connection.SubscribeAlarmsAsync();
+            var push = S7Frames.UserData(0,
+                Hex("0001120412041207"), Hex("FF09000A24120210203000010100"));
+            Assert.IsType<S7MessageUserData>(S7Message.StaticParse(
+                new org.apache.plc4net.spi.generation.ReadBuffer(push)));
+            transport.InjectTestData(S7Frames.Dt(push));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            S7PayloadUserDataItem? received = null;
+            await foreach (var item in subscription.ReadAllAsync(timeout.Token))
+            {
+                received = item;
+                break;
+            }
+            await subscription.DisposeAsync();
+            await cpu.Running;
+
+            Assert.Equal((byte)1, Assert.IsType<S7PayloadAlarmS>(received).AlarmMessage.FunctionId);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200900"))), cpu.Requests[0]);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200800"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task Alarm_subscription_rejects_a_PLC_refusal()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050300090000"))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.SubscribeAlarmsAsync());
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_subscription_can_be_retried_after_a_PLC_refusal()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var refusingCpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050300090000"))));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.SubscribeAlarmsAsync());
+            await refusingCpu.Running;
+
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+            var subscription = await connection.SubscribeAlarmsAsync();
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_subscription_cancellation_after_send_returns_a_disposable_subscription()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            using var cancellation = new CancellationTokenSource();
+            var cpu = new FakeCpu(transport, 50,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+
+            var subscribing = connection.SubscribeAlarmsAsync(cancellationToken: cancellation.Token);
+            cancellation.Cancel();
+            var subscription = await subscribing;
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_indication_in_the_same_batch_as_subscribe_ack_is_delivered()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var acknowledgement = S7Frames.Dt(S7Frames.UserData(2,
+                Hex("000112081284020000000000"), Hex("FF0900050000090000")));
+            var indication = S7Frames.Dt(S7Frames.UserData(0,
+                Hex("0001120412041207"), Hex("FF09000A24120210203000010100")));
+            var cpu = new FakeCpu(transport, acknowledgement.Concat(indication).ToArray());
+
+            var subscription = await connection.SubscribeAlarmsAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var reader = subscription.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+            Assert.True(await reader.MoveNextAsync());
+            Assert.IsType<S7PayloadAlarmS>(reader.Current);
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_resubscribe_waits_for_the_previous_abort_ack()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var firstCpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                null);
+            var first = await connection.SubscribeAlarmsAsync();
+            var abort = first.DisposeAsync().AsTask();
+            await firstCpu.Running;
+
+            var next = connection.SubscribeAlarmsAsync();
+            var secondCpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))));
+            transport.InjectTestData(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+
+            await abort;
+            var second = await next;
+            await secondCpu.Running;
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200800"))), firstCpu.Requests[1]);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(4,
+                Hex("0001120411440200"), Hex("FF09000C8000486D6952746D20200900"))), secondCpu.Requests[0]);
+            Assert.NotSame(first, second);
+        }
+
+        [Fact]
+        public async Task Native_cyclic_subscription_receives_a_push_and_unsubscribes()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var push = S7Frames.UserData(0,
+                Hex("000112081202010700000000"), Hex("FF0900080001FF0500101234"));
+            var parsedPush = S7Message.StaticParse(new org.apache.plc4net.spi.generation.ReadBuffer(push));
+            Assert.IsType<S7MessageUserData>(parsedPush);
+            transport.InjectTestData(S7Frames.Dt(push));
+
+            IPlcValue? received = null;
+            await foreach (var value in subscription.ReadAllAsync(timeout.Token))
+            {
+                received = value;
+                break;
+            }
+            await subscription.DisposeAsync();
+            await cpu.Running;
+
+            Assert.Equal(0x1234, received!.GetInt());
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
+                Hex("0001120411420100"),
+                Hex("FF09001000010101120A10050001000184000050"))), cpu.Requests[0]);
+            Assert.Equal(S7Frames.Dt(S7Frames.UserData(3,
+                Hex("0001120411420400"), Hex("FF0900020507"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task Native_cyclic_subscription_exposes_the_initial_value()
+        {
+            var transport = Ready();
+            var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF0900080001FF0500101234"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await foreach (var value in subscription.ReadAllAsync(timeout.Token))
+            {
+                Assert.Equal(0x1234, value.GetInt());
+                break;
+            }
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Native_cyclic_subscription_cancellation_after_send_returns_a_disposable_subscription()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            using var cancellation = new CancellationTokenSource();
+            var cpu = new FakeCpu(transport, 50,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+
+            var subscribing = connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1), cancellation.Token);
+            cancellation.Cancel();
+            var subscription = await subscribing;
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Native_cyclic_unsubscribe_can_be_retried_after_a_PLC_refusal()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081282010700000000"), Hex("FF090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081282040000000000"), Hex("05090000"))),
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081282040000000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+
+            await Assert.ThrowsAsync<S7DriverException>(() => subscription.DisposeAsync().AsTask());
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Alarm_unsubscribe_can_be_retried_after_a_PLC_refusal()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.Dt(S7Frames.UserData(2,
+                    Hex("000112081284020000000000"), Hex("FF0900050000090000"))),
+                S7Frames.Dt(S7Frames.UserData(3,
+                    Hex("000112081284020000000000"), Hex("FF0900050300080000"))),
+                S7Frames.Dt(S7Frames.UserData(4,
+                    Hex("000112081284020000000000"), Hex("FF0900050000080000"))));
+            var subscription = await connection.SubscribeAlarmsAsync();
+
+            await Assert.ThrowsAsync<S7DriverException>(() => subscription.DisposeAsync().AsTask());
+            await subscription.DisposeAsync();
+            await cpu.Running;
+        }
+
+        [Fact]
+        public async Task Cyclic_push_in_the_same_batch_as_subscribe_ack_is_delivered()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var acknowledgement = S7Frames.Dt(S7Frames.UserData(2,
+                Hex("000112081282010700000000"), Hex("FF090000")));
+            var push = S7Frames.Dt(S7Frames.UserData(0,
+                Hex("000112081202010700000000"), Hex("FF0900080001FF0500101234")));
+            var cpu = new FakeCpu(transport, acknowledgement.Concat(push).ToArray());
+
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var reader = subscription.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+            Assert.True(await reader.MoveNextAsync());
+            Assert.Equal(0x1234, reader.Current.GetInt());
+            await cpu.Running;
         }
 
         [Fact]
@@ -895,6 +1347,35 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public void Closing_and_disposing_twice_is_safe()
+        {
+            var connection = ConnectQuietly(Ready());
+
+            connection.Close();
+            connection.Close();
+            connection.Dispose();
+            connection.Dispose();
+            connection.Close();
+        }
+
+        [Fact]
+        public async Task Native_subscription_completes_when_the_transport_disconnects()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport, S7Frames.Dt(S7Frames.UserData(2,
+                Hex("000112081282010700000000"), Hex("FF090000"))));
+            var subscription = await connection.SubscribeCyclicAsync(
+                "%DB1.DBW10:INT", TimeSpan.FromSeconds(1));
+            await cpu.Running;
+
+            transport.Close();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var reader = subscription.ReadAllAsync(timeout.Token).GetAsyncEnumerator();
+            Assert.False(await reader.MoveNextAsync());
+        }
+
+        [Fact]
         public async Task A_numeric_array_range_reads_and_writes_every_element()
         {
             var transport = Ready();
@@ -915,6 +1396,314 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
             Assert.Equal(S7Frames.WriteRequest(3, new[] { item },
                 (0x05, Hex("000400050006"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_bool_array_reads_packed_bits_and_writes_only_selected_bits()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex("4005"))),
+                S7Frames.WriteAck(3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF));
+            const string address = "%DB1.DBX16.6[0..4]:BOOL";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(new[] { true, false, true, false, true },
+                read.GetList().Select(value => value.GetBool()).ToArray());
+            var write = await WriteAsync(connection, address,
+                new[] { true, false, true, false, true });
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var readItem = S7Frames.AddressItem(0x02, 1, DataBlocks, 16, 0);
+            readItem[5] = 2;
+            Assert.Equal(S7Frames.ReadRequest(2, readItem), cpu.Requests[0]);
+            var bits = new[] { (16, 6), (16, 7), (17, 0), (17, 1), (17, 2) }
+                .Select(bit => S7Frames.AddressItem(0x01, 1, DataBlocks, bit.Item1, bit.Item2)).ToArray();
+            Assert.Equal(S7Frames.WriteRequest(3, bits,
+                (0x03, Hex("01")), (0x03, Hex("00")), (0x03, Hex("01")),
+                (0x03, Hex("00")), (0x03, Hex("01"))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task A_failed_bool_array_item_is_not_hidden_by_later_successes()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            transport.InjectTestData(S7Frames.WriteAck(2, 0x03, 0xFF, 0xFF));
+
+            var response = await WriteAsync(connection, "%M0.5[0..2]:BOOL",
+                new[] { true, false, true });
+
+            Assert.Equal(PlcResponseCode.AccessDenied, response.GetResponseCode("v"));
+        }
+
+        [Fact]
+        public async Task A_large_array_is_split_for_read_and_write_at_the_PDU_boundary()
+        {
+            var transport = Ready(240);
+            using var connection = ConnectQuietly(transport);
+            var bytes = Enumerable.Range(0, 230).Select(i => (byte)i).ToArray();
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, bytes[..222])),
+                S7Frames.ReadAck(3, (0xFF, 0x04, bytes[222..])),
+                S7Frames.WriteAck(4, 0xFF),
+                S7Frames.WriteAck(5, 0xFF));
+            const string address = "%DB1.DBB0[0..229]:BYTE";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(bytes, read.GetList().Select(value => value.GetByte()).ToArray());
+            var write = await WriteAsync(connection, address, bytes);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var firstRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            firstRead[5] = 222;
+            var secondRead = S7Frames.AddressItem(0x02, 1, DataBlocks, 222, 0);
+            secondRead[5] = 8;
+            Assert.Equal(S7Frames.ReadRequest(2, firstRead), cpu.Requests[0]);
+            Assert.Equal(S7Frames.ReadRequest(3, secondRead), cpu.Requests[1]);
+            var firstWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            firstWrite[5] = 212;
+            var secondWrite = S7Frames.AddressItem(0x02, 1, DataBlocks, 212, 0);
+            secondWrite[5] = 18;
+            Assert.Equal(S7Frames.WriteRequest(4, new[] { firstWrite }, (0x04, bytes[..212])), cpu.Requests[2]);
+            Assert.Equal(S7Frames.WriteRequest(5, new[] { secondWrite }, (0x04, bytes[212..])), cpu.Requests[3]);
+        }
+
+        [Fact]
+        public async Task A_fixed_string_array_reads_and_writes_each_header_and_value()
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var data = Hex("0402486900000402596F0000");
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x09, data)),
+                S7Frames.WriteAck(3, 0xFF));
+            const string address = "%DB1:10[1..2]:STRING(4)";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(new[] { "Hi", "Yo" },
+                read.GetList().Select(value => value.GetString()).ToArray());
+            var write = await WriteAsync(connection, address, new[] { "Hi", "Yo" });
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x03, 1, DataBlocks, 16, 0);
+            item[5] = 12;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x09, data)), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public async Task Large_wstring_array_elements_split_across_multiple_PDUs()
+        {
+            var transport = Ready(128);
+            using var connection = ConnectQuietly(transport);
+            var first = new byte[204];
+            var second = new byte[204];
+            first[1] = second[1] = 100;
+            first[3] = second[3] = 1;
+            first[5] = (byte)'A';
+            second[5] = (byte)'B';
+            var data = first.Concat(second).ToArray();
+            var replies = new List<byte[]?>();
+            for (var i = 0; i < 4; i++)
+            {
+                var offset = i < 2 ? 0 : 204;
+                offset += i % 2 == 0 ? 0 : 110;
+                var length = i % 2 == 0 ? 110 : 94;
+                replies.Add(S7Frames.ReadAck((ushort)(i + 2),
+                    (0xFF, 0x04, data[offset..(offset + length)])));
+            }
+            for (var i = 0; i < 5; i++)
+                replies.Add(S7Frames.WriteAck((ushort)(i + 6), 0xFF));
+            var cpu = new FakeCpu(transport, replies.ToArray());
+            const string address = "%DB1:0[0..1]:WSTRING(100)";
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(new[] { "A", "B" },
+                read.GetList().Select(value => value.GetString()).ToArray());
+            var write = await WriteAsync(connection, address, new[] { "A", "B" });
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            Assert.Equal(9, cpu.Requests.Count);
+            for (var i = 0; i < 5; i++)
+            {
+                var offset = i * 100;
+                var count = Math.Min(100, data.Length - offset);
+                var item = S7Frames.AddressItem(0x02, 1, DataBlocks, offset, 0);
+                item[5] = (byte)count;
+                Assert.Equal(S7Frames.WriteRequest((ushort)(i + 6), new[] { item },
+                    (0x04, data[offset..(offset + count)])), cpu.Requests[i + 4]);
+            }
+        }
+
+        [Theory]
+        [InlineData("LINT", "FFFFFFFFFFFFFFFE", -2L)]
+        [InlineData("ULINT", "FFFFFFFFFFFFFFFF", ulong.MaxValue)]
+        [InlineData("LWORD", "0123456789ABCDEF", 0x0123456789ABCDEFUL)]
+        [InlineData("LREAL", "3FF0000000000000", 1.0)]
+        public async Task Eight_byte_types_use_byte_addresses_and_round_trip_values(
+            string type, string wireHex, object value)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex(wireHex))),
+                S7Frames.WriteAck(3, 0xFF));
+            var address = "%DB1:0:" + type;
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            switch (type)
+            {
+                case "LINT": Assert.Equal(-2L, Assert.IsType<PlcLINT>(read).GetLong()); break;
+                case "ULINT": Assert.Equal(ulong.MaxValue, Assert.IsType<PlcULINT>(read).GetUlong()); break;
+                case "LWORD": Assert.Equal(0x0123456789ABCDEFUL, Assert.IsType<PlcLWORD>(read).GetUlong()); break;
+                default: Assert.Equal(1.0, Assert.IsType<PlcLREAL>(read).GetDouble()); break;
+            }
+            var write = await WriteAsync(connection, address, value);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            item[5] = 8;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x04, Hex(wireHex))), cpu.Requests[1]);
+        }
+
+        [Fact]
+        public void Decimal_LINT_values_keep_every_integer_bit()
+        {
+            var tag = S7Tag.Parse("%DB1:0:LINT");
+
+            Assert.Equal(Hex("0020000000000001"),
+                S7Connection.EncodeValue(tag, 9007199254740993m));
+            Assert.Throws<FormatException>(() => S7Connection.EncodeValue(tag, 1.5m));
+        }
+
+        [Theory]
+        [InlineData("TIME", "000003E8")]
+        [InlineData("DATE", "0001")]
+        [InlineData("TIME_OF_DAY", "000003E8")]
+        [InlineData("S5TIME", "0100")]
+        [InlineData("DATE_AND_TIME", "2408191435071232")]
+        [InlineData("DTL", "07E801020303040500000000")]
+        public async Task Temporal_types_round_trip_their_documented_wire_layout(string type, string wireHex)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex(wireHex))),
+                S7Frames.WriteAck(3, 0xFF));
+            object value = type switch
+            {
+                "TIME" or "S5TIME" => TimeSpan.FromSeconds(1),
+                "DATE" => new DateOnly(1990, 1, 2),
+                "TIME_OF_DAY" => new TimeOnly(0, 0, 1),
+                "DATE_AND_TIME" => new DateTime(2024, 8, 19, 14, 35, 7, 123),
+                _ => new DateTime(2024, 1, 2, 3, 4, 5)
+            };
+            var address = "%DB1:0:" + type;
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(value switch
+            {
+                TimeSpan duration => duration,
+                DateOnly date => date,
+                TimeOnly time => time,
+                DateTime dateTime => dateTime,
+                _ => throw new InvalidOperationException()
+            }, read switch
+            {
+                PlcTIME duration => (object)duration.GetDuration(),
+                PlcDATE date => date.GetDate(),
+                PlcTIME_OF_DAY time => time.GetTime(),
+                PlcDATE_AND_TIME dateTime => dateTime.GetDateTime(),
+                PlcDATE_AND_LTIME longDateTime => longDateTime.GetDateTime(),
+                _ => throw new InvalidOperationException()
+            });
+            var write = await WriteAsync(connection, address, value);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            item[5] = (byte)Hex(wireHex).Length;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item }, (0x04, Hex(wireHex))), cpu.Requests[1]);
+        }
+
+        [Theory]
+        [InlineData("LTIME")]
+        [InlineData("LTIME_OF_DAY")]
+        [InlineData("DATE_AND_LTIME")]
+        public async Task Nanosecond_types_preserve_their_64_bit_wire_value(string type)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            var cpu = new FakeCpu(transport,
+                S7Frames.ReadAck(2, (0xFF, 0x04, Hex("000000003B9ACA00"))),
+                S7Frames.WriteAck(3, 0xFF));
+            var address = "%DB1:0:" + type;
+            object value = type == "DATE_AND_LTIME"
+                ? DateTime.UnixEpoch.AddSeconds(1) : 1_000_000_000UL;
+
+            var read = ValueOf(await ReadAsync(connection, address));
+            Assert.Equal(1_000_000_000UL, type switch
+            {
+                "LTIME" => Assert.IsType<PlcLTIME>(read).GetNanoseconds(),
+                "LTIME_OF_DAY" => Assert.IsType<PlcLTIME_OF_DAY>(read).GetNanosecondsSinceMidnight(),
+                _ => Assert.IsType<PlcDATE_AND_LTIME>(read).GetNanosecondsSinceEpoch()
+            });
+            var write = await WriteAsync(connection, address, value);
+            Assert.Equal(PlcResponseCode.Ok, write.GetResponseCode("v"));
+            await cpu.Running;
+
+            var item = S7Frames.AddressItem(0x02, 1, DataBlocks, 0, 0);
+            item[5] = 8;
+            Assert.Equal(S7Frames.ReadRequest(2, item), cpu.Requests[0]);
+            Assert.Equal(S7Frames.WriteRequest(3, new[] { item },
+                (0x04, Hex("000000003B9ACA00"))), cpu.Requests[1]);
+        }
+
+        [Theory]
+        [InlineData("TIME")]
+        [InlineData("S5TIME")]
+        [InlineData("DATE")]
+        [InlineData("DATE_AND_TIME")]
+        public async Task Unrepresentable_temporal_values_are_rejected_before_send(string type)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+            object value = type switch
+            {
+                "TIME" => TimeSpan.FromMilliseconds(-1),
+                "S5TIME" => TimeSpan.FromMilliseconds(11),
+                "DATE" => new DateOnly(1989, 12, 31),
+                _ => new DateTime(2090, 1, 1)
+            };
+
+            var response = await WriteAsync(connection, "%DB1:0:" + type, value);
+
+            Assert.Equal(PlcResponseCode.InvalidDatatype, response.GetResponseCode("v"));
+            Assert.Empty(transport.GetAllWrittenData());
+        }
+
+        [Theory]
+        [InlineData("LDT")]
+        [InlineData("DATE_AND_LTIME")]
+        public async Task Pre_epoch_fractional_long_dates_are_rejected_before_send(string type)
+        {
+            var transport = Ready();
+            using var connection = ConnectQuietly(transport);
+
+            var response = await WriteAsync(connection, "%DB1:0:" + type,
+                new DateTime(1969, 12, 31, 23, 59, 59, 500));
+
+            Assert.Equal(PlcResponseCode.InvalidDatatype, response.GetResponseCode("v"));
+            Assert.Empty(transport.GetAllWrittenData());
         }
 
         [Theory]

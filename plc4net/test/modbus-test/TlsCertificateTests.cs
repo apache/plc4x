@@ -173,9 +173,10 @@ namespace org.apache.plc4net.drivers.modbus.test
         [InlineData(false, false)]
         public async Task Mutual_tls_sends_intermediate_chain_to_a_server_trusting_only_root(bool includeIntermediate, bool programmatic)
         {
-            using var root = Certificate("root-" + Guid.NewGuid().ToString("N"), "1.3.6.1.5.5.7.3.2");
-            using var intermediate = SignedCertificate("intermediate", root, true);
-            using var identity = SignedCertificate("client", intermediate, false);
+            var certificateId = Guid.NewGuid().ToString("N");
+            using var root = Certificate("root-" + certificateId, "1.3.6.1.5.5.7.3.2");
+            using var intermediate = SignedCertificate("intermediate-" + certificateId, root, true);
+            using var identity = SignedCertificate("client-" + certificateId, intermediate, false);
             using var rootPublic = new X509Certificate2(root.Export(X509ContentType.Cert));
             using var intermediatePublic = new X509Certificate2(intermediate.Export(X509ContentType.Cert));
             using var serverCertificate = Certificate("localhost", "1.3.6.1.5.5.7.3.1");
