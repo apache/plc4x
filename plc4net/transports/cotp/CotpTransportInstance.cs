@@ -538,8 +538,8 @@ namespace org.apache.plc4net.transports.cotp
                     _inner.Write(TpktFrame.Wrap(combined));
 
                     var label = isLast
-                        ? $"SEND  COTP DT (TPDU-NR={nr}, EOT)"
-                        : $"SEND  COTP DT (TPDU-NR={nr}, fragment)";
+                        ? $"SEND  COTP DT (TPDU-NR=0, EOT)"
+                        : $"SEND  COTP DT (TPDU-NR=0, fragment)";
                     WriteHex(label, cotpHeader, chunk);
 
                     offset += chunk.Length;
