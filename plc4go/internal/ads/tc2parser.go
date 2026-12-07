@@ -26,6 +26,7 @@
 package ads
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -94,19 +95,17 @@ func SynthesizePrimitiveType(name string) readWriteModel.AdsDataTypeTableEntry {
 	var size uint32
 	switch {
 	case strings.HasPrefix(name, "STRING(") && strings.HasSuffix(name, ")"):
-		n, err := strconv.Atoi(name[len("STRING(") : len(name)-1])
-		if err != nil {
+		var ok bool
+		if size, ok = stringSize(name[len("STRING("):len(name)-1], 1); !ok {
 			return nil
 		}
 		mainName = name // keep "STRING(n)" so the length is parsed downstream
-		size = uint32(n) + 1
 	case strings.HasPrefix(name, "WSTRING(") && strings.HasSuffix(name, ")"):
-		n, err := strconv.Atoi(name[len("WSTRING(") : len(name)-1])
-		if err != nil {
+		var ok bool
+		if size, ok = stringSize(name[len("WSTRING("):len(name)-1], 2); !ok {
 			return nil
 		}
 		mainName = name
-		size = (uint32(n) + 1) * 2
 	default:
 		var ok bool
 		mainName, size, ok = primitiveInfo(name)
@@ -125,4 +124,20 @@ func SynthesizePrimitiveType(name string) readWriteModel.AdsDataTypeTableEntry {
 		return nil
 	}
 	return entry
+}
+
+// stringSize returns the size in bytes of a STRING(n) or WSTRING(n), terminator included, for the
+// n a device declared. The name comes off the wire, so n is not trusted: a length that is negative,
+// does not fit in 31 bits (the bound the value parser applies to the same name) or makes the size
+// overflow 32 bits is rejected, and the type is then not synthesized at all.
+func stringSize(length string, bytesPerChar uint64) (uint32, bool) {
+	n, err := strconv.ParseUint(length, 10, 31)
+	if err != nil {
+		return 0, false
+	}
+	size := (n + 1) * bytesPerChar
+	if size > math.MaxUint32 {
+		return 0, false
+	}
+	return uint32(size), true
 }
