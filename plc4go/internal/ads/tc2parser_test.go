@@ -86,6 +86,9 @@ func TestSynthesizePrimitiveType_Strings(t *testing.T) {
 		{"STRING(255)", 256},
 		{"WSTRING(1)", 4},
 		{"WSTRING(10)", 22},
+		// The largest lengths the value parser accepts, and still a size that fits 32 bits.
+		{"STRING(2147483647)", 2147483648},
+		{"WSTRING(2147483646)", 4294967294},
 	} {
 		t.Run(test.declared, func(t *testing.T) {
 			entry := SynthesizePrimitiveType(test.declared)
@@ -107,6 +110,24 @@ func TestSynthesizePrimitiveType_UnknownTypesAreNotSynthesized(t *testing.T) {
 		"STRING(n)",
 		"STRING(",
 		"WSTRING()",
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Nil(t, SynthesizePrimitiveType(name))
+		})
+	}
+}
+
+// The length in STRING(n) and WSTRING(n) comes from the device. One that is negative, larger than
+// the value parser accepts, or that would wrap the size around 32 bits must not become a type with
+// a nonsense size: these used to give STRING(-1) a size of 0 and STRING(-2) one of 4294967295.
+func TestSynthesizePrimitiveType_StringLengthsOutOfRangeAreNotSynthesized(t *testing.T) {
+	for _, name := range []string{
+		"STRING(-1)",
+		"STRING(-2)",
+		"STRING(2147483648)",
+		"STRING(5000000000)",
+		"WSTRING(-1)",
+		"WSTRING(2147483647)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Nil(t, SynthesizePrimitiveType(name))
