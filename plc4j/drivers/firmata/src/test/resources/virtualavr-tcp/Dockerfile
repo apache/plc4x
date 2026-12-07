@@ -38,14 +38,10 @@ ARG FIRMATA_REF=2.5.9
 RUN curl -fsSL "${FIRMATA_REPO}/${FIRMATA_REF}/examples/StandardFirmata/StandardFirmata.ino" \
         -o /sketch/sketch.ino
 
-# StandardFirmata.ino #includes <Servo.h> and <Firmata.h>. The upstream image
-# ships arduino-cli + the AVR core but no extra libraries, so install them at
-# image build time.
-RUN arduino-cli lib install Servo Firmata
-
+ENV FILENAME=firmware.hex
+# StandardFirmata.ino includes <Servo.h> and <Firmata.h>. List the required
+# libraries so virtualavr installs them before compiling the sketch.
 # Pre-compile the sketch once here so every container start skips compilation
 # and starts the simulator straight away.
-RUN virtualavr-compile-arduino /sketch/sketch.ino /sketch/firmware.hex
-
-ENV FILENAME=firmware.hex
-
+RUN printf "Servo\nFirmata\n" > /sketch/libraries.txt && \
+    virtualavr-compile-arduino /sketch/sketch.ino /sketch/${FILENAME}
