@@ -123,6 +123,7 @@ github:
         - context: c-gate
         - context: python-gate
         - context: dotnet-gate
+        - context: protected-files
 
 notifications:
   commits: commits@plc4x.apache.org

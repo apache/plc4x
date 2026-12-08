@@ -1,0 +1,60 @@
+# ----------------------------------------------------------------------------
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#    https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+# ----------------------------------------------------------------------------
+
+# Settings and CI files may only be changed by committers. A pull request from anyone else that touches
+# them fails this (required) check, so it cannot be merged by accident.
+name: 'Protected files'
+on: [pull_request]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  protected-files:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: 'Only committers change .asf.yaml and .github/'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: |
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            exit 0
+          fi
+          # Write access is what makes someone a committer. The author association is too coarse: MEMBER
+          # covers every member of the apache organization.
+          if permission=$(gh api "repos/${{ github.repository }}/collaborators/$AUTHOR/permission" --jq '.permission' 2>/dev/null); then
+            case "$permission" in
+              admin|maintain|write) exit 0 ;;
+            esac
+          else
+            case "$ASSOCIATION" in
+              OWNER|COLLABORATOR) exit 0 ;;
+            esac
+          fi
+          touched=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' | grep -E '^(\.asf\.yaml|\.github/)' || true)
+          if [ -n "$touched" ]; then
+            echo "::error::Only committers may change these files (author $AUTHOR is $ASSOCIATION):"
+            echo "$touched"
+            exit 1
+          fi

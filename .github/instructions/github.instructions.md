@@ -64,7 +64,9 @@ In this repository that means:
   `ubuntu-latest` only (Java 21 only); the macOS/Windows/Java 24 matrix runs on push to `develop`, and the test-report
   workflows only report push runs.
 - `.asf.yaml` drives Infra's repository settings (merge buttons, branch protection, notifications); change it
-  only when the task is about that, and say so in the PR.
+  only when the task is about that, and say so in the PR. `protected-files.yml` is a required check that fails a
+  pull request from a non-committer that touches `.asf.yaml` or `.github/`; `.github/CODEOWNERS` requires a
+  committer's review for those paths.
 - `agent-instructions.yml` runs `.agents/sync-adapters.sh --check` when `AGENTS.md`, `.agents/` or a generated
   copy changes.
 - `.github/pull_request_template.md` is what every PR body follows; `CHANGELOG.md` is written by
