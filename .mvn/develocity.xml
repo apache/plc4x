@@ -41,7 +41,9 @@
       <enabled>#{isFalse(env['GITHUB_ACTIONS'])}</enabled>
     </local>
     <remote>
-      <enabled>false</enabled>
+      <enabled>true</enabled>
+      <!-- Only authenticated builds of develop write; pull requests and forks only read. -->
+      <storeEnabled>#{env['GITHUB_REF'] == 'refs/heads/develop' and env['DEVELOCITY_ACCESS_KEY'] != null}</storeEnabled>
     </remote>
   </buildCache>
 </develocity>
