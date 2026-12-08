@@ -48,7 +48,7 @@ jobs:
 
   report:
     needs: tests-ran
-    if: needs.tests-ran.outputs.ran == 'true'
+    if: needs.tests-ran.outputs.ran == 'true' && github.event.workflow_run.event != 'pull_request'
     strategy:
       matrix:
         java: [ 21 ]

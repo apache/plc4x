@@ -59,7 +59,9 @@ In this repository that means:
   former `paths:` list (kept as `PATTERNS` in that job; `push` keeps its `paths:`) and skips the build when none match;
   a change that adds a directory a language build depends on extends those patterns. A `<lang>-gate` job always
   reports and is what `.asf.yaml` requires (`required_status_checks`), so auto-merge waits for CI: a new
-  platform workflow gets the same `changes` + gate jobs and its gate is added to the ruleset.
+  platform workflow gets the same `changes` + gate jobs and its gate is added to the ruleset. Pull requests build on
+  `ubuntu-latest` only (Java 21 only); the macOS/Windows/Java 24 matrix runs on push to `develop`, and the test-report
+  workflows only report push runs.
 - `.asf.yaml` drives Infra's repository settings (merge buttons, branch protection, notifications); change it
   only when the task is about that, and say so in the PR.
 - `agent-instructions.yml` runs `.agents/sync-adapters.sh --check` when `AGENTS.md`, `.agents/` or a generated
