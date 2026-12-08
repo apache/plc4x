@@ -83,34 +83,46 @@ github:
     delete_comment_discussion: "Re: [D] {title}"
 
   rulesets:
+  # Raw payload syntax: the convenience syntax looks teams up by slug, which Infra's token cannot do.
   - name: "Default Branch Protection"
-    type: branch
-    branches:
-      includes:
-      - "~DEFAULT_BRANCH"
-      - "release/*"
-      - "rel/*"
-      excludes: [ ]
-    bypass_teams:
-    # Numeric IDs (root, plc4x-committers): Infra's token cannot look teams up by slug (403)
-    - 118420
-    - 2592650
-    restrict_deletion: true
-    restrict_force_push: true
-    required_pull_request_reviews:
-      dismiss_stale_reviews: true
-      require_last_push_approval: true
-      required_approving_review_count: 1
-    required_linear_history: false
-    required_signatures: false
-    required_conversation_resolution: true
-    required_status_checks:
-    - dependency-review
-    - java-gate
-    - go-gate
-    - c-gate
-    - python-gate
-    - dotnet-gate
+    target: branch
+    enforcement: active
+    conditions:
+      ref_name:
+        include:
+        - "~DEFAULT_BRANCH"
+        - "refs/heads/release/*"
+        - "refs/heads/rel/*"
+        exclude: [ ]
+    bypass_actors:
+    # root
+    - actor_id: 118420
+      actor_type: Team
+      bypass_mode: always
+    # plc4x-committers
+    - actor_id: 2592650
+      actor_type: Team
+      bypass_mode: always
+    rules:
+    - type: deletion
+    - type: non_fast_forward
+    - type: pull_request
+      parameters:
+        dismiss_stale_reviews_on_push: true
+        require_code_owner_review: false
+        require_last_push_approval: true
+        required_approving_review_count: 1
+        required_review_thread_resolution: true
+    - type: required_status_checks
+      parameters:
+        strict_required_status_checks_policy: false
+        required_status_checks:
+        - context: dependency-review
+        - context: java-gate
+        - context: go-gate
+        - context: c-gate
+        - context: python-gate
+        - context: dotnet-gate
 
 notifications:
   commits: commits@plc4x.apache.org
