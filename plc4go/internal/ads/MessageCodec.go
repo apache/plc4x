@@ -22,7 +22,6 @@ package ads
 import (
 	"context"
 	"encoding/binary"
-	"io"
 
 	"github.com/rs/zerolog"
 
@@ -91,11 +90,26 @@ func (m *MessageCodec) classifyTransportError(err error) transports.TransportErr
 	return transports.TransportErrorUnknown
 }
 
+// isFatalTransportError leaves the decision to the transport. The TCP transport calls io.EOF and a
+// closed connection fatal: the peer has gone, and no further read will return anything else. (The
+// codec used to exempt io.EOF here, and then went straight back to reading the closed connection,
+// logging the same EOF many times a second.)
 func (m *MessageCodec) isFatalTransportError(err error) bool {
-	if err == nil || transports.ErrorIs(err, io.EOF) {
+	if err == nil {
 		return false
 	}
 	return m.classifyTransportError(err) == transports.TransportErrorFatal
+}
+
+// logReceiveError logs an error met while receiving. A fatal one is handed back to the codec, which
+// shuts the run down and logs it there - or it is the expected end of a Disconnect, when the closed
+// connection is no news at all - so it is logged at debug level here, and anything else as a warning.
+func (m *MessageCodec) logReceiveError(err error, msg string) {
+	if m.isFatalTransportError(err) {
+		m.log.Debug().Err(err).Msg(msg)
+		return
+	}
+	m.log.Warn().Err(err).Msg(msg)
 }
 
 func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
@@ -150,7 +164,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		return numBytesAvailable < 6
 	}); err != nil {
-		m.log.Warn().Err(err).Msg("error filling buffer")
+		m.logReceiveError(err, "error filling buffer")
 		if m.isFatalTransportError(err) {
 			return nil, m.wrapFatalTransportError(err, "error filling buffer")
 		}
@@ -161,7 +175,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		m.log.Debug().Uint32("num", num).Msg("we got num readable bytes")
 		data, err := transportInstance.PeekReadableBytes(ctx, 6)
 		if err != nil {
-			m.log.Warn().Err(err).Msg("error peeking")
+			m.logReceiveError(err, "error peeking")
 			if m.isFatalTransportError(err) {
 				return nil, m.wrapFatalTransportError(err, "error peeking header")
 			}
@@ -187,7 +201,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 				}
 				return numBytesAvailable < packetSize
 			}); err != nil {
-				m.log.Warn().Err(err).Msg("error filling buffer")
+				m.logReceiveError(err, "error filling buffer")
 				if m.isFatalTransportError(err) {
 					return nil, errors.Wrap(err, "error filling buffer")
 				}
@@ -195,7 +209,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		data, err = transportInstance.Read(ctx, packetSize)
 		if err != nil {
-			m.log.Warn().Err(err).Msg("error reading packet data")
+			m.logReceiveError(err, "error reading packet data")
 			if m.isFatalTransportError(err) {
 				return nil, m.wrapFatalTransportError(err, "error reading packet data")
 			}
@@ -210,7 +224,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		return tcpPacket, nil
 	} else if err != nil {
-		m.log.Warn().Err(err).Msg("Got error reading")
+		m.logReceiveError(err, "Got error reading")
 		if m.isFatalTransportError(err) {
 			return nil, m.wrapFatalTransportError(err, "error getting readable bytes")
 		}
