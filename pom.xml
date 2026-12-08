@@ -940,7 +940,7 @@
             <configuration>
               <rules>
                 <requireMavenVersion>
-                  <version>[4.0.0-rc-5,)</version>
+                  <version>[4.0.0-rc-7,)</version>
                 </requireMavenVersion>
               </rules>
               <fail>true</fail>
