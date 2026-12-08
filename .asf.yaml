@@ -92,8 +92,9 @@ github:
       - "rel/*"
       excludes: [ ]
     bypass_teams:
-    - root
-    - plc4x-committers
+    # Numeric IDs (root, plc4x-committers): Infra's token cannot look teams up by slug (403)
+    - 118420
+    - 2592650
     restrict_deletion: true
     restrict_force_push: true
     required_pull_request_reviews:
