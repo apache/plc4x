@@ -55,8 +55,11 @@ In this repository that means:
 
 - The Java, Go, C and Python workflows (`<lang>-platform.yml`) build with
   `-P with-<lang>,enable-all-checks,update-generated-code`; `dotnet-platform.yml` runs `dotnet` directly plus the
-  generated-model check. Each runs only for its `paths:`: a change that adds a directory a language build
-  depends on extends those filters.
+  generated-model check. Each pull-request run starts with a `changes` job that matches the changed files against the
+  former `paths:` list (kept as `PATTERNS` in that job; `push` keeps its `paths:`) and skips the build when none match;
+  a change that adds a directory a language build depends on extends those patterns. A `<lang>-gate` job always
+  reports and is what `.asf.yaml` requires (`required_status_checks`), so auto-merge waits for CI: a new
+  platform workflow gets the same `changes` + gate jobs and its gate is added to the ruleset.
 - `.asf.yaml` drives Infra's repository settings (merge buttons, branch protection, notifications); change it
   only when the task is about that, and say so in the PR.
 - `agent-instructions.yml` runs `.agents/sync-adapters.sh --check` when `AGENTS.md`, `.agents/` or a generated

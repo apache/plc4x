@@ -28,7 +28,27 @@ env:
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
 
 jobs:
+  # The platform workflow now also runs for pull requests that do not touch its paths;
+  # then its test jobs are skipped and there is no test artifact to report.
+  tests-ran:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      ran: ${{ steps.check.outputs.ran }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ran=$(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/jobs" \
+            --jq '[.jobs[] | select(.name | startswith("test")) | select(.conclusion != "skipped")] | length' | awk '{s+=$1} END {print s+0}')
+          echo "ran=$([ "${ran:-0}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   report:
+    needs: tests-ran
+    if: needs.tests-ran.outputs.ran == 'true'
     strategy:
       matrix:
         java: [ 21 ]

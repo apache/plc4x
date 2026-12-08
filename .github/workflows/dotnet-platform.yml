@@ -31,14 +31,6 @@ on:
       - .github/workflows/dotnet-platform.yml
   pull_request:
     branches: [develop, plc4net]
-    paths:
-      - plc4net/**
-      - code-generation/protocol-base-mspec/src/main/antlr4/org/apache/plc4x/plugins/codegenerator/language/mspec/**
-      - protocols/modbus/**
-      - protocols/s7/**
-      - protocols/slmp/**
-      - .editorconfig
-      - .github/workflows/dotnet-platform.yml
   workflow_dispatch:
 
 concurrency:
@@ -49,8 +41,68 @@ permissions:
   contents: read
 
 jobs:
+  # Runs on every pull request so the required "dotnet-gate" check always reports,
+  # while the build only runs for the paths that used to be the trigger filter.
+  changes:
+    name: Detect relevant changes
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PATTERNS: |
+            plc4net/*
+            code-generation/protocol-base-mspec/src/main/antlr4/org/apache/plc4x/plugins/codegenerator/language/mspec/*
+            protocols/modbus/*
+            protocols/s7/*
+            protocols/slmp/*
+            .editorconfig
+            .github/workflows/dotnet-platform.yml
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          relevant=false
+          while read -r file; do
+            while read -r pattern; do
+              # shellcheck disable=SC2053
+              if [[ "$file" == $pattern ]]; then relevant=true; break 2; fi
+            done <<< "$PATTERNS"
+          done < <(gh api --paginate "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
+  dotnet-gate:
+    name: dotnet-gate
+    needs: [ changes, parser-generation, protocol-model-generation, test ]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RESULTS: ${{ needs.parser-generation.result }} ${{ needs.protocol-model-generation.result }} ${{ needs.test.result }}
+        run: |
+          echo "changes=$CHANGES jobs=$RESULTS"
+          [ "$CHANGES" = "success" ] || exit 1
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || [ "$r" = "skipped" ] || exit 1
+          done
+
   parser-generation:
     name: Generated parser artifacts
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
@@ -74,6 +126,8 @@ jobs:
 
   protocol-model-generation:
     name: Generated protocol models
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
@@ -95,6 +149,8 @@ jobs:
 
   test:
     name: Build and test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     strategy:
       fail-fast: false
       matrix:

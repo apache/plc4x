@@ -26,10 +26,6 @@ on:
       - protocols/**
       - plc4c**
   pull_request:
-    paths:
-      - code-generation/**
-      - protocols/**
-      - plc4c**
   workflow_dispatch:
     inputs:
       forceUpdates:
@@ -45,7 +41,60 @@ env:
   DEVELOCITY_ACCESS_KEY: ${{ secrets.DEVELOCITY_ACCESS_KEY }}
 
 jobs:
+  # Runs on every pull request so the required "c-gate" check always reports,
+  # while the build only runs for the paths that used to be the trigger filter.
+  changes:
+    name: Detect relevant changes
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PATTERNS: |
+            code-generation/*
+            protocols/*
+            plc4c*
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          relevant=false
+          while read -r file; do
+            while read -r pattern; do
+              # shellcheck disable=SC2053
+              if [[ "$file" == $pattern ]]; then relevant=true; break 2; fi
+            done <<< "$PATTERNS"
+          done < <(gh api --paginate "repos/${{ github.repository }}/pulls/${PR_NUMBER}/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+
+  c-gate:
+    name: c-gate
+    needs: [ changes, test ]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "changes=$CHANGES test=$TEST"
+          [ "$CHANGES" = "success" ] && { [ "$TEST" = "success" ] || [ "$TEST" = "skipped" ]; }
+
   test:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     strategy:
       matrix:
         java: [ 21 ]

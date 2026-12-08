@@ -58,7 +58,9 @@ github:
     merge: false
     rebase: false
 
-  del_branch_on_merge: true
+  pull_requests:
+    allow_auto_merge: true
+    del_branch_on_merge: true
 
   # Attempt to make the auto-generated github emails more easily readable in email clients.
   custom_subjects:
@@ -101,6 +103,13 @@ github:
     required_linear_history: false
     required_signatures: false
     required_conversation_resolution: true
+    required_status_checks:
+    - dependency-review
+    - java-gate
+    - go-gate
+    - c-gate
+    - python-gate
+    - dotnet-gate
 
 notifications:
   commits: commits@plc4x.apache.org
