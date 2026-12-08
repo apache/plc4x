@@ -68,6 +68,10 @@ Bug Fixes
   seconds after the connect timed out now gets its tunnel
   disconnected, instead of leaving the slot taken for about two
   minutes.
+- plc4go ADS: values delivered by a subscription were decoded
+  big endian, so every value wider than one byte arrived wrong
+  (an INT of 84 as 21504, a REAL of 4577.0 as 7.9e-40). They are
+  decoded little endian now, as read responses already were.
 
 ==============================================================
 Apache PLC4X 1.0.0

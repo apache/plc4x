@@ -21,6 +21,7 @@ package ads
 
 import (
 	"context"
+	"encoding/binary"
 	"runtime/debug"
 	"time"
 
@@ -258,8 +259,9 @@ func (m *Connection) handleIncomingDeviceNotificationRequest(deviceNotificationR
 				continue
 			}
 
-			// Create a readBuffer containing the sample data
-			readBuffer := utils.NewReadBufferByteBased(sample.GetData())
+			// Create a readBuffer containing the sample data. ADS is little endian, and the buffer
+			// is not: without the byte order every multi-byte value would be read reversed.
+			readBuffer := utils.NewReadBufferByteBased(sample.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 
 			// Parse the data according to theÏ type data stored in the tag
 			directTag := adsSubscriptionHandler.GetDirectTag()
