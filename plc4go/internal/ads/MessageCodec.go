@@ -104,12 +104,13 @@ func (m *MessageCodec) isFatalTransportError(err error) bool {
 // logReceiveError logs an error met while receiving. A fatal one is handed back to the codec, which
 // shuts the run down and logs it there - or it is the expected end of a Disconnect, when the closed
 // connection is no news at all - so it is logged at debug level here, and anything else as a warning.
+// CallerSkipFrame(1) makes the caller field point at the line that called this helper.
 func (m *MessageCodec) logReceiveError(err error, msg string) {
-	if m.isFatalTransportError(err) {
-		m.log.Debug().Err(err).Msg(msg)
+	if m.isFatalTransportError(err) { // fatal: the caller hands it back and it is logged there, so only debug here
+		m.log.Debug().CallerSkipFrame(1).Err(err).Msg(msg)
 		return
 	}
-	m.log.Warn().Err(err).Msg(msg)
+	m.log.Warn().CallerSkipFrame(1).Err(err).Msg(msg)
 }
 
 func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
