@@ -85,6 +85,14 @@ Bug Fixes
   TwinCAT 3 runtime went on sending its samples. A
   notification the device refuses to add is now an error
   instead of a subscription that never delivers.
+- plc4go ADS: one failing item no longer spoils a multi-item
+  read. An item the device could not read made every item
+  after it read the wrong bytes, reported OK: the device keeps
+  the failed item's slot in its answer, and the driver did not
+  skip it. Each item is now read from its own slot. A tag that
+  does not resolve, such as a symbol a new program removed, is
+  answered with INVALID_ADDRESS and the other tags are read;
+  before, it failed the whole read.
 
 ==============================================================
 Apache PLC4X 1.0.0

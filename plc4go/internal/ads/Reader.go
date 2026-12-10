@@ -120,36 +120,32 @@ func (m *Connection) singleRead(ctx context.Context, readRequest apiModel.PlcRea
 }
 
 func (m *Connection) multiRead(ctx context.Context, readRequest apiModel.PlcReadRequest, result chan apiModel.PlcReadRequestResult) {
-	// Calculate the size of all tags together.
-	// Calculate the expected size of the response data.
+	tagNames, directAdsTags, unresolved := m.resolveMultiReadTags(ctx, readRequest)
+	if len(tagNames) == 0 {
+		// Nothing to ask the device for: every tag already has its answer.
+		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
+			readRequest,
+			spiModel.NewDefaultPlcReadResponse(readRequest, unresolved, map[string]apiValues.PlcValue{}),
+			nil,
+		))
+		return
+	}
+
+	// Calculate the expected size of the response data: a status code and the payload per tag.
 	expectedResponseDataSize := uint32(0)
-	directAdsTags := map[string]*model.DirectPlcTag{}
-	requestItems := make([]driverModel.AdsMultiRequestItem, 0)
-	for _, tagName := range readRequest.GetTagNames() {
-		tag := readRequest.GetTag(tagName)
-		directAdsTag, err := m.directTagFor(ctx, tag)
-		if err != nil {
-			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, errors.Wrap(err, "invalid tag item type")))
-			m.log.Debug().Type("tag", tag).Msg("Invalid tag item type")
-			return
-		}
-
-		directAdsTags[tagName] = directAdsTag
-
+	requestItems := make([]driverModel.AdsMultiRequestItem, 0, len(tagNames))
+	for _, tagName := range tagNames {
+		directAdsTag := directAdsTags[tagName]
 		// How many bytes this tag transfers, which the resolved tag knows: the whole of what its
 		// type declares, or just the part the address selected out of it. Reading it from the
 		// request tag's own selection instead double-counted a symbolic selection, whose declared
 		// type is already the whole array.
 		size := directAdsTag.TransferSizeInBytes()
-
-		// Status code + payload size
-		expectedTagSize := 4 + size
-		expectedResponseDataSize += expectedTagSize
-
+		expectedResponseDataSize += 4 + size
 		requestItems = append(requestItems, driverModel.NewAdsMultiRequestItemRead(directAdsTag.IndexGroup, directAdsTag.IndexOffset, size))
 	}
 
-	response, err := m.ExecuteAdsReadWriteRequest(ctx, uint32(driverModel.ReservedIndexGroups_ADSIGRP_MULTIPLE_READ), uint32(len(directAdsTags)), expectedResponseDataSize, requestItems, nil)
+	response, err := m.ExecuteAdsReadWriteRequest(ctx, uint32(driverModel.ReservedIndexGroups_ADSIGRP_MULTIPLE_READ), uint32(len(tagNames)), expectedResponseDataSize, requestItems, nil)
 	if err != nil {
 		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
 			readRequest,
@@ -159,12 +155,52 @@ func (m *Connection) multiRead(ctx context.Context, readRequest apiModel.PlcRead
 		return
 	}
 
-	rb := utils.NewReadBufferByteBased(response.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+	responseCodes, plcValues := m.decodeMultiReadResponse(tagNames, directAdsTags, response.GetData())
+	for tagName, code := range unresolved {
+		responseCodes[tagName] = code
+	}
+
+	// Return the response to the caller.
+	utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
+		readRequest,
+		spiModel.NewDefaultPlcReadResponse(readRequest, responseCodes, plcValues),
+		nil,
+	))
+}
+
+// resolveMultiReadTags resolves the tags of a multi-item read. A tag that does not resolve - a
+// symbol the device's table does not have, say one a new program removed or renamed - gets
+// INVALID_ADDRESS in unresolved and is left out of the request, instead of failing the whole read:
+// the other tags are still read. tagNames keeps the request order of the tags that resolved.
+func (m *Connection) resolveMultiReadTags(ctx context.Context, readRequest apiModel.PlcReadRequest) ([]string, map[string]*model.DirectPlcTag, map[string]apiModel.PlcResponseCode) {
+	var tagNames []string
+	directAdsTags := map[string]*model.DirectPlcTag{}
+	unresolved := map[string]apiModel.PlcResponseCode{}
+	for _, tagName := range readRequest.GetTagNames() {
+		directAdsTag, err := m.directTagFor(ctx, readRequest.GetTag(tagName))
+		if err != nil {
+			m.log.Debug().Err(err).Str("tagName", tagName).Msg("tag not resolved, it is answered with INVALID_ADDRESS")
+			unresolved[tagName] = apiModel.PlcResponseCode_INVALID_ADDRESS
+			continue
+		}
+		tagNames = append(tagNames, tagName)
+		directAdsTags[tagName] = directAdsTag
+	}
+	return tagNames, directAdsTags, unresolved
+}
+
+// decodeMultiReadResponse splits the answer to a sum read (ADSIGRP_MULTIPLE_READ): a return code
+// per item, then the data of every item, in the order they were asked for. An item keeps a slot of
+// the size it asked for even when it failed - TwinCAT 2 and 3 fill it with zeros - so the next item
+// always starts that many bytes further on: after a failed item, after one that could not be
+// decoded, and after a value that took fewer bytes than its slot.
+func (m *Connection) decodeMultiReadResponse(tagNames []string, directAdsTags map[string]*model.DirectPlcTag, data []byte) (map[string]apiModel.PlcResponseCode, map[string]apiValues.PlcValue) {
+	rb := utils.NewReadBufferByteBased(data, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 
 	// Read in the response codes first.
 	responseCodes := map[string]apiModel.PlcResponseCode{}
 	plcValues := map[string]apiValues.PlcValue{}
-	for _, tagName := range readRequest.GetTagNames() {
+	for _, tagName := range tagNames {
 		returnCodeValue, err := rb.ReadUint32("returnCode", 32)
 		if err != nil {
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
@@ -176,31 +212,23 @@ func (m *Connection) multiRead(ctx context.Context, readRequest apiModel.PlcRead
 		}
 	}
 
-	// Parse the plc apiValues for those items that were ok.
-	for _, tagName := range readRequest.GetTagNames() {
-		if responseCodes[tagName] != apiModel.PlcResponseCode_OK {
-			continue
-		}
-
+	// Parse the plc values of the items that were ok, each from its own slot.
+	for _, tagName := range tagNames {
 		directAdsTag := directAdsTags[tagName]
-		m.log.Debug().Str("tagName", tagName).Msg("get a tag from request with name")
-		// Try to parse the value
-		plcValue, err := m.parsePlcValue(directAdsTag.DataType, directAdsTag.DecodeArrayInfo(), rb)
-		if err != nil {
-			m.log.Error().Err(err).Msg("Error parsing plc value")
-			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
-		} else {
-			plcValues[tagName] = plcValue
-			responseCodes[tagName] = apiModel.PlcResponseCode_OK
+		nextSlot := rb.GetPos() + directAdsTag.TransferSizeInBytes()
+		if responseCodes[tagName] == apiModel.PlcResponseCode_OK {
+			m.log.Debug().Str("tagName", tagName).Msg("get a tag from request with name")
+			plcValue, err := m.parsePlcValue(directAdsTag.DataType, directAdsTag.DecodeArrayInfo(), rb)
+			if err != nil {
+				m.log.Error().Err(err).Msg("Error parsing plc value")
+				responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
+			} else {
+				plcValues[tagName] = plcValue
+			}
 		}
+		rb.Reset(nextSlot) // whatever this item did, the next one starts after its slot
 	}
-
-	// Return the response to the caller.
-	utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
-		readRequest,
-		spiModel.NewDefaultPlcReadResponse(readRequest, responseCodes, plcValues),
-		nil,
-	))
+	return responseCodes, plcValues
 }
 
 // arrayItemTypeFor is the type of one element of a shape being decoded or encoded.
