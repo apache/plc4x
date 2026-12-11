@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/binary"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	dirverModel "github.com/apache/plc4x/plc4go/internal/ads/model"
@@ -39,8 +40,7 @@ func (m *Connection) SubscriptionRequestBuilder() apiModel.PlcSubscriptionReques
 }
 
 func (m *Connection) UnsubscriptionRequestBuilder() apiModel.PlcUnsubscriptionRequestBuilder {
-	// TODO: Implement this ...
-	return nil
+	return spiModel.NewDefaultPlcUnsubscriptionRequestBuilder()
 }
 
 func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel.PlcSubscriptionRequest) <-chan apiModel.PlcSubscriptionRequestResult {
@@ -167,13 +167,25 @@ func (m *Connection) subscribe(ctx context.Context, subscriptionRequest apiModel
 			))
 			return
 		}
-		// Create a new subscription handle.
+		if result := response.GetResult(); result != model.ReturnCode_OK {
+			utils.DeliverResult(m.log, responseChan, spiModel.NewDefaultPlcSubscriptionRequestResult(
+				subscriptionRequest,
+				nil,
+				errors.Errorf("the device refused the notification for tag %s: %s", tagName, result),
+			))
+			return
+		}
+		// Create a new subscription handle, and store it together with the returned ADS handle
+		// before the caller gets it, so that it can be unsubscribed straight away.
 		subscriptionHandle := dirverModel.NewAdsSubscriptionHandle(
 			m,
 			tagName,
 			directTag,
 			append(m._options, options.WithCustomLogger(m.log))...,
 		)
+		m.subscriptionsMutex.Lock()
+		m.subscriptions[response.GetNotificationHandle()] = subscriptionHandle
+		m.subscriptionsMutex.Unlock()
 		utils.DeliverResult(m.log, responseChan, spiModel.NewDefaultPlcSubscriptionRequestResult(
 			subscriptionRequest,
 			spiModel.NewDefaultPlcSubscriptionResponse(
@@ -184,8 +196,6 @@ func (m *Connection) subscribe(ctx context.Context, subscriptionRequest apiModel
 			),
 			nil,
 		))
-		// Store it together with the returned ADS handle.
-		m.subscriptions[response.GetNotificationHandle()] = subscriptionHandle
 	})
 	return responseChan
 }
@@ -245,8 +255,12 @@ func (m *Connection) handleIncomingDeviceNotificationRequest(deviceNotificationR
 	for _, stampHeader := range deviceNotificationRequest.GetAdsStampHeaders() {
 		for _, sample := range stampHeader.GetAdsNotificationSamples() {
 			notificationHandle := sample.GetNotificationHandle()
+			m.subscriptionsMutex.RLock()
 			subscriptionHandler, ok := m.subscriptions[notificationHandle]
+			m.subscriptionsMutex.RUnlock()
 			if !ok {
+				// Not one of this connection's: a TwinCAT 3 runtime also sends samples of
+				// notifications that an earlier connection from the same net id left behind.
 				continue
 			}
 			adsSubscriptionHandler, ok := subscriptionHandler.(*dirverModel.AdsSubscriptionHandle)
@@ -277,7 +291,85 @@ func (m *Connection) handleIncomingDeviceNotificationRequest(deviceNotificationR
 }
 
 func (m *Connection) Unsubscribe(ctx context.Context, unsubscriptionRequest apiModel.PlcUnsubscriptionRequest) <-chan apiModel.PlcUnsubscriptionRequestResult {
-	return nil
+	result := make(chan apiModel.PlcUnsubscriptionRequestResult, 1)
+	m.wg.Go(func() {
+		defer func() {
+			if err := recover(); err != nil {
+				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcUnsubscriptionRequestResult(unsubscriptionRequest, nil, errors.Errorf("panic-ed %v. Stack: %s", err, debug.Stack())))
+			}
+		}()
+		request, ok := unsubscriptionRequest.(*spiModel.DefaultPlcUnsubscriptionRequest)
+		if !ok {
+			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcUnsubscriptionRequestResult(unsubscriptionRequest, nil, errors.Errorf("unsupported unsubscription request type %T", unsubscriptionRequest)))
+			return
+		}
+		// The request is handed to every subscriber its handles belong to, so this connection may
+		// see it more than once; handles already removed are simply not found again.
+		err := m.deleteNotifications(ctx, m.takeNotificationHandles(request.GetSubscriptionHandles()))
+		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcUnsubscriptionRequestResult(
+			unsubscriptionRequest,
+			spiModel.NewDefaultPlcUnsubscriptionResponse(unsubscriptionRequest),
+			err,
+		))
+	})
+	return result
+}
+
+// takeNotificationHandles removes the given subscription handles from this connection and returns
+// the device's notification handles that belonged to them, in ascending order.
+func (m *Connection) takeNotificationHandles(subscriptionHandles []apiModel.PlcSubscriptionHandle) []uint32 {
+	wanted := map[apiModel.PlcSubscriptionHandle]struct{}{}
+	for _, subscriptionHandle := range subscriptionHandles {
+		wanted[subscriptionHandle] = struct{}{}
+	}
+	m.subscriptionsMutex.Lock()
+	defer m.subscriptionsMutex.Unlock()
+	var notificationHandles []uint32
+	for notificationHandle, subscriptionHandle := range m.subscriptions {
+		if _, ok := wanted[subscriptionHandle]; ok {
+			notificationHandles = append(notificationHandles, notificationHandle)
+			delete(m.subscriptions, notificationHandle)
+		}
+	}
+	slices.Sort(notificationHandles)
+	return notificationHandles
+}
+
+// takeAllNotificationHandles removes every subscription from this connection and returns the
+// device's notification handles, in ascending order.
+func (m *Connection) takeAllNotificationHandles() []uint32 {
+	m.subscriptionsMutex.Lock()
+	defer m.subscriptionsMutex.Unlock()
+	notificationHandles := make([]uint32, 0, len(m.subscriptions))
+	for notificationHandle := range m.subscriptions {
+		notificationHandles = append(notificationHandles, notificationHandle)
+	}
+	clear(m.subscriptions)
+	slices.Sort(notificationHandles)
+	return notificationHandles
+}
+
+// deleteNotifications deletes the given device notifications one at a time: TwinCAT 2 has no
+// sum command for it (0xF086 answers 0x701 there). A handle the device no longer knows is not an
+// error - TwinCAT 2 drops a client's notifications when its connection closes and answers 0x715,
+// and a restarted runtime has none left and answers 0x714.
+func (m *Connection) deleteNotifications(ctx context.Context, notificationHandles []uint32) error {
+	var collectedErrors []error
+	for _, notificationHandle := range notificationHandles {
+		response, err := m.ExecuteAdsDeleteDeviceNotificationRequest(ctx, notificationHandle)
+		if err != nil {
+			collectedErrors = append(collectedErrors, errors.Wrapf(err, "error deleting notification %d", notificationHandle))
+			continue
+		}
+		switch result := response.GetResult(); result {
+		case model.ReturnCode_OK:
+		case model.ReturnCode_ADSERR_DEVICE_NOTIFYHNDINVALID, model.ReturnCode_ADSERR_DEVICE_CLIENTUNKNOWN:
+			m.log.Debug().Uint32("notificationHandle", notificationHandle).Stringer("result", result).Msg("notification already gone on the device")
+		default:
+			collectedErrors = append(collectedErrors, errors.Errorf("the device refused to delete notification %d: %s", notificationHandle, result))
+		}
+	}
+	return errors.Join(collectedErrors...)
 }
 
 func (m *Connection) Register(consumer apiModel.PlcSubscriptionEventConsumer, handles []apiModel.PlcSubscriptionHandle) apiModel.PlcConsumerRegistration {
