@@ -83,6 +83,16 @@ public class ModbusPlcDiscoverer implements PlcDiscoverer {
         return total;
     }
 
+    /**
+     * The item for a device that answered on the given unit. The option name must be one
+     * {@code ModbusTcpConfiguration} declares, or a connection opened from it falls back to unit 1.
+     */
+    static PlcDiscoveryItem discoveryItem(String hostAddress, short unitIdentifier) {
+        return new DefaultPlcDiscoveryItem("modbus-tcp", "tcp", hostAddress,
+            Collections.singletonMap("default-unit-identifier", Integer.toString(unitIdentifier)),
+            "unknown", Collections.emptyMap());
+    }
+
     private static void sleepBriefly() {
         try {
             Thread.sleep(1);
@@ -216,10 +226,8 @@ public class ModbusPlcDiscoverer implements PlcDiscoverer {
                                 found = true;
                             }
                             if (found) {
-                                PlcDiscoveryItem discoveryItem = new DefaultPlcDiscoveryItem(
-                                    "modbus-tcp", "tcp", possibleAddress.getHostAddress(),
-                                    Collections.singletonMap("unit-identifier", Integer.toString(unitIdentifier)),
-                                    "unknown", Collections.emptyMap());
+                                PlcDiscoveryItem discoveryItem =
+                                    discoveryItem(possibleAddress.getHostAddress(), unitIdentifier);
                                 discoveryItems.add(discoveryItem);
 
                                 if (handler != null) {
