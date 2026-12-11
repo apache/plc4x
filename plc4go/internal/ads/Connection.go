@@ -342,11 +342,16 @@ func (m *Connection) readDataTypeTable(ctx context.Context, dataTableSize uint32
 		return nil, fmt.Errorf("error reading data-type table: %v", err)
 	}
 
-	// Parse and process the response
-	readBuffer := utils.NewReadBufferByteBased(response.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+	return parseDataTypeTable(ctx, response.GetData(), numDataTypes, m.maxDataTypeTableDepth)
+}
+
+// parseDataTypeTable parses a data type table as a device uploads it, which is kept apart from
+// reading it so that a table recorded from a device can be parsed the same way in a test.
+func parseDataTypeTable(ctx context.Context, data []byte, numDataTypes uint32, maxDepth uint16) (map[string]readWriteModel.AdsDataTypeTableEntry, error) {
+	readBuffer := utils.NewReadBufferByteBased(data, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 	dataTypes := map[string]readWriteModel.AdsDataTypeTableEntry{}
 	for range numDataTypes {
-		dataType, err := readWriteModel.AdsDataTypeTableEntryParseWithBuffer(ctx, readBuffer, m.maxDataTypeTableDepth)
+		dataType, err := readWriteModel.AdsDataTypeTableEntryParseWithBuffer(ctx, readBuffer, maxDepth)
 		if err != nil {
 			return nil, fmt.Errorf("error parsing table: %v", err)
 		}
@@ -363,8 +368,13 @@ func (m *Connection) readSymbolTable(ctx context.Context, symbolTableSize uint32
 		return nil, fmt.Errorf("error reading data-type table: %v", err)
 	}
 
-	// Parse and process the response
-	readBuffer := utils.NewReadBufferByteBased(response.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+	return parseSymbolTable(ctx, response.GetData(), numSymbols)
+}
+
+// parseSymbolTable parses a symbol table as a device uploads it, kept apart from reading it for
+// the same reason as parseDataTypeTable.
+func parseSymbolTable(ctx context.Context, data []byte, numSymbols uint32) (map[string]readWriteModel.AdsSymbolTableEntry, error) {
+	readBuffer := utils.NewReadBufferByteBased(data, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 	symbols := map[string]readWriteModel.AdsSymbolTableEntry{}
 	for range numSymbols {
 		symbol, err := readWriteModel.AdsSymbolTableEntryParseWithBuffer(ctx, readBuffer)
