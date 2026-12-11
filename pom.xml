@@ -147,7 +147,7 @@
     <jakarta-annotation.version>3.0.0</jakarta-annotation.version>
     <java-websocket.version>1.6.0</java-websocket.version>
     <javapoet.version>0.23.0</javapoet.version>
-    <jaxb.version>4.0.5</jaxb.version>
+    <jaxb.version>4.0.6</jaxb.version>
     <jna.version>5.19.1</jna.version>
     <joda-time.version>2.15.1</joda-time.version>
     <jserialcom.version>2.11.4</jserialcom.version>
@@ -157,7 +157,7 @@
     <!-- Karaf the generated driver features are verified against, and the karaf-maven-plugin version -->
     <karaf.version>4.5.0</karaf.version>
     <logback.version>1.6.8</logback.version>
-    <maven-artifact.version>3.10.2</maven-artifact.version>
+    <maven-artifact.version>3.10.3</maven-artifact.version>
     <mockito.version>5.25.0</mockito.version>
     <pcap4j.version>1.8.2</pcap4j.version>
     <!-- Used by the maven-site skin declaration in
