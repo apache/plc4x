@@ -78,6 +78,13 @@ Bug Fixes
   closed connection now ends the codec's run as the transport
   says it should. Closing a connection no longer logs a
   warning about the closed network connection.
+- plc4go ADS: subscriptions can be unsubscribed. Unsubscribe
+  deletes the device notification behind each handle, and
+  closing a connection deletes the ones it still holds;
+  before, every notification stayed on the device, and a
+  TwinCAT 3 runtime went on sending its samples. A
+  notification the device refuses to add is now an error
+  instead of a subscription that never delivers.
 
 ==============================================================
 Apache PLC4X 1.0.0

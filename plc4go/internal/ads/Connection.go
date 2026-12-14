@@ -56,7 +56,10 @@ type Connection struct {
 	driverContext      *DriverContext
 	tracer             tracer.Tracer
 
-	subscriptions map[uint32]apiModel.PlcSubscriptionHandle
+	// subscriptions maps the device's notification handles to the handles given to the user.
+	// It is written by Subscribe and Unsubscribe and read for every incoming notification.
+	subscriptions      map[uint32]apiModel.PlcSubscriptionHandle
+	subscriptionsMutex sync.RWMutex
 
 	wg sync.WaitGroup // use to track spawned go routines
 
@@ -623,6 +626,20 @@ func (m *Connection) getPlcValueForAdsDataTypeTableEntry(entry readWriteModel.Ad
 		return apiValues.NULL, -1
 	}
 	return plcValueType, stringLength
+}
+
+// Close deletes the device notifications this connection added before it closes the connection.
+// A TwinCAT 3 runtime keeps a notification after the connection that added it is gone and goes on
+// sampling it for that AMS address, so a client that only closes leaves them behind.
+func (m *Connection) Close() error {
+	if notificationHandles := m.takeAllNotificationHandles(); len(notificationHandles) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := m.deleteNotifications(ctx, notificationHandles); err != nil {
+			m.log.Debug().Err(err).Msg("error deleting device notifications on close")
+		}
+		cancel()
+	}
+	return m.DefaultConnection.Close()
 }
 
 func (m *Connection) GetMessageCodec() spi.MessageCodec {

@@ -33,6 +33,10 @@ import (
 
 //go:generate go tool plc4xGenerator -type=AdsSubscriptionHandle
 type AdsSubscriptionHandle struct {
+	// The embedded default handle makes the handle unsubscribable through
+	// DefaultPlcUnsubscriptionRequest, which finds the subscriber through it.
+	*spiModel.DefaultPlcSubscriptionHandle `ignore:"true"`
+
 	subscriber spi.PlcSubscriber
 	tagName    string
 	directTag  DirectPlcTag
@@ -44,7 +48,7 @@ type AdsSubscriptionHandle struct {
 
 func NewAdsSubscriptionHandle(subscriber spi.PlcSubscriber, tagName string, directTag DirectPlcTag, _options ...options.WithOption) *AdsSubscriptionHandle {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
-	return &AdsSubscriptionHandle{
+	handle := &AdsSubscriptionHandle{
 		subscriber: subscriber,
 		tagName:    tagName,
 		directTag:  directTag,
@@ -52,6 +56,8 @@ func NewAdsSubscriptionHandle(subscriber spi.PlcSubscriber, tagName string, dire
 		log:        customLogger,
 		_options:   _options,
 	}
+	handle.DefaultPlcSubscriptionHandle = spiModel.NewDefaultPlcSubscriptionHandleWithHandleToRegister(subscriber, handle)
+	return handle
 }
 
 func (t *AdsSubscriptionHandle) Register(consumer apiModel.PlcSubscriptionEventConsumer) apiModel.PlcConsumerRegistration {

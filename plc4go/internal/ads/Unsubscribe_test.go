@@ -1,0 +1,210 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package ads
+
+import (
+	"context"
+	"net/url"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/apache/plc4x/plc4go/internal/ads/model"
+	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	readWriteModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
+	spiModel "github.com/apache/plc4x/plc4go/spi/model"
+	"github.com/apache/plc4x/plc4go/spi/testutils"
+	"github.com/apache/plc4x/plc4go/spi/transports/test"
+)
+
+// fakeDevice answers AddDeviceNotification and DeleteDeviceNotification on a test transport and
+// records what it was asked. A result left out of the maps is OK.
+type fakeDevice struct {
+	mu            sync.Mutex
+	addResults    []readWriteModel.ReturnCode
+	addHandles    []uint32
+	deleteResults map[uint32]readWriteModel.ReturnCode
+	deleted       []uint32
+}
+
+func (d *fakeDevice) answer(transportInstance *test.TransportInstance, data []byte) {
+	packet, err := readWriteModel.AmsTCPPacketParse(context.Background(), data)
+	if err != nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var response readWriteModel.AmsPacket
+	switch request := packet.GetUserdata().(type) {
+	case readWriteModel.AdsAddDeviceNotificationRequest:
+		result, handle := readWriteModel.ReturnCode_OK, uint32(0)
+		if len(d.addResults) > 0 {
+			result, d.addResults = d.addResults[0], d.addResults[1:]
+		}
+		if len(d.addHandles) > 0 {
+			handle, d.addHandles = d.addHandles[0], d.addHandles[1:]
+		}
+		response = readWriteModel.NewAdsAddDeviceNotificationResponse(
+			request.GetSourceAmsNetId(), request.GetSourceAmsPort(),
+			request.GetTargetAmsNetId(), request.GetTargetAmsPort(),
+			readWriteModel.ReturnCode_OK, request.GetInvokeId(), result, handle)
+	case readWriteModel.AdsDeleteDeviceNotificationRequest:
+		handle := request.GetNotificationHandle()
+		d.deleted = append(d.deleted, handle)
+		result, ok := d.deleteResults[handle]
+		if !ok {
+			result = readWriteModel.ReturnCode_OK
+		}
+		response = readWriteModel.NewAdsDeleteDeviceNotificationResponse(
+			request.GetSourceAmsNetId(), request.GetSourceAmsPort(),
+			request.GetTargetAmsNetId(), request.GetTargetAmsPort(),
+			readWriteModel.ReturnCode_OK, request.GetInvokeId(), result)
+	default:
+		return
+	}
+	frame, err := readWriteModel.NewAmsTCPPacket(response).Serialize()
+	if err != nil {
+		return
+	}
+	transportInstance.FillReadBuffer(frame)
+}
+
+func (d *fakeDevice) deletedHandles() []uint32 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]uint32(nil), d.deleted...)
+}
+
+// connectionWithFakeDevice is a connection whose codec talks to device over a test transport.
+func connectionWithFakeDevice(t *testing.T, device *fakeDevice) *Connection {
+	t.Helper()
+	_options := testutils.EnrichOptionsWithOptionsForTesting(t)
+	transport := test.NewTransport(_options...)
+	transportInstance, err := transport.CreateTransportInstance(url.URL{Scheme: "test"}, nil, _options...)
+	require.NoError(t, err)
+	testTransportInstance, ok := transportInstance.(*test.TransportInstance)
+	require.True(t, ok)
+	testTransportInstance.SetWriteInterceptor(device.answer)
+	codec := NewMessageCodec(testTransportInstance, _options...)
+	require.NoError(t, codec.Connect(t.Context()))
+	t.Cleanup(func() {
+		_ = codec.Disconnect()
+	})
+	connection, err := NewConnection(codec, model.Configuration{
+		SourceAmsNetId: readWriteModel.NewAmsNetId(192, 0, 2, 2, 1, 1),
+		SourceAmsPort:  65534,
+		TargetAmsNetId: readWriteModel.NewAmsNetId(192, 0, 2, 1, 1, 1),
+		TargetAmsPort:  851,
+	}, nil, _options...)
+	require.NoError(t, err)
+	return connection
+}
+
+// subscribeWithoutDevice registers a subscription as if the device had answered with the given
+// notification handle.
+func subscribeWithoutDevice(connection *Connection, notificationHandle uint32) apiModel.PlcSubscriptionHandle {
+	handle := model.NewAdsSubscriptionHandle(connection, "INT", model.DirectPlcTag{DataType: SynthesizePrimitiveType("INT")})
+	connection.subscriptions[notificationHandle] = handle
+	return handle
+}
+
+func unsubscribe(t *testing.T, handles ...apiModel.PlcSubscriptionHandle) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result := <-spiModel.NewDefaultPlcUnsubscriptionRequest(handles).Execute(ctx)
+	require.NotNil(t, result)
+	return result.GetErr()
+}
+
+// Unsubscribing deletes the device notification behind the handle, and only that one; asking
+// again sends nothing.
+func TestUnsubscribe_deletesTheNotificationOfThatHandleOnly(t *testing.T) {
+	device := &fakeDevice{}
+	connection := connectionWithFakeDevice(t, device)
+	first := subscribeWithoutDevice(connection, 7)
+	subscribeWithoutDevice(connection, 9)
+
+	require.NoError(t, unsubscribe(t, first))
+	assert.Equal(t, []uint32{7}, device.deletedHandles())
+	assert.NotContains(t, connection.subscriptions, uint32(7))
+	assert.Contains(t, connection.subscriptions, uint32(9))
+
+	require.NoError(t, unsubscribe(t, first))
+	assert.Equal(t, []uint32{7}, device.deletedHandles(), "nothing is deleted twice")
+}
+
+// A notification the device no longer knows is not an error: TwinCAT 2 answers 0x715 once the
+// connection that added it has closed, a restarted runtime 0x714. Any other refusal is.
+func TestUnsubscribe_aNotificationAlreadyGoneIsNotAnError(t *testing.T) {
+	device := &fakeDevice{deleteResults: map[uint32]readWriteModel.ReturnCode{
+		3: readWriteModel.ReturnCode_ADSERR_DEVICE_NOTIFYHNDINVALID,
+		4: readWriteModel.ReturnCode_ADSERR_DEVICE_CLIENTUNKNOWN,
+		5: readWriteModel.ReturnCode_ADSERR_DEVICE_SRVNOTSUPP,
+	}}
+	connection := connectionWithFakeDevice(t, device)
+	invalid := subscribeWithoutDevice(connection, 3)
+	unknownClient := subscribeWithoutDevice(connection, 4)
+	refused := subscribeWithoutDevice(connection, 5)
+
+	assert.NoError(t, unsubscribe(t, invalid, unknownClient))
+	assert.Error(t, unsubscribe(t, refused))
+	assert.ElementsMatch(t, []uint32{3, 4, 5}, device.deletedHandles())
+	assert.Empty(t, connection.subscriptions)
+}
+
+// Closing deletes every notification the connection still holds, before the connection goes.
+func TestClose_deletesTheNotificationsLeft(t *testing.T) {
+	device := &fakeDevice{}
+	connection := connectionWithFakeDevice(t, device)
+	subscribeWithoutDevice(connection, 12)
+	subscribeWithoutDevice(connection, 13)
+
+	require.NoError(t, connection.Close())
+	assert.Equal(t, []uint32{12, 13}, device.deletedHandles())
+	assert.Empty(t, connection.subscriptions)
+}
+
+// A notification the device refuses to add gives no subscription handle, and nothing is kept for
+// it; one it accepts is kept under the handle the device returned.
+func TestSubscribe_aRefusedNotificationIsAnError(t *testing.T) {
+	device := &fakeDevice{
+		addResults: []readWriteModel.ReturnCode{readWriteModel.ReturnCode_ADSERR_DEVICE_INVALIDSIZE, readWriteModel.ReturnCode_OK},
+		addHandles: []uint32{0, 21},
+	}
+	connection := connectionWithFakeDevice(t, device)
+	tag := model.DirectPlcTag{IndexGroup: 0x4040, IndexOffset: 0x3e, DataType: SynthesizePrimitiveType("INT")}
+	request := spiModel.NewDefaultPlcSubscriptionRequest(connection, []string{"value"},
+		map[string]apiModel.PlcSubscriptionTag{"value": tag},
+		map[string]apiModel.PlcSubscriptionType{"value": apiModel.SubscriptionChangeOfState},
+		map[string]time.Duration{"value": time.Second},
+		map[string][]apiModel.PlcSubscriptionEventConsumer{"value": nil})
+
+	refused := <-connection.subscribe(t.Context(), request)
+	assert.Error(t, refused.GetErr())
+	assert.Empty(t, connection.subscriptions)
+
+	accepted := <-connection.subscribe(t.Context(), request)
+	require.NoError(t, accepted.GetErr())
+	assert.Contains(t, connection.subscriptions, uint32(21))
+}
