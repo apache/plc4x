@@ -5,6 +5,11 @@
 New Features
 ------------
 
+- plc4go ADS: how long the driver waits for the device to
+  answer a request can be set with the request-timeout-ms
+  connection option, as in plc4j. It defaults to 4 seconds,
+  plc4j's default; it was a fixed 5 seconds before.
+
 Incompatible changes
 --------------------
 

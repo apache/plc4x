@@ -22,6 +22,7 @@ package model
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -29,11 +30,17 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/errors"
 )
 
+// DefaultRequestTimeout is how long the driver waits for the device to answer a request
+// when the connection string does not set request-timeout-ms. It is plc4j's default.
+const DefaultRequestTimeout = 4 * time.Second
+
 type Configuration struct {
 	SourceAmsNetId readWriteModel.AmsNetId
 	SourceAmsPort  uint16
 	TargetAmsNetId readWriteModel.AmsNetId
 	TargetAmsPort  uint16
+	// RequestTimeout is how long the driver waits for the device to answer a single request.
+	RequestTimeout time.Duration
 }
 
 func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (Configuration, error) {
@@ -131,6 +138,18 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 		return Configuration{}, errors.Wrap(err, "error parsing targetAmsPort")
 	}
 	configuration.TargetAmsPort = uint16(parsedUint)
+
+	configuration.RequestTimeout = DefaultRequestTimeout
+	if requestTimeout := getFromOptions(localLogger, options, "requestTimeoutMs", "request-timeout-ms"); requestTimeout != "" {
+		timeoutMs, err := strconv.ParseUint(requestTimeout, 10, 32)
+		if err != nil {
+			return Configuration{}, errors.Wrap(err, "error parsing requestTimeoutMs")
+		}
+		if timeoutMs == 0 {
+			return Configuration{}, errors.New("requestTimeoutMs must be greater than zero")
+		}
+		configuration.RequestTimeout = time.Duration(timeoutMs) * time.Millisecond
+	}
 
 	return configuration, nil
 }
