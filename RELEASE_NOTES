@@ -93,6 +93,10 @@ Bug Fixes
   does not resolve, such as a symbol a new program removed, is
   answered with INVALID_ADDRESS and the other tags are read;
   before, it failed the whole read.
+- plc4go ADS: Ping asks the device for its device info, as
+  plc4j does, instead of only looking at the connection's own
+  state. A session the device had stopped answering passed the
+  ping, and the connection cache handed it out again.
 
 ==============================================================
 Apache PLC4X 1.0.0
