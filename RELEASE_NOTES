@@ -16,6 +16,15 @@ New Features
   address is refused with an error that says why, and browsing
   answers UNSUPPORTED.
 
+- plc4go ADS: browsing returns what plc4j's browse returns for
+  each symbol: its members as children, whether it is
+  writable, and the comment, index group, index offset and
+  size as options. "*" (or a pattern with * and ?) lists the
+  matching symbols, and the address of a symbol or of one of
+  its members selects that one. A symbol named in full, and
+  TwinCAT 2 symbols typed with primitives, were not listed
+  before.
+
 Incompatible changes
 --------------------
 

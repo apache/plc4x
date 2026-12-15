@@ -51,7 +51,9 @@ addresses only.
 |
 | `browse`
 | Lists the symbol table. Requires `load-symbol-and-data-type-tables`; with it disabled a
-browse request is answered with `UNSUPPORTED`.
+browse request is answered with `UNSUPPORTED`. The Go driver takes a query: `*`, or a pattern
+with `*` and `?`, lists the matching symbols, and the address of a symbol or of one of its
+members selects that one. plc4j lists every symbol whatever the query.
 
 |===
 

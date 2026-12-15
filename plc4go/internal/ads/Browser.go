@@ -21,15 +21,19 @@ package ads
 
 import (
 	"context"
+	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	apiValues "github.com/apache/plc4x/plc4go/pkg/api/values"
 	driverModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiModel "github.com/apache/plc4x/plc4go/spi/model"
 	"github.com/apache/plc4x/plc4go/spi/utils"
+	spiValues "github.com/apache/plc4x/plc4go/spi/values"
 )
 
 func (m *Connection) BrowseRequestBuilder() apiModel.PlcBrowseRequestBuilder {
@@ -62,30 +66,45 @@ func (m *Connection) BrowseWithInterceptor(ctx context.Context, browseRequest ap
 	return result
 }
 
-func (m *Connection) BrowseQuery(_ context.Context, _ func(result apiModel.PlcBrowseItem) bool, _ string, query apiModel.PlcQuery) (apiModel.PlcResponseCode, []apiModel.PlcBrowseItem) {
+func (m *Connection) BrowseQuery(_ context.Context, interceptor func(result apiModel.PlcBrowseItem) bool, _ string, query apiModel.PlcQuery) (apiModel.PlcResponseCode, []apiModel.PlcBrowseItem) {
 	if m.driverContext.skipSymbolAndDataTypeTables {
 		// Browsing lists the symbol table, which was not loaded. Saying so is clearer than an
 		// empty result, which would look like a device without any symbols.
 		m.log.Warn().Msg("Cannot browse: the symbol table was not loaded (load-symbol-and-data-type-tables=false)")
 		return apiModel.PlcResponseCode_UNSUPPORTED, nil
 	}
-	switch query.(type) {
+	switch query := query.(type) {
 	case SymbolicPlcQuery:
-		return m.executeSymbolicAddressQuery(query.(SymbolicPlcQuery))
+		return m.executeSymbolicAddressQuery(query, interceptor)
 	default:
 		return apiModel.PlcResponseCode_INTERNAL_ERROR, nil
 	}
 }
 
-func (m *Connection) executeSymbolicAddressQuery(query SymbolicPlcQuery) (apiModel.PlcResponseCode, []apiModel.PlcBrowseItem) {
+func (m *Connection) executeSymbolicAddressQuery(query SymbolicPlcQuery, interceptor func(result apiModel.PlcBrowseItem) bool) (apiModel.PlcResponseCode, []apiModel.PlcBrowseItem) {
 	// Process the data type and symbol tables to produce the response.
 	tags := m.filterSymbols(query.GetSymbolicAddressPattern())
-	return apiModel.PlcResponseCode_OK, tags
+	if interceptor == nil {
+		return apiModel.PlcResponseCode_OK, tags
+	}
+	var accepted []apiModel.PlcBrowseItem
+	for _, tag := range tags {
+		if interceptor(tag) {
+			accepted = append(accepted, tag)
+		}
+	}
+	return apiModel.PlcResponseCode_OK, accepted
 }
 
+// filterSymbols answers a browse query from the symbol and data type tables.
+//
+// An empty query, or one with a '*' (any run of characters) or a '?' (exactly one), selects the
+// symbols whose names match it, case insensitively; "*" lists them all, which is what plc4j's
+// browse returns. Any other query is the address of one symbol or of one member of a symbol, and
+// selects that. Either way each result carries its members, recursively, as children.
 func (m *Connection) filterSymbols(filterExpression string) []apiModel.PlcBrowseItem {
-	if len(filterExpression) == 0 {
-		return nil
+	if filterExpression == "" || strings.ContainsAny(filterExpression, "*?") {
+		return m.matchSymbols(filterExpression)
 	}
 	addressSegments := strings.Split(filterExpression, ".")
 
@@ -98,67 +117,147 @@ func (m *Connection) filterSymbols(filterExpression string) []apiModel.PlcBrowse
 		remainingSegments = remainingSegments[1:]
 	}
 
-	if symbol, ok := m.driverContext.lookupSymbol(symbolName); !ok {
+	symbol, ok := m.driverContext.lookupSymbol(symbolName)
+	if !ok {
 		// Couldn't find the base symbol
 		return nil
-	} else if len(remainingSegments) == 0 {
-		// TODO: Convert the symbol itself into a PlcBrowseTag
+	}
+	dataType, ok := m.driverContext.lookupDataType(symbol.GetDataTypeName())
+	if !ok {
+		m.log.Debug().Str("symbol", symbol.GetName()).Str("dataType", symbol.GetDataTypeName()).Msg("Couldn't find the data type of the symbol")
 		return nil
-	} else {
-		symbolDataTypeName := symbol.GetDataTypeName()
-		if symbolDataType, ok := m.driverContext.dataTypeTable[symbolDataTypeName]; ok {
-			return m.filterDataTypes(symbolName, symbolDataType, symbolDataTypeName, remainingSegments)
+	}
+	// Report the names the device uses, whatever spelling the query had.
+	address := symbol.GetName()
+	typeName := symbol.GetDataTypeName()
+	offset := symbol.GetOffset()
+	comment := symbol.GetComment()
+	for _, segment := range remainingSegments {
+		child, ok := m.driverContext.childByName(dataType, segment)
+		if !ok {
+			// Couldn't find a member with this name.
+			return nil
 		}
-		// Couldn't find data type
-		return nil
+		childDataType, ok := m.driverContext.lookupDataType(child.GetSecondaryName())
+		if !ok {
+			m.log.Debug().Str("member", child.GetMainName()).Str("dataType", child.GetSecondaryName()).Msg("Couldn't find the data type of the member")
+			return nil
+		}
+		address = address + "." + child.GetMainName()
+		offset += child.GetOffset()
+		comment = child.GetComment()
+		typeName = child.GetSecondaryName()
+		dataType = childDataType
+	}
+	return []apiModel.PlcBrowseItem{
+		m.browseItem(address, address, typeName, dataType, symbol.GetGroup(), offset, !symbol.GetFlagReadOnly(), comment, 0),
 	}
 }
 
-func (m *Connection) filterDataTypes(parentName string, currentType driverModel.AdsDataTypeTableEntry, currentPath string, remainingAddressSegments []string) []apiModel.PlcBrowseItem {
-	if len(remainingAddressSegments) == 0 {
-		var arrayInfo []apiModel.ArrayInfo
-		for _, ai := range currentType.GetArrayInfo() {
-			arrayInfo = append(arrayInfo, &spiModel.DefaultArrayInfo{
-				LowerBound: ai.GetLowerBound(),
-				UpperBound: ai.GetUpperBound(),
-				// The device declared this an array, which is what Range records; without it the shape
-				// rule reads the dimension as a bare index and reports the array as a scalar. The
-				// declared lower bound is also the base, so an address using the PLC's own indices
-				// lines up with it.
-				Base:  ai.GetLowerBound(),
-				Range: true,
-			})
-		}
-		foundTag := spiModel.NewDefaultPlcBrowseItem(
-			model.SymbolicPlcTag{
-				ArrayInfo:       arrayInfo,
-				SymbolicAddress: parentName,
-			},
-			parentName,
-			currentType.GetSecondaryName(),
-			false,
-			false,
-			false,
-			nil,
-			nil,
-		)
-		return []apiModel.PlcBrowseItem{foundTag}
+// matchSymbols lists the symbols whose names match a pattern, in name order.
+func (m *Connection) matchSymbols(pattern string) []apiModel.PlcBrowseItem {
+	if pattern == "" {
+		pattern = "*"
 	}
+	var expression strings.Builder
+	expression.WriteString("(?i)^")
+	for _, patternRune := range pattern {
+		switch patternRune {
+		case '*':
+			expression.WriteString(".*")
+		case '?':
+			expression.WriteString(".")
+		default:
+			expression.WriteString(regexp.QuoteMeta(string(patternRune)))
+		}
+	}
+	expression.WriteString("$")
+	matcher, err := regexp.Compile(expression.String())
+	if err != nil {
+		m.log.Debug().Err(err).Str("query", pattern).Msg("Couldn't compile the browse query")
+		return nil
+	}
+	var symbols []driverModel.AdsSymbolTableEntry
+	for name, symbol := range m.driverContext.symbolTable {
+		if matcher.MatchString(name) {
+			symbols = append(symbols, symbol)
+		}
+	}
+	slices.SortFunc(symbols, func(a, b driverModel.AdsSymbolTableEntry) int {
+		return strings.Compare(a.GetName(), b.GetName())
+	})
+	var items []apiModel.PlcBrowseItem
+	for _, symbol := range symbols {
+		dataType, ok := m.driverContext.lookupDataType(symbol.GetDataTypeName())
+		if !ok {
+			m.log.Debug().Str("symbol", symbol.GetName()).Str("dataType", symbol.GetDataTypeName()).Msg("Couldn't find the data type of the symbol")
+			continue
+		}
+		items = append(items, m.browseItem(symbol.GetName(), symbol.GetName(), symbol.GetDataTypeName(), dataType, symbol.GetGroup(),
+			symbol.GetOffset(), !symbol.GetFlagReadOnly(), symbol.GetComment(), 0))
+	}
+	return items
+}
 
-	currentAddressSegment := remainingAddressSegments[0]
-	remainingAddressSegments = remainingAddressSegments[1:]
-	for _, child := range currentType.GetChildren() {
-		if child.GetMainName() == currentAddressSegment {
-			childTypeName := child.GetSecondaryName()
-			if symbolDataType, ok := m.driverContext.dataTypeTable[childTypeName]; !ok {
-				// TODO: Couldn't find data type with the name defined in the protperty.
-				return nil
-			} else {
-				return m.filterDataTypes(parentName+"."+child.GetMainName(), symbolDataType,
-					currentPath+"."+currentAddressSegment, remainingAddressSegments)
+// browseItem describes a symbol or a member at the given address, under the type name the device
+// declared it with, and with the members of a struct as children. The options are the ones
+// plc4j's browse returns: the comment, and where the value is kept (index group, index offset
+// and size in bytes), so it can also be read by direct address.
+//
+// The members of an array's elements are not listed: they are only addressed through an element,
+// and the data type name says what the elements are.
+func (m *Connection) browseItem(address string, name string, typeName string, dataType driverModel.AdsDataTypeTableEntry, indexGroup uint32, indexOffset uint32, writable bool, comment string, depth uint16) apiModel.PlcBrowseItem {
+	var arrayInfo []apiModel.ArrayInfo
+	for _, ai := range dataType.GetArrayInfo() {
+		arrayInfo = append(arrayInfo, &spiModel.DefaultArrayInfo{
+			LowerBound: ai.GetLowerBound(),
+			UpperBound: ai.GetUpperBound(),
+			// The device declared this an array, which is what Range records; without it the shape
+			// rule reads the dimension as a bare index and reports the array as a scalar. The
+			// declared lower bound is also the base, so an address using the PLC's own indices
+			// lines up with it.
+			Base:  ai.GetLowerBound(),
+			Range: true,
+		})
+	}
+	children := map[string]apiModel.PlcBrowseItem{}
+	if len(arrayInfo) == 0 && depth < m.browseDepth() {
+		for _, child := range dataType.GetChildren() {
+			childDataType, ok := m.driverContext.lookupDataType(child.GetSecondaryName())
+			if !ok {
+				m.log.Debug().Str("member", child.GetMainName()).Str("dataType", child.GetSecondaryName()).Msg("Couldn't find the data type of the member")
+				continue
 			}
+			children[child.GetMainName()] = m.browseItem(address+"."+child.GetMainName(), child.GetMainName(), child.GetSecondaryName(), childDataType,
+				indexGroup, indexOffset+child.GetOffset(), writable, child.GetComment(), depth+1)
 		}
 	}
-	// TODO: Couldn't find property with the given name.
-	return nil
+	options := map[string]apiValues.PlcValue{
+		"comment":       spiValues.NewPlcSTRING(comment),
+		"group-id":      spiValues.NewPlcUDINT(indexGroup),
+		"offset":        spiValues.NewPlcUDINT(indexOffset),
+		"size-in-bytes": spiValues.NewPlcUDINT(dataType.GetSize()),
+	}
+	return spiModel.NewDefaultPlcBrowseItem(
+		model.SymbolicPlcTag{
+			PlcTag:          model.PlcTag{ArrayInfo: arrayInfo},
+			SymbolicAddress: address,
+		},
+		name,
+		typeName,
+		true,
+		writable,
+		true,
+		children,
+		options,
+	)
+}
+
+// browseDepth is how deep browsing follows nested structs: as deep as the data type table is
+// parsed, so a type the table holds is also browsed in full.
+func (m *Connection) browseDepth() uint16 {
+	if m.maxDataTypeTableDepth == 0 {
+		return defaultMaxDataTypeTableDepth
+	}
+	return m.maxDataTypeTableDepth
 }
