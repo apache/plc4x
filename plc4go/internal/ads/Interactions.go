@@ -21,18 +21,18 @@ package ads
 
 import (
 	"context"
-	"fmt"
 	"runtime/debug"
 	"time"
 
 	adsModel "github.com/apache/plc4x/plc4go/internal/ads/model"
 	"github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 func (m *Connection) ExecuteAdsReadDeviceInfoRequest(ctx context.Context) (model.AdsReadDeviceInfoResponse, error) {
-	responseChannel := make(chan model.AdsReadDeviceInfoResponse, 1)
+	responseChannel := make(chan model.AmsPacket, 1)
 	m.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -50,9 +50,7 @@ func (m *Connection) ExecuteAdsReadDeviceInfoRequest(ctx context.Context) (model
 			}
 			return amsTcpPacket.GetUserdata().GetInvokeId() == request.GetUserdata().GetInvokeId()
 		}, func(message spi.Message) error {
-			amsTcpPacket := message.(model.AmsTCPPacket)
-			response := amsTcpPacket.GetUserdata().(model.AdsReadDeviceInfoResponse)
-			responseChannel <- response
+			responseChannel <- message.(model.AmsTCPPacket).GetUserdata()
 			return nil
 		}, func(err error) error {
 			m.log.Debug().Err(err).Msg("error during send request")
@@ -62,15 +60,15 @@ func (m *Connection) ExecuteAdsReadDeviceInfoRequest(ctx context.Context) (model
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
+	response, err := ReadWithTimeout[model.AdsReadDeviceInfoResponse](ctx, responseChannel, m.requestTimeout())
 	if err != nil {
-		return nil, fmt.Errorf("error reading device info: %v", err)
+		return nil, errors.Wrap(err, "error reading device info")
 	}
 	return response, nil
 }
 
 func (m *Connection) ExecuteAdsReadRequest(ctx context.Context, indexGroup uint32, indexOffset uint32, length uint32) (model.AdsReadResponse, error) {
-	responseChannel := make(chan model.AdsReadResponse, 1)
+	responseChannel := make(chan model.AmsPacket, 1)
 	m.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -88,9 +86,7 @@ func (m *Connection) ExecuteAdsReadRequest(ctx context.Context, indexGroup uint3
 			}
 			return amsTcpPacket.GetUserdata().GetInvokeId() == request.GetUserdata().GetInvokeId()
 		}, func(message spi.Message) error {
-			amsTcpPacket := message.(model.AmsTCPPacket)
-			response := amsTcpPacket.GetUserdata().(model.AdsReadResponse)
-			responseChannel <- response
+			responseChannel <- message.(model.AmsTCPPacket).GetUserdata()
 			return nil
 		}, func(err error) error {
 			m.log.Debug().Err(err).Msg("error during send request")
@@ -100,15 +96,15 @@ func (m *Connection) ExecuteAdsReadRequest(ctx context.Context, indexGroup uint3
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
+	response, err := ReadWithTimeout[model.AdsReadResponse](ctx, responseChannel, m.requestTimeout())
 	if err != nil {
-		return nil, fmt.Errorf("error reading: %v", err)
+		return nil, errors.Wrap(err, "error reading")
 	}
 	return response, nil
 }
 
 func (m *Connection) ExecuteAdsWriteRequest(ctx context.Context, indexGroup uint32, indexOffset uint32, data []byte) (model.AdsWriteResponse, error) {
-	responseChannel := make(chan model.AdsWriteResponse, 1)
+	responseChannel := make(chan model.AmsPacket, 1)
 	m.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -126,9 +122,7 @@ func (m *Connection) ExecuteAdsWriteRequest(ctx context.Context, indexGroup uint
 			}
 			return amsTcpPacket.GetUserdata().GetInvokeId() == request.GetUserdata().GetInvokeId()
 		}, func(message spi.Message) error {
-			amsTcpPacket := message.(model.AmsTCPPacket)
-			response := amsTcpPacket.GetUserdata().(model.AdsWriteResponse)
-			responseChannel <- response
+			responseChannel <- message.(model.AmsTCPPacket).GetUserdata()
 			return nil
 		}, func(err error) error {
 			m.log.Debug().Err(err).Msg("error during send request")
@@ -138,15 +132,15 @@ func (m *Connection) ExecuteAdsWriteRequest(ctx context.Context, indexGroup uint
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
+	response, err := ReadWithTimeout[model.AdsWriteResponse](ctx, responseChannel, m.requestTimeout())
 	if err != nil {
-		return nil, fmt.Errorf("error writing: %v", err)
+		return nil, errors.Wrap(err, "error writing")
 	}
 	return response, nil
 }
 
 func (m *Connection) ExecuteAdsReadWriteRequest(ctx context.Context, indexGroup uint32, indexOffset uint32, readLength uint32, items []model.AdsMultiRequestItem, writeData []byte) (model.AdsReadWriteResponse, error) {
-	responseChannel := make(chan model.AdsReadWriteResponse, 1)
+	responseChannel := make(chan model.AmsPacket, 1)
 	m.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -164,9 +158,7 @@ func (m *Connection) ExecuteAdsReadWriteRequest(ctx context.Context, indexGroup 
 			}
 			return amsTcpPacket.GetUserdata().GetInvokeId() == request.GetUserdata().GetInvokeId()
 		}, func(message spi.Message) error {
-			amsTcpPacket := message.(model.AmsTCPPacket)
-			response := amsTcpPacket.GetUserdata().(model.AdsReadWriteResponse)
-			responseChannel <- response
+			responseChannel <- message.(model.AmsTCPPacket).GetUserdata()
 			return nil
 		}, func(err error) error {
 			m.log.Debug().Err(err).Msg("error during send request")
@@ -176,15 +168,15 @@ func (m *Connection) ExecuteAdsReadWriteRequest(ctx context.Context, indexGroup 
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
+	response, err := ReadWithTimeout[model.AdsReadWriteResponse](ctx, responseChannel, m.requestTimeout())
 	if err != nil {
-		return nil, fmt.Errorf("error writing: %v", err)
+		return nil, errors.Wrap(err, "error writing")
 	}
 	return response, nil
 }
 
 func (m *Connection) ExecuteAdsAddDeviceNotificationRequest(ctx context.Context, indexGroup uint32, indexOffset uint32, length uint32, transmissionMode model.AdsTransMode, maxDelay uint32, cycleTime uint32) (model.AdsAddDeviceNotificationResponse, error) {
-	responseChannel := make(chan model.AdsAddDeviceNotificationResponse, 1)
+	responseChannel := make(chan model.AmsPacket, 1)
 	m.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -202,9 +194,7 @@ func (m *Connection) ExecuteAdsAddDeviceNotificationRequest(ctx context.Context,
 			}
 			return amsTcpPacket.GetUserdata().GetInvokeId() == request.GetUserdata().GetInvokeId()
 		}, func(message spi.Message) error {
-			amsTcpPacket := message.(model.AmsTCPPacket)
-			response := amsTcpPacket.GetUserdata().(model.AdsAddDeviceNotificationResponse)
-			responseChannel <- response
+			responseChannel <- message.(model.AmsTCPPacket).GetUserdata()
 			return nil
 		}, func(err error) error {
 			return nil
@@ -213,15 +203,15 @@ func (m *Connection) ExecuteAdsAddDeviceNotificationRequest(ctx context.Context,
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
+	response, err := ReadWithTimeout[model.AdsAddDeviceNotificationResponse](ctx, responseChannel, m.requestTimeout())
 	if err != nil {
-		return nil, fmt.Errorf("error writing: %v", err)
+		return nil, errors.Wrap(err, "error writing")
 	}
 	return response, nil
 }
 
 func (m *Connection) ExecuteAdsDeleteDeviceNotificationRequest(ctx context.Context, notificationHandle uint32) (model.AdsDeleteDeviceNotificationResponse, error) {
-	responseChannel := make(chan model.AdsDeleteDeviceNotificationResponse, 1)
+	responseChannel := make(chan model.AmsPacket, 1)
 	m.wg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -239,9 +229,7 @@ func (m *Connection) ExecuteAdsDeleteDeviceNotificationRequest(ctx context.Conte
 			}
 			return amsTcpPacket.GetUserdata().GetInvokeId() == request.GetUserdata().GetInvokeId()
 		}, func(message spi.Message) error {
-			amsTcpPacket := message.(model.AmsTCPPacket)
-			response := amsTcpPacket.GetUserdata().(model.AdsDeleteDeviceNotificationResponse)
-			responseChannel <- response
+			responseChannel <- message.(model.AmsTCPPacket).GetUserdata()
 			return nil
 		}, func(err error) error {
 			m.log.Debug().Err(err).Msg("error during send request")
@@ -251,9 +239,9 @@ func (m *Connection) ExecuteAdsDeleteDeviceNotificationRequest(ctx context.Conte
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
+	response, err := ReadWithTimeout[model.AdsDeleteDeviceNotificationResponse](ctx, responseChannel, m.requestTimeout())
 	if err != nil {
-		return nil, fmt.Errorf("error writing: %v", err)
+		return nil, errors.Wrap(err, "error writing")
 	}
 	return response, nil
 }
@@ -268,20 +256,32 @@ func (m *Connection) requestTimeout() time.Duration {
 	return m.configuration.RequestTimeout
 }
 
-// ReadWithTimeout waits for the response on ch, giving up after the given timeout.
-func ReadWithTimeout[T spi.Message](ctx context.Context, ch <-chan T, requestTimeout time.Duration) (T, error) {
+// ReadWithTimeout waits for the answer to a request on ch, giving up after the given timeout.
+//
+// The answer is the response type T, or an AdsErrorResponse: an AMS router that cannot deliver a
+// request - to a target net id or port it does not know - answers it with the request's invoke id
+// and an AMS error code instead, and every answer with an AMS error code is parsed as one. That
+// answer is returned as an error carrying the code. Anything else is reported as an error rather
+// than trusted to be a T.
+func ReadWithTimeout[T model.AmsPacket](ctx context.Context, ch <-chan model.AmsPacket, requestTimeout time.Duration) (T, error) {
 	timeout, cancelFunc := utils.WithNamedTimeout(ctx, "read timeout", requestTimeout)
 	defer cancelFunc()
 
+	var zero T
 	select {
-	case m := <-ch:
-		if utils.IsNil(m) {
-			var zero T
-			return zero, fmt.Errorf("channel closed")
+	case answer := <-ch:
+		if utils.IsNil(answer) {
+			return zero, errors.New("channel closed")
 		}
-		return m, nil
+		if errorResponse, ok := answer.(model.AdsErrorResponse); ok {
+			return zero, errors.Errorf("the request was answered with AMS error %s", errorResponse.GetErrorCode())
+		}
+		response, ok := answer.(T)
+		if !ok {
+			return zero, errors.Errorf("unexpected answer %T to the request", answer)
+		}
+		return response, nil
 	case <-timeout.Done():
-		var zero T
-		return zero, fmt.Errorf("timeout after %s", requestTimeout)
+		return zero, errors.Errorf("timeout after %s", requestTimeout)
 	}
 }
