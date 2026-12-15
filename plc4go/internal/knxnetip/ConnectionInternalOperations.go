@@ -606,6 +606,10 @@ func (m *Connection) sendDeviceConnectionRequest(ctx context.Context, targetAddr
 		return response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 
@@ -694,6 +698,10 @@ func (m *Connection) sendDeviceDisconnectionRequest(ctx context.Context, targetA
 		return response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 
@@ -809,6 +817,10 @@ func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress
 		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 
@@ -904,6 +916,10 @@ func (m *Connection) sendDeviceDeviceDescriptorReadRequest(ctx context.Context, 
 		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 
@@ -1007,6 +1023,10 @@ func (m *Connection) sendDevicePropertyReadRequest(ctx context.Context, targetAd
 		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 
@@ -1117,6 +1137,10 @@ func (m *Connection) sendDevicePropertyDescriptionReadRequest(ctx context.Contex
 		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 
@@ -1223,6 +1247,10 @@ func (m *Connection) sendDeviceMemoryReadRequest(ctx context.Context, targetAddr
 		return response.response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		// The codec reports a cancelled request only when its expire worker next runs: don't hold up the device
+		// operation, which its caller waits for, until then.
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for the device")
 	}
 }
 

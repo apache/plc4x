@@ -28,8 +28,10 @@ import (
 
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	"github.com/apache/plc4x/plc4go/spi"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiModel "github.com/apache/plc4x/plc4go/spi/model"
 	"github.com/apache/plc4x/plc4go/spi/options"
+	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 // DefaultBrowserRequirements adds required methods to Browser that are needed when using DefaultBrowser
@@ -85,6 +87,13 @@ func (m *defaultBrowser) BrowseWithInterceptor(ctx context.Context, browseReques
 					Str("stack", string(debug.Stack())).
 					Interface("err", err).
 					Msg("panic-ed")
+				// Always complete the result channel, otherwise a caller waiting for the result
+				// would wait until its own context ends after a recovered panic.
+				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcBrowseRequestResult(
+					browseRequest,
+					nil,
+					errors.Errorf("panic-ed %v", err),
+				))
 			}
 		}()
 		responseCodes := map[string]apiModel.PlcResponseCode{}

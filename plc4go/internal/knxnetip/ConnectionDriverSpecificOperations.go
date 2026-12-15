@@ -227,9 +227,20 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 			return
 		}
 
+		// A done context sends no connection request at all.
+		if err := ctx.Err(); err != nil {
+			sendResponse(nil, errors.Wrap(err, "error creating device connection"))
+			return
+		}
 		// First send a connection request
 		controlConnectResponse, err := m.sendDeviceConnectionRequest(ctx, targetAddress)
 		if err != nil {
+			if ctx.Err() != nil {
+				// Cancelled while waiting for the confirmation: the T_Connect may be on the bus
+				// already and the device connected. Disconnect, a device that is not connected
+				// ignores it.
+				m.abandonDeviceConnection(ctx, targetAddress, nil)
+			}
 			sendResponse(nil, errors.Wrap(err, "error creating device connection"))
 			return
 		}
@@ -251,6 +262,7 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 		// If the connection request was successful, try to read the device-descriptor
 		deviceDescriptorResponse, err := m.sendDeviceDeviceDescriptorReadRequest(ctx, targetAddress)
 		if err != nil {
+			m.abandonDeviceConnection(ctx, targetAddress, connection)
 			sendResponse(nil, errors.New(
 				"error reading device descriptor: "+err.Error()))
 			return
@@ -260,6 +272,7 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 		// indexing.
 		descriptorData := deviceDescriptorResponse.GetData()
 		if len(descriptorData) < 2 {
+			m.abandonDeviceConnection(ctx, targetAddress, connection)
 			sendResponse(nil, errors.Errorf("device descriptor response contains %d data bytes (expected at least 2)", len(descriptorData)))
 			return
 		}
@@ -301,6 +314,33 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 	return result
 }
 
+// abandonDeviceConnection ends the transport layer connection to a device that DeviceConnect
+// connected to (or, with a nil connection, may have connected to) but could not set up: it forgets
+// the connection, so a later DeviceConnect does not find the half set up one, and disconnects from
+// the device. The disconnect is sent also when ctx is done (a cancelled browse, say), bounded by
+// the request timeout, so the device is not left connected until its own connection timeout.
+//
+// If another DeviceConnect to the same device registered its connection meanwhile, that one is
+// live: it is neither forgotten nor disconnected.
+func (m *Connection) abandonDeviceConnection(ctx context.Context, targetAddress driverModel.KnxAddress, connection *KnxDeviceConnection) {
+	// Forget it first: nobody may pick up the half set up connection while the disconnect is sent.
+	if !m.removeOwnDeviceConnection(targetAddress, connection) {
+		return
+	}
+	disconnectCtx, cancel := m.detachedRequestContext(ctx)
+	defer cancel()
+	if _, err := m.sendDeviceDisconnectionRequest(disconnectCtx, targetAddress); err != nil {
+		m.log.Debug().Err(err).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Error disconnecting from a device whose connection could not be set up")
+	}
+}
+
+// detachedRequestContext returns a context for a request that must still be sent when ctx is done,
+// such as the disconnect from a device: it keeps ctx's values, not its cancellation, and ends after
+// the request timeout.
+func (m *Connection) detachedRequestContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), m.getRequestTimeout())
+}
+
 // parseMemoryValue decodes one value of the given datapoint type from device memory. The datapoint
 // parser expects the layout of a group value payload, where a value of up to 6 bits shares the
 // first byte with the APCI and any value of 8 bits or more follows a reserved byte. Memory holds
@@ -319,18 +359,19 @@ func (m *Connection) connectedDevice(ctx context.Context, targetAddress driverMo
 	if connection, ok := m.getDeviceConnection(targetAddress); ok {
 		return connection, nil
 	}
-	select {
-	case result := <-m.DeviceConnect(ctx, targetAddress):
-		if result.err != nil {
-			return nil, errors.Wrapf(result.err, "error connecting to device at: %s", KnxAddressToString(targetAddress))
+	// DeviceConnect always delivers a result and gives up soon once ctx is done. Waiting for it
+	// also then makes sure no connect is under way any more when this returns.
+	result := <-m.DeviceConnect(ctx, targetAddress)
+	if result.err != nil {
+		if ctx.Err() != nil {
+			return nil, errors.Wrap(ctx.Err(), "context done while connecting to device")
 		}
-		if result.connection == nil {
-			return nil, errors.Errorf("unable to connect to device at: %s", KnxAddressToString(targetAddress))
-		}
-		return result.connection, nil
-	case <-ctx.Done():
-		return nil, errors.Wrap(ctx.Err(), "context done while connecting to device")
+		return nil, errors.Wrapf(result.err, "error connecting to device at: %s", KnxAddressToString(targetAddress))
 	}
+	if result.connection == nil {
+		return nil, errors.Errorf("unable to connect to device at: %s", KnxAddressToString(targetAddress))
+	}
+	return result.connection, nil
 }
 
 func (m *Connection) DeviceDisconnect(ctx context.Context, targetAddress driverModel.KnxAddress) <-chan KnxDeviceDisconnectResult {

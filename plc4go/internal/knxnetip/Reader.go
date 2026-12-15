@@ -119,35 +119,11 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 					propertyTag := tag.(DevicePropertyAddressPlcTag)
 
 					results := m.connection.DeviceReadProperty(ctx, deviceAddress, propertyTag.ObjectId, propertyTag.PropertyId, propertyTag.PropertyIndex, propertyTag.NumElements)
-					select {
-					case result := <-results:
-						if result.err == nil {
-							responseCodes[tagName] = apiModel.PlcResponseCode_OK
-							plcValues[tagName] = result.value
-						} else {
-							responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
-							plcValues[tagName] = nil
-						}
-					case <-ctx.Done():
-						responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_BUSY
-						plcValues[tagName] = nil
-					}
+					responseCodes[tagName], plcValues[tagName] = deviceReadResult(ctx, results)
 				case DeviceMemoryAddressPlcTag:
 					memoryTag := tag.(DeviceMemoryAddressPlcTag)
 					results := m.connection.DeviceReadMemory(ctx, deviceAddress, memoryTag.Address, memoryTag.NumElements, memoryTag.TagType)
-					select {
-					case result := <-results:
-						if result.err == nil {
-							responseCodes[tagName] = apiModel.PlcResponseCode_OK
-							plcValues[tagName] = result.value
-						} else {
-							responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
-							plcValues[tagName] = nil
-						}
-					case <-ctx.Done():
-						responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_BUSY
-						plcValues[tagName] = nil
-					}
+					responseCodes[tagName], plcValues[tagName] = deviceReadResult(ctx, results)
 				}
 			}
 		}
@@ -168,6 +144,22 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 		))
 	})
 	return resultChan
+}
+
+// deviceReadResult waits for the result of a device read and turns it into the read's response
+// code and value. The device operation always delivers a result and gives up soon once ctx is done,
+// so waiting for it also then makes sure no device read of this request is under way any more when
+// the read's result is delivered.
+func deviceReadResult(ctx context.Context, results <-chan KnxReadResult) (apiModel.PlcResponseCode, apiValues.PlcValue) {
+	result := <-results
+	switch {
+	case result.err == nil:
+		return apiModel.PlcResponseCode_OK, result.value
+	case ctx.Err() != nil:
+		return apiModel.PlcResponseCode_REMOTE_BUSY, nil
+	default:
+		return apiModel.PlcResponseCode_INTERNAL_ERROR, nil
+	}
 }
 
 func (m *Reader) readGroupAddress(ctx context.Context, tag GroupAddressTag) (apiModel.PlcResponseCode, apiValues.PlcValue) {

@@ -273,6 +273,20 @@ func (m *Connection) removeDeviceConnection(address driverModel.KnxAddress) {
 	delete(m.DeviceConnections, knxAddressKey(address))
 }
 
+// removeOwnDeviceConnection forgets the given connection to the device at the given address, a nil
+// connection standing for one that was never registered. It reports false, and leaves it alone,
+// if another connection to that device is registered.
+func (m *Connection) removeOwnDeviceConnection(address driverModel.KnxAddress, connection *KnxDeviceConnection) bool {
+	m.Lock()
+	defer m.Unlock()
+	registered, ok := m.DeviceConnections[knxAddressKey(address)]
+	if ok && registered != connection {
+		return false
+	}
+	delete(m.DeviceConnections, knxAddressKey(address))
+	return true
+}
+
 // deviceConnectionAddresses returns the addresses of all devices with a transport layer connection.
 func (m *Connection) deviceConnectionAddresses() []driverModel.KnxAddress {
 	m.Lock()

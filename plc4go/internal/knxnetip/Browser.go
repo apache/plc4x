@@ -100,59 +100,76 @@ func (m Browser) executeDeviceQuery(ctx context.Context, query DeviceQuery, inte
 	var queryResults []apiModel.PlcBrowseItem
 	// Parse each of these expanded addresses and handle them accordingly.
 	for _, knxAddress := range knxAddresses {
-		// Send a connection request to the device
-		deviceConnections := m.connection.DeviceConnect(ctx, knxAddress)
-		select {
-		case deviceConnection := <-deviceConnections:
-			// If the request returned a connection, process it,
-			// otherwise just ignore it.
-			if deviceConnection.connection != nil {
-				deviceQuery := NewDeviceQuery(
-					strconv.Itoa(int(knxAddress.GetMainGroup())),
-					strconv.Itoa(int(knxAddress.GetMiddleGroup())),
-					strconv.Itoa(int(knxAddress.GetSubGroup())),
-				)
-				queryResult := spiModel.NewDefaultPlcBrowseItem(
-					deviceQuery,
-					// Java uses the address as name if the ETS project doesn't provide a better one
-					// (KnxNetIpConnection#createBrowseItem).
-					deviceQuery.GetAddressString(),
-					deviceQuery.GetValueType().String(),
-					false,
-					false,
-					false,
-					nil,
-					map[string]values.PlcValue{
-						"deviceDescriptor": spiValues.NewPlcUINT(deviceConnection.connection.deviceDescriptor),
-						"maxApdu":          spiValues.NewPlcUINT(deviceConnection.connection.maxApdu),
-					},
-				)
-
-				// Pass it to the callback
-				add := true
-				if interceptor != nil {
-					add = interceptor(queryResult)
-				}
-
-				// If the interceptor opted for adding it to the result, do so
-				if add {
-					queryResults = append(queryResults, queryResult)
-				}
-
-				deviceDisconnections := m.connection.DeviceDisconnect(ctx, knxAddress)
-				select {
-				case _ = <-deviceDisconnections:
-				case <-ctx.Done():
-					// Just ignore this case ...
-				}
-			}
-		case <-ctx.Done():
-			// In this case the remote was just not responding.
+		// A cancelled browse starts no further device connects.
+		if ctx.Err() != nil {
+			break
+		}
+		if queryResult, add := m.browseDevice(ctx, knxAddress, interceptor); add {
+			queryResults = append(queryResults, queryResult)
 		}
 		// Just to slow things down a bit (This way we can't exceed the max number of requests per minute)
 		//time.Sleep(time.Millisecond * 20)
 	}
 	return queryResults, nil
+}
+
+// browseDevice connects to the device at the given address and, if it answers, hands its browse
+// item to the interceptor and disconnects again. It reports whether the item goes into the result.
+//
+// It returns only after the device work it started ended, also when ctx is done: the device connect
+// gives up soon then, and a device it connected to is still disconnected, bounded by the request
+// timeout. So a caller that cancels a browse and waits for its result knows that no connect or
+// disconnect of the browse is under way any more and that it left no device connected.
+func (m Browser) browseDevice(ctx context.Context, knxAddress driverModel.KnxAddress, interceptor func(result apiModel.PlcBrowseItem) bool) (apiModel.PlcBrowseItem, bool) {
+	// DeviceConnect always delivers a result: wait for it also when ctx is done.
+	deviceConnection := <-m.connection.DeviceConnect(ctx, knxAddress)
+	// If the request returned a connection, process it,
+	// otherwise just ignore it (the remote was just not responding).
+	if deviceConnection.connection == nil {
+		return nil, false
+	}
+	// Disconnect also when ctx is done or the interceptor panics.
+	defer m.disconnectDevice(ctx, knxAddress)
+
+	deviceQuery := NewDeviceQuery(
+		strconv.Itoa(int(knxAddress.GetMainGroup())),
+		strconv.Itoa(int(knxAddress.GetMiddleGroup())),
+		strconv.Itoa(int(knxAddress.GetSubGroup())),
+	)
+	queryResult := spiModel.NewDefaultPlcBrowseItem(
+		deviceQuery,
+		// Java uses the address as name if the ETS project doesn't provide a better one
+		// (KnxNetIpConnection#createBrowseItem).
+		deviceQuery.GetAddressString(),
+		deviceQuery.GetValueType().String(),
+		false,
+		false,
+		false,
+		nil,
+		map[string]values.PlcValue{
+			"deviceDescriptor": spiValues.NewPlcUINT(deviceConnection.connection.deviceDescriptor),
+			"maxApdu":          spiValues.NewPlcUINT(deviceConnection.connection.maxApdu),
+		},
+	)
+
+	// Pass it to the callback; if the interceptor opted for adding it to the result, do so
+	add := true
+	if interceptor != nil {
+		add = interceptor(queryResult)
+	}
+	return queryResult, add
+}
+
+// disconnectDevice ends the transport layer connection to a browsed device. The disconnect is
+// sent also when ctx is done, bounded by the request timeout: the codec refuses a request with a
+// done context, which would leave the device connected until its own connection timeout.
+func (m Browser) disconnectDevice(ctx context.Context, knxAddress driverModel.KnxAddress) {
+	disconnectCtx, cancel := m.connection.detachedRequestContext(ctx)
+	defer cancel()
+	// DeviceDisconnect always delivers a result.
+	if result := <-m.connection.DeviceDisconnect(disconnectCtx, knxAddress); result.err != nil {
+		m.log.Debug().Err(result.err).Str("knxAddress", KnxAddressToString(knxAddress)).Msg("Error disconnecting from a browsed device")
+	}
 }
 
 func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query CommunicationObjectQuery) ([]apiModel.PlcBrowseItem, error) {

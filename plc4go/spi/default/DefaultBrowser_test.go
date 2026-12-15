@@ -178,3 +178,28 @@ func Test_defaultBrowser_BrowseWithInterceptor(t *testing.T) {
 		})
 	}
 }
+
+// A panic in a query (or in the interceptor it calls) was recovered without a result: a caller
+// waiting for the result waited until its own context ended.
+func Test_defaultBrowser_BrowseWithInterceptor_panicDeliversAnError(t *testing.T) {
+	requirements := NewMockDefaultBrowserRequirements(t)
+	requirements.EXPECT().BrowseQuery(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(
+		func(context.Context, func(apiModel.PlcBrowseItem) bool, string, apiModel.PlcQuery) {
+			panic("query failed")
+		})
+	browseRequest := spiModel.NewDefaultPlcBrowseRequest(
+		map[string]apiModel.PlcQuery{"test": NewMockPlcQuery(t)},
+		[]string{"test"},
+		nil,
+	)
+	m := &defaultBrowser{DefaultBrowserRequirements: requirements}
+
+	select {
+	case result := <-m.BrowseWithInterceptor(t.Context(), browseRequest, nil):
+		assert.ErrorContains(t, result.GetErr(), "query failed")
+		assert.Nil(t, result.GetResponse())
+	case <-time.After(10 * time.Second):
+		t.Fatal("no result after a recovered panic")
+	}
+	m.wg.Wait()
+}
