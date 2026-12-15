@@ -25,6 +25,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	adsModel "github.com/apache/plc4x/plc4go/internal/ads/model"
 	"github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi"
 	"github.com/apache/plc4x/plc4go/spi/utils"
@@ -61,7 +62,7 @@ func (m *Connection) ExecuteAdsReadDeviceInfoRequest(ctx context.Context) (model
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel)
+	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("error reading device info: %v", err)
 	}
@@ -99,7 +100,7 @@ func (m *Connection) ExecuteAdsReadRequest(ctx context.Context, indexGroup uint3
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel)
+	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("error reading: %v", err)
 	}
@@ -137,7 +138,7 @@ func (m *Connection) ExecuteAdsWriteRequest(ctx context.Context, indexGroup uint
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel)
+	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("error writing: %v", err)
 	}
@@ -175,7 +176,7 @@ func (m *Connection) ExecuteAdsReadWriteRequest(ctx context.Context, indexGroup 
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel)
+	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("error writing: %v", err)
 	}
@@ -212,7 +213,7 @@ func (m *Connection) ExecuteAdsAddDeviceNotificationRequest(ctx context.Context,
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel)
+	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("error writing: %v", err)
 	}
@@ -250,15 +251,26 @@ func (m *Connection) ExecuteAdsDeleteDeviceNotificationRequest(ctx context.Conte
 			close(responseChannel)
 		}
 	})
-	response, err := ReadWithTimeout(ctx, responseChannel)
+	response, err := ReadWithTimeout(ctx, responseChannel, m.requestTimeout())
 	if err != nil {
 		return nil, fmt.Errorf("error writing: %v", err)
 	}
 	return response, nil
 }
 
-func ReadWithTimeout[T spi.Message](ctx context.Context, ch <-chan T) (T, error) {
-	timeout, cancelFunc := utils.WithNamedTimeout(ctx, "read timeout", 5*time.Second)
+// requestTimeout is how long to wait for the device to answer a request. It is set with the
+// request-timeout-ms connection option; a connection built without parsed options gets the
+// default.
+func (m *Connection) requestTimeout() time.Duration {
+	if m.configuration.RequestTimeout <= 0 {
+		return adsModel.DefaultRequestTimeout
+	}
+	return m.configuration.RequestTimeout
+}
+
+// ReadWithTimeout waits for the response on ch, giving up after the given timeout.
+func ReadWithTimeout[T spi.Message](ctx context.Context, ch <-chan T, requestTimeout time.Duration) (T, error) {
+	timeout, cancelFunc := utils.WithNamedTimeout(ctx, "read timeout", requestTimeout)
 	defer cancelFunc()
 
 	select {
@@ -270,6 +282,6 @@ func ReadWithTimeout[T spi.Message](ctx context.Context, ch <-chan T) (T, error)
 		return m, nil
 	case <-timeout.Done():
 		var zero T
-		return zero, fmt.Errorf("timeout")
+		return zero, fmt.Errorf("timeout after %s", requestTimeout)
 	}
 }
