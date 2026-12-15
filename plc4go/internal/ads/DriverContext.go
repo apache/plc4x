@@ -30,6 +30,7 @@ import (
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	apiValues "github.com/apache/plc4x/plc4go/pkg/api/values"
 	driverModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiModel "github.com/apache/plc4x/plc4go/spi/model"
 )
 
@@ -70,14 +71,18 @@ func (d *DriverContext) lookupDataType(name string) (driverModel.AdsDataTypeTabl
 	return nil, false
 }
 
+// errSymbolTableNotLoaded is why a symbolic address is refused on a connection that did not
+// upload the symbol table: the symbol may well exist, there is just nothing to look it up in.
+var errSymbolTableNotLoaded = errors.New("the symbol table was not loaded " +
+	"(load-symbol-and-data-type-tables=false), so only direct addresses can be used")
+
 // checkSymbolTableLoaded refuses a symbolic address on a connection that did not upload the
 // symbol table, with an error that says why rather than that the symbol does not exist.
-func (d *DriverContext) checkSymbolTableLoaded(address string) error {
+func (d *DriverContext) checkSymbolTableLoaded() error {
 	if !d.skipSymbolAndDataTypeTables {
 		return nil
 	}
-	return fmt.Errorf("can't resolve the symbolic address %s: the symbol table was not loaded "+
-		"(load-symbol-and-data-type-tables=false), so only direct addresses can be used", address)
+	return errSymbolTableNotLoaded
 }
 
 // lookupSymbol resolves a symbol name against the uploaded symbol table.
@@ -142,8 +147,8 @@ func (m *DriverContext) clear() {
 
 func (m *DriverContext) getDirectTagForSymbolTag(symbolicPlcTag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {
 	address := symbolicPlcTag.SymbolicAddress
-	if err := m.checkSymbolTableLoaded(address); err != nil {
-		return nil, err
+	if err := m.checkSymbolTableLoaded(); err != nil {
+		return nil, errors.Wrapf(err, "can't resolve the symbolic address %s", address)
 	}
 	addressSegments := strings.Split(address, ".")
 	var symbolName string

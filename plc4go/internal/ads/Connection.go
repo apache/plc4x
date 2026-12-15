@@ -454,8 +454,8 @@ func (m *Connection) directTagFor(ctx context.Context, tag apiModel.PlcTag) (*mo
 }
 
 func (m *Connection) resolveSymbolicTag(ctx context.Context, symbolicTag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {
-	if err := m.driverContext.checkSymbolTableLoaded(symbolicTag.SymbolicAddress); err != nil {
-		return nil, err
+	if err := m.driverContext.checkSymbolTableLoaded(); err != nil {
+		return nil, errors.Wrapf(err, "can't resolve the symbolic address %s", symbolicTag.SymbolicAddress)
 	}
 	// Find the initial datatype, based on the first to segments.
 	symbolicAddress := symbolicTag.SymbolicAddress

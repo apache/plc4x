@@ -158,7 +158,7 @@ func TestWithoutTables_aSymbolicAddressIsRefusedWithAClearError(t *testing.T) {
 
 	result := readTag(t, connection, "MAIN.counter")
 
-	require.Error(t, result.GetErr())
+	require.ErrorIs(t, result.GetErr(), errSymbolTableNotLoaded)
 	assert.Contains(t, result.GetErr().Error(), "load-symbol-and-data-type-tables=false")
 	assert.Equal(t, []string{"ReadDeviceInfo"}, device.seen())
 }
@@ -170,7 +170,8 @@ func TestWithoutTables_symbolicResolutionInTheDriverContextIsRefused(t *testing.
 
 	_, err := driverContext.getDirectTagForSymbolTag(model.SymbolicPlcTag{SymbolicAddress: "MAIN.counter"})
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, errSymbolTableNotLoaded)
+	assert.Contains(t, err.Error(), "MAIN.counter")
 	assert.Contains(t, err.Error(), "load-symbol-and-data-type-tables=false")
 }
 
