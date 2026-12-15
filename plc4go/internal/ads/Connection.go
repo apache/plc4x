@@ -180,6 +180,17 @@ func (m *Connection) setupConnection(ctx context.Context) error {
 	// leaves every device this has not been measured against on the path it takes today.
 	m.driverContext.isTwinCat2 = deviceInfoResponse.GetMajorVersion() == 2
 
+	if m.configuration.SkipSymbolAndDataTypeTables {
+		// Only direct addresses can be used, so there are no tables to upload and no versions to
+		// watch for changes to them. Notifications still arrive, so the worker is started.
+		m.log.Info().
+			Str("adsVersion", m.driverContext.adsVersion).
+			Str("deviceName", m.driverContext.deviceName).
+			Msg("Not loading the symbol and data-type tables: only direct addresses can be used")
+		m.startIncomingMessageWorker()
+		return nil
+	}
+
 	if m.driverContext.isTwinCat2 {
 		// Nothing to read and nothing to subscribe to. Offline changes are still tracked through
 		// the symbol version below, which is what Beckhoff name for a new program being downloaded.
@@ -220,36 +231,7 @@ func (m *Connection) setupConnection(ctx context.Context) error {
 		return errors.Wrap(err, "error reading symbol table and data type table")
 	}
 
-	// Start the worker for handling incoming messages
-	// (Messages that are not responses to outgoing messages)
-	defaultIncomingMessageChannel := m.messageCodec.GetDefaultIncomingMessageChannel()
-	m.wg.Go(func() {
-		defer func() {
-			if err := recover(); err != nil {
-				m.log.Error().
-					Str("stack", string(debug.Stack())).
-					Interface("err", err).
-					Msg("panic-ed")
-			}
-		}()
-		for message := range defaultIncomingMessageChannel {
-			switch message.(type) {
-			case readWriteModel.AmsTCPPacket:
-				amsTCPPacket := message.(readWriteModel.AmsTCPPacket)
-				switch amsTCPPacket.GetUserdata().(type) {
-				// Forward all device notification requests to the subscriber component.
-				case readWriteModel.AdsDeviceNotificationRequest:
-					m.handleIncomingDeviceNotificationRequest(
-						amsTCPPacket.GetUserdata().(readWriteModel.AdsDeviceNotificationRequest))
-				default:
-					m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
-				}
-			default:
-				m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
-			}
-		}
-		m.log.Info().Msg("Done waiting for messages ...")
-	})
+	m.startIncomingMessageWorker()
 
 	// Subscribe for changes to the symbol or the offline-versions
 	// (Cyclic with a 1s check interval: the wire request is an ON_CHANGE device notification
@@ -389,6 +371,39 @@ func parseSymbolTable(ctx context.Context, data []byte, numSymbols uint32) (map[
 	return symbols, nil
 }
 
+// startIncomingMessageWorker handles the messages that are not responses to requests: the
+// device notifications, which are forwarded to the subscriber.
+func (m *Connection) startIncomingMessageWorker() {
+	defaultIncomingMessageChannel := m.messageCodec.GetDefaultIncomingMessageChannel()
+	m.wg.Go(func() {
+		defer func() {
+			if err := recover(); err != nil {
+				m.log.Error().
+					Str("stack", string(debug.Stack())).
+					Interface("err", err).
+					Msg("panic-ed")
+			}
+		}()
+		for message := range defaultIncomingMessageChannel {
+			switch message.(type) {
+			case readWriteModel.AmsTCPPacket:
+				amsTCPPacket := message.(readWriteModel.AmsTCPPacket)
+				switch amsTCPPacket.GetUserdata().(type) {
+				// Forward all device notification requests to the subscriber component.
+				case readWriteModel.AdsDeviceNotificationRequest:
+					m.handleIncomingDeviceNotificationRequest(
+						amsTCPPacket.GetUserdata().(readWriteModel.AdsDeviceNotificationRequest))
+				default:
+					m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
+				}
+			default:
+				m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
+			}
+		}
+		m.log.Info().Msg("Done waiting for messages ...")
+	})
+}
+
 // directTagFor returns a request tag as a fully usable direct tag: symbolic tags are
 // resolved against the tables loaded during connection setup, and direct tags created
 // straight from an address string get their data type table entry filled in.
@@ -439,6 +454,9 @@ func (m *Connection) directTagFor(ctx context.Context, tag apiModel.PlcTag) (*mo
 }
 
 func (m *Connection) resolveSymbolicTag(ctx context.Context, symbolicTag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {
+	if err := m.driverContext.checkSymbolTableLoaded(symbolicTag.SymbolicAddress); err != nil {
+		return nil, err
+	}
 	// Find the initial datatype, based on the first to segments.
 	symbolicAddress := symbolicTag.SymbolicAddress
 	addressParts := strings.Split(symbolicAddress, ".")

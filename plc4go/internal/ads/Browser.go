@@ -63,6 +63,12 @@ func (m *Connection) BrowseWithInterceptor(ctx context.Context, browseRequest ap
 }
 
 func (m *Connection) BrowseQuery(_ context.Context, _ func(result apiModel.PlcBrowseItem) bool, _ string, query apiModel.PlcQuery) (apiModel.PlcResponseCode, []apiModel.PlcBrowseItem) {
+	if m.driverContext.skipSymbolAndDataTypeTables {
+		// Browsing lists the symbol table, which was not loaded. Saying so is clearer than an
+		// empty result, which would look like a device without any symbols.
+		m.log.Warn().Msg("Cannot browse: the symbol table was not loaded (load-symbol-and-data-type-tables=false)")
+		return apiModel.PlcResponseCode_UNSUPPORTED, nil
+	}
 	switch query.(type) {
 	case SymbolicPlcQuery:
 		return m.executeSymbolicAddressQuery(query.(SymbolicPlcQuery))
