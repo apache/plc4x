@@ -10,6 +10,12 @@ New Features
   connection option, as in plc4j. It defaults to 4 seconds,
   plc4j's default; it was a fixed 5 seconds before.
 
+- plc4go ADS: load-symbol-and-data-type-tables=false connects
+  without uploading the symbol and data-type tables, as in
+  plc4j. Only direct addresses can be used then; a symbolic
+  address is refused with an error that says why, and browsing
+  answers UNSUPPORTED.
+
 Incompatible changes
 --------------------
 

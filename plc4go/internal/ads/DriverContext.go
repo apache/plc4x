@@ -30,6 +30,7 @@ import (
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	apiValues "github.com/apache/plc4x/plc4go/pkg/api/values"
 	driverModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiModel "github.com/apache/plc4x/plc4go/spi/model"
 )
 
@@ -45,6 +46,9 @@ type DriverContext struct {
 	symbolTable             map[string]driverModel.AdsSymbolTableEntry
 	awaitSetupComplete      bool
 	awaitDisconnectComplete bool
+	// skipSymbolAndDataTypeTables is set when the connection was configured not to upload the
+	// tables (load-symbol-and-data-type-tables=false). Only direct addresses can be used then.
+	skipSymbolAndDataTypeTables bool
 }
 
 // lookupDataType resolves a type name against the uploaded data-type table.
@@ -52,17 +56,33 @@ type DriverContext struct {
 // TwinCAT2 uploads only the complex types, so every primitive a symbol, a struct member or a
 // direct address names is absent from the table and has to be synthesized instead. TwinCAT3
 // uploads the primitives, and the device tells us which one it is, so the synthesis is reached
-// only where it is needed rather than wherever a lookup happens to miss.
+// only where it is needed rather than wherever a lookup happens to miss. Without the tables
+// there is nothing to look up, and the primitive a direct address names is synthesized on
+// either version.
 func (d *DriverContext) lookupDataType(name string) (driverModel.AdsDataTypeTableEntry, bool) {
 	if entry, ok := d.dataTypeTable[name]; ok {
 		return entry, true
 	}
-	if d.isTwinCat2 {
+	if d.isTwinCat2 || d.skipSymbolAndDataTypeTables {
 		if entry := SynthesizePrimitiveType(name); entry != nil {
 			return entry, true
 		}
 	}
 	return nil, false
+}
+
+// errSymbolTableNotLoaded is why a symbolic address is refused on a connection that did not
+// upload the symbol table: the symbol may well exist, there is just nothing to look it up in.
+var errSymbolTableNotLoaded = errors.New("the symbol table was not loaded " +
+	"(load-symbol-and-data-type-tables=false), so only direct addresses can be used")
+
+// checkSymbolTableLoaded refuses a symbolic address on a connection that did not upload the
+// symbol table, with an error that says why rather than that the symbol does not exist.
+func (d *DriverContext) checkSymbolTableLoaded() error {
+	if !d.skipSymbolAndDataTypeTables {
+		return nil
+	}
+	return errSymbolTableNotLoaded
 }
 
 // lookupSymbol resolves a symbol name against the uploaded symbol table.
@@ -105,7 +125,8 @@ func (m *DriverContext) childByName(dataType driverModel.AdsDataTypeTableEntry, 
 
 func NewDriverContext(configuration model.Configuration) (*DriverContext, error) {
 	return &DriverContext{
-		invokeId: 0,
+		invokeId:                    0,
+		skipSymbolAndDataTypeTables: configuration.SkipSymbolAndDataTypeTables,
 	}, nil
 }
 
@@ -119,12 +140,16 @@ func (m *DriverContext) clear() {
 	m.onlineVersion = 0
 	m.dataTypeTable = map[string]driverModel.AdsDataTypeTableEntry{}
 	m.symbolTable = map[string]driverModel.AdsSymbolTableEntry{}
-	// awaitSetupComplete/awaitDisconnectComplete are configuration handed down from the
-	// driver, not session state - clearing must not reset them.
+	// awaitSetupComplete/awaitDisconnectComplete and skipSymbolAndDataTypeTables are
+	// configuration handed down from the driver, not session state - clearing must not reset
+	// them.
 }
 
 func (m *DriverContext) getDirectTagForSymbolTag(symbolicPlcTag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {
 	address := symbolicPlcTag.SymbolicAddress
+	if err := m.checkSymbolTableLoaded(); err != nil {
+		return nil, errors.Wrapf(err, "can't resolve the symbolic address %s", address)
+	}
 	addressSegments := strings.Split(address, ".")
 	var symbolName string
 	var remainingSegments []string

@@ -41,6 +41,9 @@ type Configuration struct {
 	TargetAmsPort  uint16
 	// RequestTimeout is how long the driver waits for the device to answer a single request.
 	RequestTimeout time.Duration
+	// SkipSymbolAndDataTypeTables is set by load-symbol-and-data-type-tables=false. The tables
+	// are then not uploaded when connecting, and only direct addresses can be used.
+	SkipSymbolAndDataTypeTables bool
 }
 
 func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (Configuration, error) {
@@ -149,6 +152,14 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 			return Configuration{}, errors.New("requestTimeoutMs must be greater than zero")
 		}
 		configuration.RequestTimeout = time.Duration(timeoutMs) * time.Millisecond
+	}
+
+	if loadTables := getFromOptions(localLogger, options, "loadSymbolAndDataTypeTables", "load-symbol-and-data-type-tables"); loadTables != "" {
+		load, err := strconv.ParseBool(loadTables)
+		if err != nil {
+			return Configuration{}, errors.Wrap(err, "error parsing loadSymbolAndDataTypeTables")
+		}
+		configuration.SkipSymbolAndDataTypeTables = !load
 	}
 
 	return configuration, nil

@@ -67,3 +67,35 @@ func TestParseFromOptions_requestTimeoutMustBeAPositiveNumber(t *testing.T) {
 		})
 	}
 }
+
+func TestParseFromOptions_tablesAreLoadedWhenNotSaidOtherwise(t *testing.T) {
+	configuration, err := ParseFromOptions(testutils.ProduceTestingLogger(t), requiredOptions())
+	require.NoError(t, err)
+	assert.False(t, configuration.SkipSymbolAndDataTypeTables)
+}
+
+func TestParseFromOptions_loadSymbolAndDataTypeTables(t *testing.T) {
+	for _, testCase := range []struct {
+		key, value string
+		skip       bool
+	}{
+		{"load-symbol-and-data-type-tables", "false", true},
+		{"load-symbol-and-data-type-tables", "true", false},
+		{"loadSymbolAndDataTypeTables", "false", true},
+	} {
+		t.Run(testCase.key+"="+testCase.value, func(t *testing.T) {
+			options := requiredOptions()
+			options[testCase.key] = []string{testCase.value}
+			configuration, err := ParseFromOptions(testutils.ProduceTestingLogger(t), options)
+			require.NoError(t, err)
+			assert.Equal(t, testCase.skip, configuration.SkipSymbolAndDataTypeTables)
+		})
+	}
+}
+
+func TestParseFromOptions_loadSymbolAndDataTypeTablesMustBeABoolean(t *testing.T) {
+	options := requiredOptions()
+	options["load-symbol-and-data-type-tables"] = []string{"maybe"}
+	_, err := ParseFromOptions(testutils.ProduceTestingLogger(t), options)
+	assert.Error(t, err)
+}
