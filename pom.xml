@@ -146,10 +146,10 @@
     <snakeyaml-engine.version>3.2</snakeyaml-engine.version>
     <jakarta-annotation.version>3.0.0</jakarta-annotation.version>
     <java-websocket.version>1.6.0</java-websocket.version>
-    <javapoet.version>0.23.0</javapoet.version>
+    <javapoet.version>0.24.0</javapoet.version>
     <jaxb.version>4.0.6</jaxb.version>
     <jna.version>5.19.1</jna.version>
-    <joda-time.version>2.15.1</joda-time.version>
+    <joda-time.version>2.15.2</joda-time.version>
     <jserialcom.version>2.11.4</jserialcom.version>
     <jsoup.version>1.22.2</jsoup.version>
     <jssc.version>2.10.4</jssc.version>
