@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"strings"
 
@@ -281,46 +282,69 @@ func (m *Connection) parsePlcValue(dataType driverModel.AdsDataTypeTableEntry, a
 			plcValues = append(plcValues, plcValue)
 		}
 		return spiValues.NewPlcList(plcValues), nil
-	} else if len(dataType.GetChildren()) > 0 {
-		// This is a Struct type.
-		plcValues := map[string]apiValues.PlcValue{}
-		var memberOrder []string
-		startPos := uint32(rb.GetPos())
-		curPos := uint32(0)
-		for _, child := range dataType.GetChildren() {
-			childName := child.GetMainName()
-			childDataType, ok := m.driverContext.lookupDataType(child.GetSecondaryName())
-			if !ok {
-				return nil, fmt.Errorf("couldn't find data type named %s for property %s of type %s", child.GetSecondaryName(), childName, dataType.GetSecondaryName())
-			}
-			if child.GetOffset() > curPos {
-				skipBytes := child.GetOffset() - curPos
-				for range skipBytes {
-					_, _ = rb.ReadByte("")
-				}
-			}
-			childValue, err := m.parsePlcValue(childDataType, childDataType.GetArrayInfo(), rb)
-			if err != nil {
-				return nil, errors.Wrap(err, fmt.Sprintf("error parsing propery %s of type %s", childName, dataType.GetSecondaryName()))
-			}
-			plcValues[childName] = childValue
-			memberOrder = append(memberOrder, childName)
-			curPos = uint32(rb.GetPos()) - startPos
-		}
-		// Keep the struct's declaration order (the order of the children in the data type
-		// table), like the Java driver does with its LinkedHashMap-based PlcStruct.
-		return spiValues.NewPlcStructOrdered(plcValues, memberOrder), nil
-	} else {
-		// This is a primitive type.
-		valueType, stringLength := m.getPlcValueForAdsDataTypeTableEntry(dataType)
-		if valueType == apiValues.NULL {
-			return nil, errors.New(fmt.Sprintf("error converting %s into plc4x plc-value type", dataType.GetSecondaryName()))
-		}
-
-		adsValueType, ok := apiValues.PlcValueTypeByName(valueType.String())
-		if !ok {
-			return nil, errors.New(fmt.Sprintf("error converting plc4x plc-value type %s into ads plc-value type", valueType.String()))
-		}
-		return driverModel.DataItemParseWithBuffer(ctx, rb, adsValueType, stringLength)
 	}
+	// An enum, alias or subrange is decoded as the type it names: a struct alias as the struct.
+	dataType = m.driverContext.underlyingType(dataType)
+	if len(dataType.GetChildren()) > 0 || isEmptyStruct(dataType) {
+		return m.parseStruct(dataType, rb)
+	}
+	// This is a primitive type.
+	valueType, stringLength := m.getPlcValueForAdsDataTypeTableEntry(dataType)
+	if valueType == apiValues.NULL {
+		return nil, errors.Errorf("error converting %s into plc4x plc-value type", dataType.GetMainName())
+	}
+	adsValueType, ok := apiValues.PlcValueTypeByName(valueType.String())
+	if !ok {
+		return nil, errors.Errorf("error converting plc4x plc-value type %s into ads plc-value type", valueType.String())
+	}
+	return driverModel.DataItemParseWithBuffer(ctx, rb, adsValueType, stringLength)
+}
+
+// notStoredInTheStruct is the offset of a member that has no place in the struct's memory, such as
+// a property; there is nothing to read for it.
+const notStoredInTheStruct = math.MaxUint32
+
+// parseStruct decodes a struct, each member from its own offset. Members do not have to follow
+// one another: the members of a UNION all start at offset 0, and a member that is a bit
+// (ST_Bits.Bit_3 : BIT) has its offset counted in bits. Afterwards the buffer stands at the end of
+// the struct, padding included, which is where the next element of an array of them begins.
+func (m *Connection) parseStruct(dataType driverModel.AdsDataTypeTableEntry, rb utils.ReadBufferByteBased) (apiValues.PlcValue, error) {
+	plcValues := map[string]apiValues.PlcValue{}
+	var memberOrder []string
+	startPos := rb.GetPos()
+	end := startPos + dataType.GetSize()
+	for _, child := range dataType.GetChildren() {
+		childName := child.GetMainName()
+		if child.GetOffset() == notStoredInTheStruct {
+			continue
+		}
+		if child.GetFlagBitValues() {
+			byteOffset, bit := child.GetOffset()/8, child.GetOffset()%8
+			rb.Reset(startPos + byteOffset)
+			containing, err := rb.ReadByte("")
+			if err != nil {
+				return nil, errors.Wrapf(err, "error parsing bit %s of type %s", childName, dataType.GetMainName())
+			}
+			plcValues[childName] = spiValues.NewPlcBOOL(containing&(1<<bit) != 0)
+			memberOrder = append(memberOrder, childName)
+			end = max(end, startPos+byteOffset+1)
+			continue
+		}
+		childDataType, ok := m.driverContext.lookupDataType(child.GetSecondaryName())
+		if !ok {
+			return nil, errors.Errorf("couldn't find data type named %s for property %s of type %s", child.GetSecondaryName(), childName, dataType.GetMainName())
+		}
+		rb.Reset(startPos + child.GetOffset())
+		childValue, err := m.parsePlcValue(childDataType, childDataType.GetArrayInfo(), rb)
+		if err != nil {
+			return nil, errors.Wrapf(err, "error parsing property %s of type %s", childName, dataType.GetMainName())
+		}
+		plcValues[childName] = childValue
+		memberOrder = append(memberOrder, childName)
+		end = max(end, rb.GetPos())
+	}
+	rb.Reset(end)
+	// Keep the struct's declaration order (the order of the children in the data type
+	// table), like the Java driver does with its LinkedHashMap-based PlcStruct.
+	return spiValues.NewPlcStructOrdered(plcValues, memberOrder), nil
 }
