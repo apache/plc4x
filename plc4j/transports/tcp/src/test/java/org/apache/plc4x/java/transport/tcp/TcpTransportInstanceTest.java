@@ -351,6 +351,36 @@ class TcpTransportInstanceTest {
         assertFalse(transportInstance.isOpen());
     }
 
+    @Test
+    void testClose_afterRemoteClosedFirst_releasesSocket() throws Exception {
+        // The remote side ends its half of the connection, as a PLC does when it restarts or
+        // drops an idle connection. It keeps reading, so it can tell whether we close ours.
+        serverSideChannel.shutdownOutput();
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (transportInstance.isOpen() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertFalse(transportInstance.isOpen(), "Transport should notice that the remote closed");
+
+        // The application closes the transport after the drop, as a driver does.
+        transportInstance.close();
+
+        // Only if our socket was closed does the remote side see the end of the stream. A socket
+        // left in CLOSE_WAIT sends nothing, and the read below would wait out the deadline.
+        serverSideChannel.configureBlocking(false);
+        ByteBuffer buffer = ByteBuffer.allocate(16);
+        int bytesRead = 0;
+        deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (bytesRead == 0 && System.nanoTime() < deadline) {
+            bytesRead = serverSideChannel.read(buffer);
+            if (bytesRead == 0) {
+                Thread.sleep(10);
+            }
+        }
+        assertEquals(-1, bytesRead, "Our socket should be closed, not left in CLOSE_WAIT");
+    }
+
     // ========== Async Transport Tests ==========
 
     @Test

@@ -403,6 +403,7 @@ public class TcpTransportInstance extends BaseTransportInstance<TcpTransportConf
                     // Connection closed gracefully by remote
                     LOGGER.info("Connection closed by remote");
                     open.set(false);
+                    closeChannelQuietly();
                     notifyDisconnect(null);
                     break;
                 }
@@ -429,10 +430,24 @@ public class TcpTransportInstance extends BaseTransportInstance<TcpTransportConf
                 getAuditLog().write(AuditLogEventType.ERROR, "Error in runReadLoop: " + e.getMessage());
                 LOGGER.error("Error in read loop", e);
                 open.set(false);
+                closeChannelQuietly();
                 notifyDisconnect(e);
             }
         }
         LOGGER.debug("Read loop stopped");
+    }
+
+    /**
+     * Releases the socket after the read loop has seen the connection end. {@link #close()} returns
+     * early once {@code open} is false, so without this nothing would close the channel, and a
+     * connection the remote side closed first would stay in CLOSE_WAIT.
+     */
+    private void closeChannelQuietly() {
+        try {
+            socketChannel.close();
+        } catch (IOException e) {
+            LOGGER.debug("Error closing channel after disconnect", e);
+        }
     }
 
 }
