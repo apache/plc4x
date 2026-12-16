@@ -5,6 +5,12 @@
 New Features
 ------------
 
+- plc4go ADS: a discovered device's attributes carry the names
+  plc4j gives them: host-name, twin-cat-version, fingerprint.
+  The camelCase names used before (hostName, twinCatVersion)
+  are still set, with the same values, and are deprecated; they
+  will be removed in a later release.
+
 - plc4go ADS: how long the driver waits for the device to
   answer a request can be set with the request-timeout-ms
   connection option, as in plc4j. It defaults to 4 seconds,
