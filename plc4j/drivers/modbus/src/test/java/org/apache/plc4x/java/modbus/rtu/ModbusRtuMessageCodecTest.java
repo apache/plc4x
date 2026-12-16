@@ -241,6 +241,33 @@ class ModbusRtuMessageCodecTest {
     }
 
     @Test
+    void exceptionResponseWithOriginalFunctionCodePassesCrcValidation() throws Exception {
+        ScriptedTransport transport = new ScriptedTransport();
+        List<ModbusRtuADU> received = new ArrayList<>();
+        ModbusRtuMessageCodec codec = new ModbusRtuMessageCodec(transport, received::add);
+
+        // Fixed Modbus RTU exception response for function 0x03 (0x83).
+        // CRC 0xF080 is transmitted low byte first.
+        byte[] frame = {
+            0x01, (byte) 0x83, 0x01, (byte) 0x80, (byte) 0xF0
+        };
+
+        assertEquals(5, frame.length);
+        assertEquals((byte) 0x83, frame[1]);
+
+        transport.deliver(frame);
+        codec.processIncomingData();
+
+        assertEquals(1, received.size());
+        assertTrue(received.get(0).getPdu().getErrorFlag());
+        assertEquals(0x03, received.get(0).getPdu().getFunctionFlag());
+        assertEquals(
+            ModbusErrorCode.ILLEGAL_FUNCTION,
+            ((ModbusPDUError) received.get(0).getPdu()).getExceptionCode()
+        );
+    }
+
+    @Test
     void fileRecordResponseIsFramedCorrectly() throws Exception {
         // fc 0x14 (read file record) responses carry byteCount as the third
         // byte just like the plain reads, but the sizing switch used to
