@@ -47,6 +47,8 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- The plc4go S7 driver rejects read items whose byte count differs from the requested size.
+
 - plc4go ADS: a connection string option the driver does not
   read was dropped without a word, so a misspelt one looked
   accepted and did nothing. Like the other plc4go drivers and
