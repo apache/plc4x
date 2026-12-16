@@ -314,17 +314,19 @@ func (d *Discoverer) handleDiscoveryResponse(ctx context.Context, discoveryItem 
 		return
 	}
 
+	// The options carry the documented kebab-case names, as plc4j's discoverer does, so the
+	// connection string a discovered device offers works with both implementations.
 	opts := make(map[string][]string)
-	opts["sourceAmsNetId"] = []string{discoveryItem.localAddress.String() + ".1.1"}
-	opts["sourceAmsPort"] = []string{"65534"}
-	opts["targetAmsNetId"] = []string{strconv.Itoa(int(remoteAmsNetId.GetOctet1())) + "." +
+	opts["source-ams-net-id"] = []string{discoveryItem.localAddress.String() + ".1.1"}
+	opts["source-ams-port"] = []string{"65534"}
+	opts["target-ams-net-id"] = []string{strconv.Itoa(int(remoteAmsNetId.GetOctet1())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet2())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet3())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet4())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet5())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet6()))}
 	// TODO: Check if this is legit, or if we can get the information from somewhere.
-	opts["targetAmsPort"] = []string{"851"}
+	opts["target-ams-port"] = []string{"851"}
 
 	attributes := make(map[string]apiValues.PlcValue)
 	attributes["hostName"] = spiValues.NewPlcSTRING(hostNameBlock.GetHostName().GetText())
@@ -345,7 +347,7 @@ func (d *Discoverer) handleDiscoveryResponse(ctx context.Context, discoveryItem 
 	// Derive the connection address from the datagram's actual sender: the AmsNetId
 	// in the response body is under the sender's control and need not match its
 	// address, so it must not decide where we connect to (the claimed NetId is
-	// still passed along as targetAmsNetId above).
+	// still passed along as target-ams-net-id above).
 	netIdDerivedAddress := strconv.Itoa(int(remoteAmsNetId.GetOctet1())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet2())) + "." +
 		strconv.Itoa(int(remoteAmsNetId.GetOctet3())) + "." +
