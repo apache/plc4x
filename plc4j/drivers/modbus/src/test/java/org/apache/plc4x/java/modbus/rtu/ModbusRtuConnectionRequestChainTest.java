@@ -18,6 +18,7 @@
  */
 package org.apache.plc4x.java.modbus.rtu;
 
+import org.apache.plc4x.java.api.messages.PlcPingResponse;
 import org.apache.plc4x.java.api.messages.PlcReadResponse;
 import org.apache.plc4x.java.api.messages.PlcWriteResponse;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
@@ -39,6 +40,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -191,6 +193,61 @@ class ModbusRtuConnectionRequestChainTest {
 
         ModbusRtuADU response = pendingRead.get(2, TimeUnit.SECONDS);
         assertTrue(response.getPdu().getErrorFlag(), "exception frames answer any pending request");
+    }
+
+    /**
+     * Regression coverage for GitHub issue #2861: a CRC-valid RTU exception
+     * response (e.g. ILLEGAL_FUNCTION for fc 0x02) must pass CRC validation,
+     * report {@link PlcResponseCode#UNSUPPORTED}, and leave the stream clean so
+     * a subsequent {@code ping()} succeeds even when its response arrives in
+     * multiple chunks.
+     */
+    @Test
+    void exceptionResponseForDiscreteInputsReturnsUnsupportedAndAllowsSubsequentPing() throws Exception {
+        ScriptedAsyncTransport transport = new ScriptedAsyncTransport();
+        ModbusRtuConnection connection = newConnectedConnection(transport);
+
+        CompletableFuture<? extends PlcReadResponse> readFuture = connection.readRequestBuilder()
+            .addTagAddress("discreteInput", "1x00001:BOOL")
+            .build()
+            .execute();
+
+        awaitTrue(() -> transport.writeCount() == 1, 2, TimeUnit.SECONDS);
+        assertEquals(0x02, transport.lastWrittenFrame()[1] & 0xFF,
+            "1x tag must send Read Discrete Inputs (fc 0x02)");
+
+        // Valid Modbus RTU exception response for fc 0x02:
+        // unit=0x01, fc=0x82 (0x80 | 0x02), exception=0x01 (ILLEGAL_FUNCTION), CRC=0x81 0x60.
+        byte[] exceptionFrame = {0x01, (byte) 0x82, 0x01, (byte) 0x81, 0x60};
+        transport.deliver(exceptionFrame);
+        transport.runDataListener();
+
+        PlcReadResponse readResponse = readFuture.get(2, TimeUnit.SECONDS);
+        assertEquals(PlcResponseCode.UNSUPPORTED, readResponse.getResponseCode("discreteInput"));
+        assertEquals(0, transport.getNumBytesAvailable(), "exception frame must be fully consumed");
+
+        // Subsequent ping() (default ping-address 4x00001:BOOL -> fc 0x03) on the same connection
+        // must succeed even when the response arrives across multiple chunks.
+        CompletableFuture<? extends PlcPingResponse> pingFuture = connection.ping();
+        awaitTrue(() -> transport.writeCount() == 2, 2, TimeUnit.SECONDS);
+        assertEquals(0x03, transport.lastWrittenFrame()[1] & 0xFF,
+            "ping must send Read Holding Registers (fc 0x03)");
+
+        byte[] pingResponseFrame = readResponseFrame(1, new byte[]{0x00, 0x01});
+        transport.deliver(Arrays.copyOfRange(pingResponseFrame, 0, 3));
+        transport.runDataListener();
+        assertFalse(pingFuture.isDone(), "partial ping response must wait for remaining bytes");
+
+        transport.deliver(Arrays.copyOfRange(pingResponseFrame, 3, pingResponseFrame.length - 1));
+        transport.runDataListener();
+        assertFalse(pingFuture.isDone(), "ping response missing final CRC byte must still wait");
+
+        transport.deliver(Arrays.copyOfRange(pingResponseFrame, pingResponseFrame.length - 1, pingResponseFrame.length));
+        transport.runDataListener();
+
+        PlcPingResponse pingResponse = pingFuture.get(2, TimeUnit.SECONDS);
+        assertEquals(PlcResponseCode.OK, pingResponse.getResponseCode());
+        assertEquals(0, transport.getNumBytesAvailable(), "ping response must be fully consumed");
     }
 
     @Test
