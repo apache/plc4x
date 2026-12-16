@@ -42,10 +42,10 @@ func TestRequestTimeout_fallsBackToTheDefaultWhenNotSet(t *testing.T) {
 }
 
 func TestReadWithTimeout_givesUpAfterTheGivenTimeout(t *testing.T) {
-	neverAnswered := make(chan readWriteModel.AdsReadResponse)
+	neverAnswered := make(chan readWriteModel.AmsPacket)
 
 	start := time.Now()
-	_, err := ReadWithTimeout(context.Background(), neverAnswered, 50*time.Millisecond)
+	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), neverAnswered, 50*time.Millisecond)
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
@@ -54,11 +54,11 @@ func TestReadWithTimeout_givesUpAfterTheGivenTimeout(t *testing.T) {
 }
 
 func TestReadWithTimeout_returnsTheResponseWhenItArrivesInTime(t *testing.T) {
-	answered := make(chan readWriteModel.AdsReadResponse, 1)
+	answered := make(chan readWriteModel.AmsPacket, 1)
 	netId := readWriteModel.NewAmsNetId(127, 0, 0, 1, 1, 1)
 	answered <- readWriteModel.NewAdsReadResponse(netId, 851, netId, 65534, readWriteModel.ReturnCode_OK, 1, readWriteModel.ReturnCode_OK, []byte{0x01})
 
-	response, err := ReadWithTimeout(context.Background(), answered, time.Second)
+	response, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), answered, time.Second)
 
 	require.NoError(t, err)
 	assert.Equal(t, []byte{0x01}, response.GetData())

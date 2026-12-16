@@ -128,6 +128,11 @@ Bug Fixes
   plc4j does, instead of only looking at the connection's own
   state. A session the device had stopped answering passed the
   ping, and the connection cache handed it out again.
+- plc4go ADS: a request the AMS router could not deliver, for
+  example to a target net id it does not know, failed with
+  "timeout" after the request timeout, and its answer made the
+  response handler panic. The AMS error in the answer (such as
+  TARGET_HOST_NOT_FOUND) is now returned at once.
 
 ==============================================================
 Apache PLC4X 1.0.0
