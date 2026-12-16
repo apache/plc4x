@@ -28,11 +28,17 @@ import (
 
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi/errors"
+	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
 // DefaultRequestTimeout is how long the driver waits for the device to answer a request
 // when the connection string does not set request-timeout-ms. It is plc4j's default.
 const DefaultRequestTimeout = 4 * time.Second
+
+// DefaultMaxDataTypeTableDepth is how deeply nested a data type table entry may be when the
+// connection string does not set max-data-type-table-depth. It is plc4j's default; real type
+// hierarchies are only a handful of levels deep.
+const DefaultMaxDataTypeTableDepth uint16 = 20
 
 type Configuration struct {
 	SourceAmsNetId readWriteModel.AmsNetId
@@ -44,49 +50,42 @@ type Configuration struct {
 	// SkipSymbolAndDataTypeTables is set by load-symbol-and-data-type-tables=false. The tables
 	// are then not uploaded when connecting, and only direct addresses can be used.
 	SkipSymbolAndDataTypeTables bool
+	// MaxDataTypeTableDepth limits how deeply nested the entries of the uploaded data type
+	// table may be (max-data-type-table-depth). Zero, as in a configuration that was built
+	// rather than parsed, means the default.
+	MaxDataTypeTableDepth uint16
 }
 
 func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (Configuration, error) {
-	configuration := Configuration{}
+	// Every option this driver reads goes through the reader, so the ones nothing read can be
+	// reported rather than silently discarded. Deferred, so no return path can skip it.
+	reader := spiOptions.NewOptionReader(localLogger, options)
+	defer reader.ReportUnknown("ads")
+	// traceEnabled is read where the connection is made, not here.
+	reader.Ignore("traceEnabled")
 
-	sourceAmsNetId := getFromOptions(localLogger, options, "sourceAmsNetId", "source-ams-net-id")
+	// Everything is read before anything is checked, so a missing or malformed option that ends
+	// the parse early does not leave the ones after it reported as unknown.
+	sourceAmsNetId := getFromOptionsAliases(reader, "sourceAmsNetId", "source-ams-net-id")
+	sourceAmsPort := getFromOptionsAliases(reader, "sourceAmsPort", "source-ams-port")
+	targetAmsNetId := getFromOptionsAliases(reader, "targetAmsNetId", "target-ams-net-id")
+	targetAmsPort := getFromOptionsAliases(reader, "targetAmsPort", "target-ams-port")
+	requestTimeout := getFromOptionsAliases(reader, "requestTimeoutMs", "request-timeout-ms")
+	loadTables := getFromOptionsAliases(reader, "loadSymbolAndDataTypeTables", "load-symbol-and-data-type-tables")
+	maxDataTypeTableDepth := getFromOptionsAliases(reader, "max-data-type-table-depth")
+
+	configuration := Configuration{
+		RequestTimeout:        DefaultRequestTimeout,
+		MaxDataTypeTableDepth: DefaultMaxDataTypeTableDepth,
+	}
+	var err error
+
 	if sourceAmsNetId == "" {
 		return Configuration{}, errors.New("Required parameter sourceAmsNetId missing")
 	}
-	split := strings.Split(sourceAmsNetId, ".")
-	octet1, err := strconv.ParseUint(split[0], 10, 8)
-	if err != nil {
+	if configuration.SourceAmsNetId, err = parseAmsNetId(sourceAmsNetId); err != nil {
 		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
 	}
-	octet2, err := strconv.ParseUint(split[1], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
-	}
-	octet3, err := strconv.ParseUint(split[2], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
-	}
-	octet4, err := strconv.ParseUint(split[3], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
-	}
-	octet5, err := strconv.ParseUint(split[4], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
-	}
-	octet6, err := strconv.ParseUint(split[5], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
-	}
-	configuration.SourceAmsNetId = readWriteModel.NewAmsNetId(
-		uint8(octet1),
-		uint8(octet2),
-		uint8(octet3),
-		uint8(octet4),
-		uint8(octet5),
-		uint8(octet6),
-	)
-	sourceAmsPort := getFromOptions(localLogger, options, "sourceAmsPort", "source-ams-port")
 	if sourceAmsPort == "" {
 		return Configuration{}, errors.New("Required parameter sourceAmsPort missing")
 	}
@@ -95,44 +94,13 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 		return Configuration{}, errors.Wrap(err, "error parsing sourceAmsPort")
 	}
 	configuration.SourceAmsPort = uint16(parsedUint)
-	targetAmsNetId := getFromOptions(localLogger, options, "targetAmsNetId", "target-ams-net-id")
+
 	if targetAmsNetId == "" {
 		return Configuration{}, errors.New("Required parameter targetAmsNetId missing")
 	}
-	split = strings.Split(targetAmsNetId, ".")
-	octet1, err = strconv.ParseUint(split[0], 10, 8)
-	if err != nil {
+	if configuration.TargetAmsNetId, err = parseAmsNetId(targetAmsNetId); err != nil {
 		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
 	}
-	octet2, err = strconv.ParseUint(split[1], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
-	}
-	octet3, err = strconv.ParseUint(split[2], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
-	}
-	octet4, err = strconv.ParseUint(split[3], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
-	}
-	octet5, err = strconv.ParseUint(split[4], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
-	}
-	octet6, err = strconv.ParseUint(split[5], 10, 8)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
-	}
-	configuration.TargetAmsNetId = readWriteModel.NewAmsNetId(
-		uint8(octet1),
-		uint8(octet2),
-		uint8(octet3),
-		uint8(octet4),
-		uint8(octet5),
-		uint8(octet6),
-	)
-	targetAmsPort := getFromOptions(localLogger, options, "targetAmsPort", "target-ams-port")
 	if targetAmsPort == "" {
 		return Configuration{}, errors.New("Required parameter targetAmsPort missing")
 	}
@@ -142,8 +110,7 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 	}
 	configuration.TargetAmsPort = uint16(parsedUint)
 
-	configuration.RequestTimeout = DefaultRequestTimeout
-	if requestTimeout := getFromOptions(localLogger, options, "requestTimeoutMs", "request-timeout-ms"); requestTimeout != "" {
+	if requestTimeout != "" {
 		timeoutMs, err := strconv.ParseUint(requestTimeout, 10, 32)
 		if err != nil {
 			return Configuration{}, errors.Wrap(err, "error parsing requestTimeoutMs")
@@ -154,7 +121,7 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 		configuration.RequestTimeout = time.Duration(timeoutMs) * time.Millisecond
 	}
 
-	if loadTables := getFromOptions(localLogger, options, "loadSymbolAndDataTypeTables", "load-symbol-and-data-type-tables"); loadTables != "" {
+	if loadTables != "" {
 		load, err := strconv.ParseBool(loadTables)
 		if err != nil {
 			return Configuration{}, errors.Wrap(err, "error parsing loadSymbolAndDataTypeTables")
@@ -162,23 +129,48 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 		configuration.SkipSymbolAndDataTypeTables = !load
 	}
 
+	if maxDataTypeTableDepth != "" {
+		depth, err := strconv.ParseUint(maxDataTypeTableDepth, 10, 16)
+		if err != nil {
+			return Configuration{}, errors.Wrapf(err, "invalid max-data-type-table-depth %q", maxDataTypeTableDepth)
+		}
+		if depth == 0 {
+			return Configuration{}, errors.New("max-data-type-table-depth must be greater than zero")
+		}
+		configuration.MaxDataTypeTableDepth = uint16(depth)
+	}
+
 	return configuration, nil
 }
 
-// getFromOptions returns the value of the first key present in the options. The additional
-// keys are aliases: the kebab-case names match the plc4j driver's connection parameters, so
-// the same connection string works with both implementations.
-func getFromOptions(localLogger zerolog.Logger, options map[string][]string, keys ...string) string {
+// getFromOptionsAliases returns the value of the first of the keys that is set. Every key is asked for, so
+// none of them is reported as unknown. The additional keys are aliases: the kebab-case names
+// match the plc4j driver's connection parameters, so the same connection string works with both
+// implementations, and the camelCase ones are what this driver read before.
+func getFromOptionsAliases(reader *spiOptions.OptionReader, keys ...string) string {
+	value := ""
 	for _, key := range keys {
-		if optionValues, ok := options[key]; ok {
-			if len(optionValues) <= 0 {
-				continue
-			}
-			if len(optionValues) > 1 {
-				localLogger.Warn().Str("key", key).Msg("Options key must be unique")
-			}
-			return optionValues[0]
+		if found := reader.Get(key); found != "" && value == "" {
+			value = found
 		}
 	}
-	return ""
+	return value
+}
+
+// parseAmsNetId parses an AMS net id written as six dot-separated octets, such as
+// "192.168.23.20.1.1".
+func parseAmsNetId(text string) (readWriteModel.AmsNetId, error) {
+	split := strings.Split(text, ".")
+	if len(split) != 6 {
+		return nil, errors.Errorf("%q is not an AMS net id: it needs six octets, it has %d", text, len(split))
+	}
+	var octets [6]uint8
+	for i, part := range split {
+		octet, err := strconv.ParseUint(part, 10, 8)
+		if err != nil {
+			return nil, errors.Wrapf(err, "octet %d of %q", i+1, text)
+		}
+		octets[i] = uint8(octet)
+	}
+	return readWriteModel.NewAmsNetId(octets[0], octets[1], octets[2], octets[3], octets[4], octets[5]), nil
 }

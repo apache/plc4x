@@ -38,6 +38,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: a connection string option the driver does not
+  read was dropped without a word, so a misspelt one looked
+  accepted and did nothing. Like the other plc4go drivers and
+  plc4j, it is now named in a warning, with the option it was
+  probably meant to be. A net id without six octets is reported
+  as an error; one with fewer used to make the parsing panic.
+
 - plc4j drivers in OSGi (e.g. Apache Karaf) could not find any
   transport and failed every connection with "Unsupported
   transport". The transport bundles register their transports

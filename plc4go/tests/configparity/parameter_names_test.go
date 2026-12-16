@@ -67,6 +67,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/plc4x/plc4go/internal/abeth"
+	adsModel "github.com/apache/plc4x/plc4go/internal/ads/model"
 	"github.com/apache/plc4x/plc4go/internal/bacnetip"
 	"github.com/apache/plc4x/plc4go/internal/cbus"
 	"github.com/apache/plc4x/plc4go/internal/eip"
@@ -134,6 +135,10 @@ type comparedDriver struct {
 var comparedDrivers = map[string]comparedDriver{
 	"ab-eth": {
 		parse:       wrap(abeth.ParseFromOptions),
+		notReadHere: map[string]string{},
+	},
+	"ads": {
+		parse:       wrap(adsModel.ParseFromOptions),
 		notReadHere: map[string]string{},
 	},
 	"bacnet": {
@@ -234,7 +239,6 @@ var comparedDrivers = map[string]comparedDriver{
 // reason. Being listed here says the comparison cannot be made - not that the two agree - so the
 // reasons say which of the two it is.
 var notCompared = map[string]string{
-	"ads":           "plc4go's ads driver parses its options without an OptionReader, so it reports nothing as unknown and the probe below could not tell a read option from an ignored one",
 	"knxnetip":      "plc4go's knxnetip driver has no connection-option parsing at all, so it reads none of the five options plc4j declares",
 	"can":           "no plc4go driver",
 	"canopen":       "no plc4go driver",

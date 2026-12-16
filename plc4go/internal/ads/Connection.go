@@ -75,7 +75,7 @@ type Connection struct {
 
 // defaultMaxDataTypeTableDepth matches the default of the Java driver's
 // "max-data-type-table-depth" option. Real type hierarchies are only a handful of levels deep.
-const defaultMaxDataTypeTableDepth uint16 = 20
+const defaultMaxDataTypeTableDepth = model.DefaultMaxDataTypeTableDepth
 
 var (
 	_ spi.TransportInstanceExposer = (*Connection)(nil)
@@ -103,13 +103,10 @@ func NewConnection(messageCodec spi.MessageCodec, configuration model.Configurat
 			connection.tracer = tracer.NewTracer(driverContext.connectionId, _options...)
 		}
 	}
-	connection.maxDataTypeTableDepth = defaultMaxDataTypeTableDepth
-	if depthOption, ok := connectionOptions["max-data-type-table-depth"]; ok && len(depthOption) == 1 {
-		depth, err := strconv.ParseUint(depthOption[0], 10, 16)
-		if err != nil {
-			return nil, fmt.Errorf("invalid max-data-type-table-depth %q: %v", depthOption[0], err)
-		}
-		connection.maxDataTypeTableDepth = uint16(depth)
+	connection.maxDataTypeTableDepth = configuration.MaxDataTypeTableDepth
+	if connection.maxDataTypeTableDepth == 0 {
+		// Not set, as in a configuration that was built rather than parsed.
+		connection.maxDataTypeTableDepth = defaultMaxDataTypeTableDepth
 	}
 	tagHandler := NewTagHandlerWithDriverContext(driverContext)
 	valueHandler := NewValueHandlerWithDriverContext(driverContext, tagHandler, _options...)
