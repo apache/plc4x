@@ -457,11 +457,46 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         return executeThrottled(() -> sendAmsTCPPacket(tcpPacket, invokeId).thenApply(resp -> {
             AmsPacket userdata = resp.getUserdata();
             if (!expectedResponseType.isInstance(userdata)) {
-                throw new PlcRuntimeException("Unexpected response type: " + userdata.getClass().getSimpleName()
-                    + " (expected " + expectedResponseType.getSimpleName() + ")");
+                throw new PlcRuntimeException(
+                    formatUnexpectedResponseMessage(request, userdata, expectedResponseType));
             }
             return (T) userdata;
         }));
+    }
+
+    private static String formatUnexpectedResponseMessage(
+            AmsPacket request, AmsPacket userdata, Class<? extends AmsPacket> expectedResponseType) {
+        StringBuilder sb = new StringBuilder("Unexpected response type: ")
+            .append(userdata.getClass().getSimpleName())
+            .append(" (expected ")
+            .append(expectedResponseType.getSimpleName())
+            .append(')');
+        ReturnCode errorCode = userdata.getErrorCode();
+        if (userdata instanceof AdsErrorResponse || (errorCode != null && errorCode != ReturnCode.OK)) {
+            if (errorCode != null) {
+                sb.append(" - AMS error ").append(errorCode.name())
+                    .append(" (0x").append(Long.toHexString(errorCode.getValue())).append(')');
+            } else {
+                sb.append(" - AMS error UNKNOWN");
+            }
+        }
+        sb.append(" [commandId=").append(userdata.getCommandId())
+            .append(", invokeId=").append(userdata.getInvokeId())
+            .append(", target=").append(formatAmsAddress(userdata.getTargetAmsNetId(), userdata.getTargetAmsPort()))
+            .append(", source=").append(formatAmsAddress(userdata.getSourceAmsNetId(), userdata.getSourceAmsPort()));
+        if (request != null) {
+            sb.append(", requestTarget=").append(formatAmsAddress(request.getTargetAmsNetId(), request.getTargetAmsPort()));
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private static String formatAmsAddress(org.apache.plc4x.java.ads.readwrite.AmsNetId netId, int port) {
+        if (netId == null) {
+            return "<null>:" + port;
+        }
+        return netId.getOctet1() + "." + netId.getOctet2() + "." + netId.getOctet3() + "."
+            + netId.getOctet4() + "." + netId.getOctet5() + "." + netId.getOctet6() + ":" + port;
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -937,7 +972,8 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         executeThrottled(() -> sendAmsTCPPacket(packet, invokeId)).thenAccept(resp -> {
             AmsPacket userdata = resp.getUserdata();
             if (!(userdata instanceof AdsAddDeviceNotificationResponse response)) {
-                future.completeExceptionally(new PlcException("Unexpected response type: " + userdata.getClass().getSimpleName()));
+                future.completeExceptionally(new PlcException(
+                    formatUnexpectedResponseMessage(packet.getUserdata(), userdata, AdsAddDeviceNotificationResponse.class)));
                 return;
             }
             if (response.getResult() == ReturnCode.OK) {
@@ -1007,7 +1043,8 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         executeThrottled(() -> sendAmsTCPPacket(packet, invokeId)).thenAccept(resp -> {
             AmsPacket userdata = resp.getUserdata();
             if (!(userdata instanceof AdsDeleteDeviceNotificationResponse response)) {
-                future.completeExceptionally(new PlcException("Unexpected response type: " + userdata.getClass().getSimpleName()));
+                future.completeExceptionally(new PlcException(
+                    formatUnexpectedResponseMessage(packet.getUserdata(), userdata, AdsDeleteDeviceNotificationResponse.class)));
                 return;
             }
             if (response.getResult() == ReturnCode.OK) {
