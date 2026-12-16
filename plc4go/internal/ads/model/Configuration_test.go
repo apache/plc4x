@@ -204,3 +204,29 @@ func TestParseFromOptions_aMalformedNetIdIsAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestParseFromOptions_everyMissingRequiredOptionIsNamed(t *testing.T) {
+	options := requiredOptions()
+	delete(options, "source-ams-net-id")
+	delete(options, "target-ams-port")
+	_, err := ParseFromOptions(testutils.ProduceTestingLogger(t), options)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "source-ams-net-id, target-ams-port")
+}
+
+func TestParseFromOptions_errorsNameTheDocumentedOption(t *testing.T) {
+	for _, testCase := range []struct{ key, value, named string }{
+		{"sourceAmsPort", "65536", "source-ams-port"},
+		{"targetAmsNetId", "1.2.3", "target-ams-net-id"},
+		{"requestTimeoutMs", "soon", "request-timeout-ms"},
+		{"loadSymbolAndDataTypeTables", "maybe", "load-symbol-and-data-type-tables"},
+	} {
+		t.Run(testCase.key, func(t *testing.T) {
+			options := requiredOptions()
+			options[testCase.key] = []string{testCase.value}
+			_, err := ParseFromOptions(testutils.ProduceTestingLogger(t), options)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), testCase.named)
+		})
+	}
+}

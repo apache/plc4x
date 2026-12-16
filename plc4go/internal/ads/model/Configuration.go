@@ -80,43 +80,42 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 	}
 	var err error
 
-	if sourceAmsNetId == "" {
-		return Configuration{}, errors.New("Required parameter sourceAmsNetId missing")
+	// Every missing required option is named at once, by its documented name, as plc4j does.
+	var missing []string
+	for _, required := range []struct{ name, value string }{
+		{"source-ams-net-id", sourceAmsNetId},
+		{"source-ams-port", sourceAmsPort},
+		{"target-ams-net-id", targetAmsNetId},
+		{"target-ams-port", targetAmsPort},
+	} {
+		if required.value == "" {
+			missing = append(missing, required.name)
+		}
 	}
-	if configuration.SourceAmsNetId, err = parseAmsNetId(sourceAmsNetId); err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing SourceAmsNetId")
+	if len(missing) > 0 {
+		return Configuration{}, errors.Errorf("missing required options: %s", strings.Join(missing, ", "))
 	}
-	if sourceAmsPort == "" {
-		return Configuration{}, errors.New("Required parameter sourceAmsPort missing")
-	}
-	parsedUint, err := strconv.ParseUint(sourceAmsPort, 10, 16)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing sourceAmsPort")
-	}
-	configuration.SourceAmsPort = uint16(parsedUint)
 
-	if targetAmsNetId == "" {
-		return Configuration{}, errors.New("Required parameter targetAmsNetId missing")
+	if configuration.SourceAmsNetId, err = parseAmsNetId(sourceAmsNetId); err != nil {
+		return Configuration{}, errors.Wrap(err, "error parsing source-ams-net-id")
+	}
+	if configuration.SourceAmsPort, err = parsePort(sourceAmsPort); err != nil {
+		return Configuration{}, errors.Wrap(err, "error parsing source-ams-port")
 	}
 	if configuration.TargetAmsNetId, err = parseAmsNetId(targetAmsNetId); err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing TargetAmsNetId")
+		return Configuration{}, errors.Wrap(err, "error parsing target-ams-net-id")
 	}
-	if targetAmsPort == "" {
-		return Configuration{}, errors.New("Required parameter targetAmsPort missing")
+	if configuration.TargetAmsPort, err = parsePort(targetAmsPort); err != nil {
+		return Configuration{}, errors.Wrap(err, "error parsing target-ams-port")
 	}
-	parsedUint, err = strconv.ParseUint(targetAmsPort, 10, 16)
-	if err != nil {
-		return Configuration{}, errors.Wrap(err, "error parsing targetAmsPort")
-	}
-	configuration.TargetAmsPort = uint16(parsedUint)
 
 	if requestTimeout != "" {
 		timeoutMs, err := strconv.ParseUint(requestTimeout, 10, 32)
 		if err != nil {
-			return Configuration{}, errors.Wrap(err, "error parsing requestTimeoutMs")
+			return Configuration{}, errors.Wrapf(err, "error parsing request-timeout-ms %q", requestTimeout)
 		}
 		if timeoutMs == 0 {
-			return Configuration{}, errors.New("requestTimeoutMs must be greater than zero")
+			return Configuration{}, errors.New("request-timeout-ms must be greater than zero")
 		}
 		configuration.RequestTimeout = time.Duration(timeoutMs) * time.Millisecond
 	}
@@ -124,7 +123,7 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 	if loadTables != "" {
 		load, err := strconv.ParseBool(loadTables)
 		if err != nil {
-			return Configuration{}, errors.Wrap(err, "error parsing loadSymbolAndDataTypeTables")
+			return Configuration{}, errors.Wrapf(err, "error parsing load-symbol-and-data-type-tables %q", loadTables)
 		}
 		configuration.SkipSymbolAndDataTypeTables = !load
 	}
@@ -132,7 +131,7 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 	if maxDataTypeTableDepth != "" {
 		depth, err := strconv.ParseUint(maxDataTypeTableDepth, 10, 16)
 		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "invalid max-data-type-table-depth %q", maxDataTypeTableDepth)
+			return Configuration{}, errors.Wrapf(err, "error parsing max-data-type-table-depth %q", maxDataTypeTableDepth)
 		}
 		if depth == 0 {
 			return Configuration{}, errors.New("max-data-type-table-depth must be greater than zero")
@@ -155,6 +154,15 @@ func getFromOptionsAliases(reader *spiOptions.OptionReader, keys ...string) stri
 		}
 	}
 	return value
+}
+
+// parsePort parses an AMS port, which is a 16-bit number.
+func parsePort(text string) (uint16, error) {
+	port, err := strconv.ParseUint(text, 10, 16)
+	if err != nil {
+		return 0, errors.Wrapf(err, "%q is not an AMS port", text)
+	}
+	return uint16(port), nil
 }
 
 // parseAmsNetId parses an AMS net id written as six dot-separated octets, such as
