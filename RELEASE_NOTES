@@ -148,6 +148,12 @@ Bug Fixes
   "timeout" after the request timeout, and its answer made the
   response handler panic. The AMS error in the answer (such as
   TARGET_HOST_NOT_FOUND) is now returned at once.
+- plc4j TCP transport (S7 through COTP, ADS): a connection the
+  device closed first was never closed on our side, also not by
+  closing the PLC4X connection, and stayed in CLOSE_WAIT with
+  its file descriptor. A client that reconnected after each drop
+  collected one such socket per drop. The socket is now closed
+  as soon as the drop is noticed, as in 0.13.
 
 ==============================================================
 Apache PLC4X 1.0.0
