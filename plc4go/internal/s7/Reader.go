@@ -154,6 +154,9 @@ func (m *Reader) applyReadResponse(response readWriteModel.S7Message, chunk []re
 		if responseCode != apiModel.PlcResponseCode_OK {
 			continue
 		}
+		if actual, expected := len(payloadItem.GetData()), payloadBytes(item.address); uint32(actual) != expected {
+			return errors.Errorf("read item %d returned %d bytes, expected %d", i, actual, expected)
+		}
 		if item.split {
 			data, ok := fragmented[item.tagName]
 			if !ok {

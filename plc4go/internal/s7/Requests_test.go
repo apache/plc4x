@@ -309,3 +309,19 @@ func TestWriteOfAnItemBiggerThanOnePdu(t *testing.T) {
 	assert.Equal(t, apiModel.PlcResponseCode_OK, response.GetResponseCode("t1"))
 	assert.Equal(t, uint16(42), binary.BigEndian.Uint16(plc.db[400:]))
 }
+
+func TestReadRejectsWrongItemSize(t *testing.T) {
+	reader := NewReader(&TpduGenerator{}, newSimulatedPlc(t, 300), newTestTransactionManager(t), newTestDriverContext())
+	// Three bytes exceed an INT but fall short of the first fragment of the array.
+	item := readWriteModel.NewS7VarPayloadDataItem(readWriteModel.DataTransportErrorCode_OK, readWriteModel.DataTransportSize_BYTE_WORD_DWORD, []byte{1, 2, 3})
+	reply := readWriteModel.NewS7MessageResponseData(10, readWriteModel.NewS7ParameterReadVarResponse(1),
+		readWriteModel.NewS7PayloadReadVarResponse([]readWriteModel.S7VarPayloadDataItem{item}), 0, 0)
+	for _, address := range []string{"%DB1:0:INT", "%DB1:0[0..299]:BYTE"} {
+		tags, names := parseTags(t, address)
+		request := spiModel.NewDefaultPlcReadRequest(tags, names, reader, nil)
+		chunks, err := splitRead(request, testPduSize)
+		require.NoError(t, err)
+		err = reader.applyReadResponse(reply, chunks[0], request, map[string]apiModel.PlcResponseCode{}, map[string]apiValues.PlcValue{}, map[string][]byte{})
+		assert.Error(t, err, address)
+	}
+}
