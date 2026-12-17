@@ -156,10 +156,14 @@ Feel free to submit `feature requests`, `bug reports`, `patches`, `comment on is
 
 == Documentation
 
-As our documentation and website are generated as a side-product of our build, contributing to this technically the same as contributing to the code.
+As our documentation and website are generated as a side-product of our build, contributing to this is technically the same as contributing to the code.
 
-All our content is written in Asciidoctor and is located in `src/site/asciidoc` directories.
+All our content is written in Asciidoctor and is located in `website/asciidoc/modules/` -
+one directory per documentation module (`ROOT`, `users`, `developers`), with the individual
+pages below each module's `pages/` directory (e.g.
+`website/asciidoc/modules/users/pages/getting-started/plc4j.adoc`).
 For a reference of the Asciidoctor syntax please have a look at the https://asciidoctor.org/docs/user-manual/#introduction-to-asciidoctor[Asciidoctor documentation].
+The website itself is generated with Antora - the xref:infrastructure/website.adoc[website build documentation] explains the layout and how to add new pages.
 
 == Branching model
 
