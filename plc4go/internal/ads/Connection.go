@@ -24,7 +24,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -626,31 +625,11 @@ func (m *Connection) resolveSymbolicAddress(ctx context.Context, addressParts []
 		curAddressPart, curDataType.GetSecondaryName())
 }
 
+// getPlcValueForAdsDataTypeTableEntry is the value type of an entry that is read as a single
+// value, with the length of a STRING or WSTRING (-1 for every other type). Enums, aliases,
+// subranges and pointers resolve to the type that is stored; see leafValueType.
 func (m *Connection) getPlcValueForAdsDataTypeTableEntry(entry readWriteModel.AdsDataTypeTableEntry) (apiValues.PlcValueType, int32) {
-	stringLength := int32(-1)
-	// The main name carries the type's name ("BYTE", "STRING(80)", ...); the secondary
-	// name is only set for aliased types (matching the Java driver's use of getMainName()).
-	dataTypeName := entry.GetMainName()
-	if strings.HasPrefix(dataTypeName, "STRING(") {
-		parsed, err := strconv.ParseInt(dataTypeName[7:len(dataTypeName)-1], 10, 32)
-		if err != nil {
-			return apiValues.NULL, -1
-		}
-		stringLength = int32(parsed)
-		dataTypeName = "STRING"
-	} else if strings.HasPrefix(dataTypeName, "WSTRING(") {
-		parsed, err := strconv.ParseInt(dataTypeName[8:len(dataTypeName)-1], 10, 32)
-		if err != nil {
-			return apiValues.NULL, -1
-		}
-		stringLength = int32(parsed)
-		dataTypeName = "WSTRING"
-	}
-	plcValueType, ok := apiValues.PlcValueTypeByName(dataTypeName)
-	if !ok {
-		return apiValues.NULL, -1
-	}
-	return plcValueType, stringLength
+	return m.driverContext.leafValueType(entry)
 }
 
 // Close deletes the device notifications this connection added before it closes the connection.

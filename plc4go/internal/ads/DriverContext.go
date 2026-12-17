@@ -22,7 +22,6 @@ package ads
 import (
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -199,41 +198,27 @@ func (m *DriverContext) resolveDirectTag(remainingSegments []string, currentData
 }
 
 func (m *DriverContext) getDataTypeForDataTypeTableEntry(entry driverModel.AdsDataTypeTableEntry) apiValues.PlcValueType {
-	if entry.GetArrayInfo() != nil && len(entry.GetArrayInfo()) > 0 {
+	if len(entry.GetArrayInfo()) > 0 {
 		return apiValues.List
 	}
-	if entry.GetNumChildren() > 0 {
+	// An alias of a struct is the struct, an enum is its base type.
+	entry = m.underlyingType(entry)
+	if len(entry.GetChildren()) > 0 || isEmptyStruct(entry) {
 		return apiValues.Struct
 	}
-	// The main name carries the type's name (matching the Java driver's getMainName()).
-	dataTypeName := entry.GetMainName()
-	if strings.HasPrefix(dataTypeName, "STRING(") {
-		dataTypeName = "STRING"
-	} else if strings.HasPrefix(dataTypeName, "WSTRING(") {
-		dataTypeName = "WSTRING"
-	}
-	plcValueType, _ := apiValues.PlcValueTypeByName(dataTypeName)
+	plcValueType, _ := m.leafValueType(entry)
 	return plcValueType
 }
 
 func (m *DriverContext) getStringLengthForDataTypeTableEntry(entry driverModel.AdsDataTypeTableEntry) int32 {
-	dataTypeName := entry.GetMainName()
-	if strings.HasPrefix(dataTypeName, "STRING(") {
-		lenStr := dataTypeName[7 : len(dataTypeName)-1]
-		lenVal, err := strconv.ParseInt(lenStr, 10, 32)
-		if err != nil {
-			return -1
-		}
-		return int32(lenVal)
-	} else if strings.HasPrefix(dataTypeName, "WSTRING(") {
-		lenStr := dataTypeName[8 : len(dataTypeName)-1]
-		lenVal, err := strconv.ParseInt(lenStr, 10, 32)
-		if err != nil {
-			return -1
-		}
-		return int32(lenVal)
+	if len(entry.GetArrayInfo()) > 0 {
+		return 0
 	}
-	return 0
+	plcValueType, stringLength := m.leafValueType(entry)
+	if plcValueType != apiValues.STRING && plcValueType != apiValues.WSTRING {
+		return 0
+	}
+	return stringLength
 }
 
 func (m *DriverContext) getArrayInfoForDataTypeTableEntry(entry driverModel.AdsDataTypeTableEntry) []apiModel.ArrayInfo {
