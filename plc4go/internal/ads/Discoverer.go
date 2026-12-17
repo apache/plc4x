@@ -328,19 +328,27 @@ func (d *Discoverer) handleDiscoveryResponse(ctx context.Context, discoveryItem 
 	// TODO: Check if this is legit, or if we can get the information from somewhere.
 	opts["target-ams-port"] = []string{"851"}
 
+	// The attributes carry the names plc4j's discoverer gives them. Until the deprecated
+	// camelCase names this driver used before are removed, each value is under both.
 	attributes := make(map[string]apiValues.PlcValue)
-	attributes["hostName"] = spiValues.NewPlcSTRING(hostNameBlock.GetHostName().GetText())
+	setAttribute := func(name, deprecatedName string, value apiValues.PlcValue) {
+		attributes[name] = value
+		if deprecatedName != "" {
+			attributes[deprecatedName] = value
+		}
+	}
+	setAttribute("host-name", "hostName", spiValues.NewPlcSTRING(hostNameBlock.GetHostName().GetText()))
 	if versionBlock != nil {
 		versionData := versionBlock.GetVersionData()
 		// The version data length is wire-controlled, so it must be checked before
 		// indexing; skip the attribute on short data.
 		if len(versionData) >= 4 {
 			patchVersion := (int(versionData[3])&0xFF)<<8 | (int(versionData[2]) & 0xFF)
-			attributes["twinCatVersion"] = spiValues.NewPlcSTRING(fmt.Sprintf("%d.%d.%d", int(versionData[0])&0xFF, int(versionData[1])&0xFF, patchVersion))
+			setAttribute("twin-cat-version", "twinCatVersion", spiValues.NewPlcSTRING(fmt.Sprintf("%d.%d.%d", int(versionData[0])&0xFF, int(versionData[1])&0xFF, patchVersion)))
 		}
 	}
 	if fingerprintBlock != nil {
-		attributes["fingerprint"] = spiValues.NewPlcSTRING(string(fingerprintBlock.GetData()))
+		setAttribute("fingerprint", "", spiValues.NewPlcSTRING(string(fingerprintBlock.GetData())))
 	}
 	// TODO: Find out how to handle the OS Data
 
