@@ -53,6 +53,10 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go S7: a reply that TCP delivered in pieces was never
+  completed once its TPKT header had arrived, so the request
+  waited for its timeout. The driver now keeps reading until
+  the whole frame is buffered.
 - The plc4go S7 driver rejects read items whose byte count differs from the requested size.
 
 - plc4go ADS: a connection string option the driver does not
