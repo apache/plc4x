@@ -167,8 +167,12 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 				errors.Errorf("invalid TPKT packet length %d (minimum 4)", packetSize))
 		}
 		if num < packetSize {
-			m.log.Debug().Uint32("num", num).Uint32("packetSize", packetSize).Msg("Not enough bytes. Got: num Need: packetSize")
-			return nil, nil
+			// TCP may deliver a frame in pieces. Wait for the rest here: the fill above stops
+			// at the header, so a later call would find the header buffered and never read on.
+			if _, err := m.GetTransportInstance().PeekReadableBytes(ctx, packetSize); err != nil {
+				m.log.Debug().Err(err).Uint32("num", num).Uint32("packetSize", packetSize).Msg("Not enough bytes. Got: num Need: packetSize")
+				return nil, nil
+			}
 		}
 		data, err = m.GetTransportInstance().Read(ctx, packetSize)
 		if err != nil {
