@@ -236,6 +236,8 @@ func (m *Connection) sendGatewayDisconnectionRequest(ctx context.Context) (drive
 		return response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for disconnect response")
 	}
 }
 
@@ -365,6 +367,8 @@ func (m *Connection) sendGroupAddressReadRequest(ctx context.Context, groupAddre
 		return response, nil
 	case errorResponse := <-errorResult:
 		return nil, errorResponse
+	case <-ctx.Done():
+		return nil, errors.Wrap(context.Cause(ctx), "cancelled while waiting for group address response")
 	}
 }
 
@@ -708,14 +712,12 @@ func (m *Connection) sendDeviceDisconnectionRequest(ctx context.Context, targetA
 func (m *Connection) sendDeviceAuthentication(ctx context.Context, targetAddress driverModel.KnxAddress, authenticationLevel uint8, buildingKey []byte) (driverModel.ApduDataExtAuthorizeResponse, error) {
 	// Check if there is already a connection available,
 	// if not, create a new one.
-	connection, ok := m.getDeviceConnection(targetAddress)
-	if !ok {
+	if _, ok := m.getDeviceConnection(targetAddress); !ok {
 		return nil, errors.New("not connected")
 	}
 
 	// Send a connection request to the individual KNX device
-	counter := connection.counter
-	connection.counter++
+	counter := m.getNextCounter(targetAddress)
 	deviceAuthenticationRequest := driverModel.NewTunnelingRequest(
 		driverModel.NewTunnelingRequestDataBlock(m.CommunicationChannelId, m.getNewSequenceCounter()),
 		driverModel.NewLDataReq(

@@ -24,6 +24,7 @@ import (
 	"math"
 	"runtime/debug"
 	"strconv"
+	"sync"
 
 	"github.com/apache/plc4x/plc4go/pkg/api/values"
 	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
@@ -59,7 +60,7 @@ func (m *Connection) ReadGroupAddress(ctx context.Context, groupAddress []byte, 
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -103,7 +104,9 @@ func (m *Connection) ReadGroupAddress(ctx context.Context, groupAddress []byte, 
 
 		// Return the value
 		sendResponse(plcValue, 1, nil)
-	})
+	}) {
+		sendResponse(nil, 0, errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -125,7 +128,7 @@ func (m *Connection) WriteGroupAddress(ctx context.Context, groupAddress []byte,
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -154,7 +157,9 @@ func (m *Connection) WriteGroupAddress(ctx context.Context, groupAddress []byte,
 		}
 
 		sendResponse(nil)
-	})
+	}) {
+		sendResponse(errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -209,7 +214,7 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -221,17 +226,65 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 				sendResponse(nil, errors.Errorf("panic-ed %v", err))
 			}
 		}()
-		// If we're already connected, use that connection instead.
-		if connection, ok := m.getDeviceConnection(targetAddress); ok {
-			sendResponse(connection, nil)
-			return
+		// Single-flight per device address: wait if another DeviceConnect is already initializing
+		// this device so no caller observes a half-initialized KnxDeviceConnection (zero
+		// deviceDescriptor/maxApdu) or races on those fields.
+		key := knxAddressKey(targetAddress)
+		var finishConnecting func()
+		for {
+			m.Lock()
+			if ch := m.deviceDisconnecting[key]; ch != nil {
+				m.Unlock()
+				select {
+				case <-ch:
+					continue
+				case <-ctx.Done():
+					sendResponse(nil, errors.Wrap(ctx.Err(), "error creating device connection"))
+					return
+				}
+			}
+			if ch := m.deviceConnecting[key]; ch != nil {
+				m.Unlock()
+				select {
+				case <-ch:
+					continue
+				case <-ctx.Done():
+					sendResponse(nil, errors.Wrap(ctx.Err(), "error creating device connection"))
+					return
+				}
+			}
+			if connection, ok := m.DeviceConnections[key]; ok {
+				m.Unlock()
+				sendResponse(connection, nil)
+				return
+			}
+			// A done context sends no connection request at all.
+			if err := ctx.Err(); err != nil {
+				m.Unlock()
+				sendResponse(nil, errors.Wrap(err, "error creating device connection"))
+				return
+			}
+			if m.deviceConnecting == nil {
+				m.deviceConnecting = map[uint16]chan struct{}{}
+			}
+			done := make(chan struct{})
+			m.deviceConnecting[key] = done
+			m.Unlock()
+			var finishOnce sync.Once
+			finishConnecting = func() {
+				finishOnce.Do(func() {
+					m.Lock()
+					if m.deviceConnecting[key] == done {
+						delete(m.deviceConnecting, key)
+					}
+					m.Unlock()
+					close(done)
+				})
+			}
+			break
 		}
+		defer finishConnecting()
 
-		// A done context sends no connection request at all.
-		if err := ctx.Err(); err != nil {
-			sendResponse(nil, errors.Wrap(err, "error creating device connection"))
-			return
-		}
 		// First send a connection request
 		controlConnectResponse, err := m.sendDeviceConnectionRequest(ctx, targetAddress)
 		if err != nil {
@@ -253,9 +306,6 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 		connection := &KnxDeviceConnection{
 			address: targetAddress,
 			counter: 0,
-			// I was told this value on the knx-forum.
-			// Seems the max payload is 3 bytes less ...
-			maxApdu: 0, // This is the default max APDU Size
 		}
 		m.addDeviceConnection(connection)
 
@@ -286,7 +336,13 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 		// Defined in: 03_05_01 Resources v01.09.03 AS Page 40
 		deviceApduSize := uint16(15)
 		propertyValueResponse, err := m.sendDevicePropertyReadRequest(ctx, targetAddress, 0, 56, 1, 1)
-		if err == nil {
+		if err != nil {
+			if ctx.Err() != nil {
+				m.abandonDeviceConnection(ctx, targetAddress, connection)
+				sendResponse(nil, errors.Wrap(ctx.Err(), "error reading device max APDU size"))
+				return
+			}
+		} else {
 			// If the count is 0, then this property doesn't exist or the user has no permission to read it.
 			// In all other cases we expect the response to contain the value.
 			if propertyValueResponse.GetCount() > 0 {
@@ -305,11 +361,14 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 			}
 		}
 
-		// Set the max apdu size for this connection.
-		connection.maxApdu = uint16(math.Min(float64(deviceApduSize), 240))
+		// Set the max apdu size for this connection before publishing it to concurrent callers.
+		connection.setMaxApdu(uint16(math.Min(float64(deviceApduSize), 240)))
+		finishConnecting()
 
 		sendResponse(connection, nil)
-	})
+	}) {
+		sendResponse(nil, errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -323,22 +382,42 @@ func (m *Connection) DeviceConnect(ctx context.Context, targetAddress driverMode
 // If another DeviceConnect to the same device registered its connection meanwhile, that one is
 // live: it is neither forgotten nor disconnected.
 func (m *Connection) abandonDeviceConnection(ctx context.Context, targetAddress driverModel.KnxAddress, connection *KnxDeviceConnection) {
+	// If the connection itself is closing, leave any registered device connection in place so
+	// Close() sends T_Disconnect once under its own shutdown timeout after all operations drain.
+	if m.isClosing() {
+		return
+	}
 	// Forget it first: nobody may pick up the half set up connection while the disconnect is sent.
 	if !m.removeOwnDeviceConnection(targetAddress, connection) {
 		return
 	}
 	disconnectCtx, cancel := m.detachedRequestContext(ctx)
 	defer cancel()
+	if disconnectCtx.Err() != nil {
+		return
+	}
 	if _, err := m.sendDeviceDisconnectionRequest(disconnectCtx, targetAddress); err != nil {
 		m.log.Debug().Err(err).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Error disconnecting from a device whose connection could not be set up")
 	}
 }
 
 // detachedRequestContext returns a context for a request that must still be sent when ctx is done,
-// such as the disconnect from a device: it keeps ctx's values, not its cancellation, and ends after
-// the request timeout.
+// such as the disconnect from a device: it keeps ctx's values, not its cancellation, ends after
+// the request timeout, and still cancels if the connection itself starts closing.
 func (m *Connection) detachedRequestContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), m.getRequestTimeout())
+	m.wgMu.Lock()
+	opsCtx := m.ensureOperationsContextLocked()
+	m.wgMu.Unlock()
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.getRequestTimeout())
+	if opsCtx.Err() != nil {
+		cancel()
+		return detached, cancel
+	}
+	stop := context.AfterFunc(opsCtx, cancel)
+	return detached, func() {
+		stop()
+		cancel()
+	}
 }
 
 // parseMemoryValue decodes one value of the given datapoint type from device memory. The datapoint
@@ -356,7 +435,7 @@ func parseMemoryValue(ctx context.Context, data []byte, datapointType driverMode
 // connectedDevice returns the transport layer connection to the device at the given address,
 // connecting to it first if there is none yet.
 func (m *Connection) connectedDevice(ctx context.Context, targetAddress driverModel.KnxAddress) (*KnxDeviceConnection, error) {
-	if connection, ok := m.getDeviceConnection(targetAddress); ok {
+	if connection, ok := m.getReadyDeviceConnection(targetAddress); ok {
 		return connection, nil
 	}
 	// DeviceConnect always delivers a result and gives up soon once ctx is done. Waiting for it
@@ -388,7 +467,7 @@ func (m *Connection) DeviceDisconnect(ctx context.Context, targetAddress driverM
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -403,6 +482,14 @@ func (m *Connection) DeviceDisconnect(ctx context.Context, targetAddress driverM
 		if connection, ok := m.getDeviceConnection(targetAddress); ok {
 			_, err := m.sendDeviceDisconnectionRequest(ctx, targetAddress)
 
+			// If Close() cancelled this operation before T_Disconnect could finish, leave the
+			// entry registered so Close()'s device-disconnect loop sends T_Disconnect on its own
+			// fresh shutdown context after opWg drains.
+			if err != nil && ctx.Err() != nil && m.isClosing() {
+				sendResponse(connection, err)
+				return
+			}
+
 			// Remove the connection from the list.
 			m.removeDeviceConnection(targetAddress)
 
@@ -410,7 +497,9 @@ func (m *Connection) DeviceDisconnect(ctx context.Context, targetAddress driverM
 		} else {
 			sendResponse(connection, nil)
 		}
-	})
+	}) {
+		sendResponse(nil, errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -428,7 +517,7 @@ func (m *Connection) DeviceAuthenticate(ctx context.Context, targetAddress drive
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -458,7 +547,9 @@ func (m *Connection) DeviceAuthenticate(ctx context.Context, targetAddress drive
 		} else {
 			sendResponse(errors.Errorf("got error authenticating at device %s", KnxAddressToString(targetAddress)))
 		}
-	})
+	}) {
+		sendResponse(errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -478,7 +569,7 @@ func (m *Connection) DeviceReadProperty(ctx context.Context, targetAddress drive
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -530,7 +621,9 @@ func (m *Connection) DeviceReadProperty(ctx context.Context, targetAddress drive
 		} else {
 			sendResponse(plcValue, 1, err)
 		}
-	})
+	}) {
+		sendResponse(nil, 0, errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -550,7 +643,7 @@ func (m *Connection) DeviceReadPropertyDescriptor(ctx context.Context, targetAdd
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -581,7 +674,9 @@ func (m *Connection) DeviceReadPropertyDescriptor(ctx context.Context, targetAdd
 		val["writeLevel"] = spiValues.NewPlcSTRING(propertyDescriptionResponse.GetWriteLevel().String())
 		str := spiValues.NewPlcStruct(val)
 		sendResponse(&str, 1, nil)
-	})
+	}) {
+		sendResponse(nil, 0, errors.New("connection is closed"))
+	}
 
 	return result
 }
@@ -601,7 +696,7 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 		}
 	}
 
-	m.wg.Go(func() {
+	if !m.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				m.log.Error().
@@ -635,7 +730,7 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 		var results []values.PlcValue
 		for remainingRequestElements > 0 {
 			// As the maxApdu can change, we have to do this in the loop.
-			maxNumBytes := uint8(min(max(int(connection.maxApdu)-3, 1), 63))
+			maxNumBytes := uint8(min(max(int(connection.getMaxApdu())-3, 1), 63))
 			numElements := min(remainingRequestElements, max(1, maxNumBytes/elementSize))
 			numBytes := numElements * elementSize
 			memoryReadResponse, err := m.sendDeviceMemoryReadRequest(ctx, targetAddress, curStartingAddress, numBytes)
@@ -658,7 +753,7 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 			// as some devices seem to be sending back less than the
 			// number of bytes specified than the maxApdu.
 			if uint8(len(data)) < numBytes {
-				connection.maxApdu = uint16(len(data) + 3)
+				connection.setMaxApdu(uint16(len(data) + 3))
 			}
 
 			// Parse the data according to the property type information
@@ -686,7 +781,9 @@ func (m *Connection) DeviceReadMemory(ctx context.Context, targetAddress driverM
 		} else {
 			sendResponse(nil, 0, errors.New("no elements to read"))
 		}
-	})
+	}) {
+		sendResponse(nil, 0, errors.New("connection is closed"))
+	}
 
 	return result
 }

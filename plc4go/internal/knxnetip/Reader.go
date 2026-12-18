@@ -24,7 +24,6 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/rs/zerolog"
 
@@ -41,8 +40,6 @@ import (
 type Reader struct {
 	connection *Connection
 
-	wg sync.WaitGroup // use to track spawned go routines
-
 	log zerolog.Logger
 }
 
@@ -55,9 +52,8 @@ func NewReader(connection *Connection, _options ...options.WithOption) *Reader {
 }
 
 func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
-	// TODO: handle ctx
 	resultChan := make(chan apiModel.PlcReadRequestResult, 1)
-	m.wg.Go(func() {
+	if !m.connection.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				utils.DeliverResult(m.log, resultChan, spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, errors.Errorf("panic-ed %v. Stack: %s", err, debug.Stack())))
@@ -114,6 +110,11 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 		for deviceAddress, tags := range deviceAddresses {
 			// Collect all the properties on this device
 			for tagName, tag := range tags {
+				if ctx.Err() != nil {
+					responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_BUSY
+					plcValues[tagName] = nil
+					continue
+				}
 				switch tag.(type) {
 				case DevicePropertyAddressPlcTag:
 					propertyTag := tag.(DevicePropertyAddressPlcTag)
@@ -142,7 +143,9 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 			result,
 			nil,
 		))
-	})
+	}) {
+		utils.DeliverResult(m.log, resultChan, spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, errors.New("connection is closed")))
+	}
 	return resultChan
 }
 
@@ -175,6 +178,10 @@ func (m *Reader) readGroupAddress(ctx context.Context, tag GroupAddressTag) (api
 	values := map[string]apiValues.PlcValue{}
 	returnCodes := map[string]apiModel.PlcResponseCode{}
 	for _, numericAddress := range rawAddresses {
+		if ctx.Err() != nil {
+			m.log.Debug().Err(ctx.Err()).Msg("context done while reading group address")
+			return apiModel.PlcResponseCode_REQUEST_TIMEOUT, nil
+		}
 		// Create a string representation of this numeric address depending on the type of requested address
 		stringAddress, err := NumericGroupAddressToString(numericAddress, tag)
 		if err != nil {
@@ -193,6 +200,10 @@ func (m *Reader) readGroupAddress(ctx context.Context, tag GroupAddressTag) (api
 			rrc := m.connection.ReadGroupAddress(ctx, addr, tag.GetTagType())
 			select {
 			case readResult := <-rrc:
+				if readResult.err != nil && ctx.Err() != nil {
+					m.log.Debug().Err(ctx.Err()).Str("address", stringAddress).Msg("context done while reading group address")
+					return apiModel.PlcResponseCode_REQUEST_TIMEOUT, nil
+				}
 				if readResult.value != nil {
 					if readResult.err == nil {
 						returnCodes[stringAddress] = apiModel.PlcResponseCode_OK

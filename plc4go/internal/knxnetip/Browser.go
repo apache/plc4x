@@ -20,9 +20,11 @@
 package knxnetip
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -65,9 +67,15 @@ func NewBrowser(connection *Connection, messageCodec spi.MessageCodec, _options 
 }
 
 func (m Browser) BrowseQuery(ctx context.Context, interceptor func(result apiModel.PlcBrowseItem) bool, _ string, query apiModel.PlcQuery) (apiModel.PlcResponseCode, []apiModel.PlcBrowseItem) {
+	opCtx, done, ok := m.connection.enterOperation(ctx)
+	if !ok {
+		return apiModel.PlcResponseCode_INTERNAL_ERROR, nil
+	}
+	defer done()
+
 	switch query.(type) {
 	case DeviceQuery:
-		queryResults, err := m.executeDeviceQuery(ctx, query.(DeviceQuery), interceptor)
+		queryResults, err := m.executeDeviceQuery(opCtx, query.(DeviceQuery), interceptor)
 		if err != nil {
 			m.log.Warn().Err(err).Msg("Error executing device query")
 			return apiModel.PlcResponseCode_INTERNAL_ERROR, nil
@@ -75,9 +83,9 @@ func (m Browser) BrowseQuery(ctx context.Context, interceptor func(result apiMod
 			return apiModel.PlcResponseCode_OK, queryResults
 		}
 	case CommunicationObjectQuery:
-		queryResults, err := m.executeCommunicationObjectQuery(ctx, query.(CommunicationObjectQuery))
+		queryResults, err := m.executeCommunicationObjectQuery(opCtx, query.(CommunicationObjectQuery), interceptor)
 		if err != nil {
-			m.log.Warn().Err(err).Msg("Error executing device query")
+			m.log.Warn().Err(err).Msg("Error executing communication object query")
 			return apiModel.PlcResponseCode_INTERNAL_ERROR, nil
 		} else {
 			return apiModel.PlcResponseCode_OK, queryResults
@@ -110,6 +118,9 @@ func (m Browser) executeDeviceQuery(ctx context.Context, query DeviceQuery, inte
 		// Just to slow things down a bit (This way we can't exceed the max number of requests per minute)
 		//time.Sleep(time.Millisecond * 20)
 	}
+	if m.connection.isClosing() {
+		return nil, errors.New("connection is closed")
+	}
 	return queryResults, nil
 }
 
@@ -121,6 +132,13 @@ func (m Browser) executeDeviceQuery(ctx context.Context, query DeviceQuery, inte
 // timeout. So a caller that cancels a browse and waits for its result knows that no connect or
 // disconnect of the browse is under way any more and that it left no device connected.
 func (m Browser) browseDevice(ctx context.Context, knxAddress driverModel.KnxAddress, interceptor func(result apiModel.PlcBrowseItem) bool) (apiModel.PlcBrowseItem, bool) {
+	// Acquire a browser lease before connecting so concurrent or nested queries share this device
+	// connection and only the last holder disconnects it (also on cancel or interceptor panic).
+	if err := m.connection.acquireDeviceLease(ctx, knxAddress); err != nil {
+		return nil, false
+	}
+	defer m.releaseDevice(ctx, knxAddress)
+
 	// DeviceConnect always delivers a result: wait for it also when ctx is done.
 	deviceConnection := <-m.connection.DeviceConnect(ctx, knxAddress)
 	// If the request returned a connection, process it,
@@ -128,8 +146,6 @@ func (m Browser) browseDevice(ctx context.Context, knxAddress driverModel.KnxAdd
 	if deviceConnection.connection == nil {
 		return nil, false
 	}
-	// Disconnect also when ctx is done or the interceptor panics.
-	defer m.disconnectDevice(ctx, knxAddress)
 
 	deviceQuery := NewDeviceQuery(
 		strconv.Itoa(int(knxAddress.GetMainGroup())),
@@ -148,7 +164,7 @@ func (m Browser) browseDevice(ctx context.Context, knxAddress driverModel.KnxAdd
 		nil,
 		map[string]values.PlcValue{
 			"deviceDescriptor": spiValues.NewPlcUINT(deviceConnection.connection.deviceDescriptor),
-			"maxApdu":          spiValues.NewPlcUINT(deviceConnection.connection.maxApdu),
+			"maxApdu":          spiValues.NewPlcUINT(deviceConnection.connection.getMaxApdu()),
 		},
 	)
 
@@ -158,6 +174,17 @@ func (m Browser) browseDevice(ctx context.Context, knxAddress driverModel.KnxAdd
 		add = interceptor(queryResult)
 	}
 	return queryResult, add
+}
+
+// releaseDevice drops a browser lease on knxAddress and disconnects from the device once the
+// last browser holder of a browser-opened connection has finished.
+func (m Browser) releaseDevice(ctx context.Context, knxAddress driverModel.KnxAddress) {
+	disconnect, finish := m.connection.releaseDeviceLease(knxAddress)
+	if !disconnect {
+		return
+	}
+	defer finish()
+	m.disconnectDevice(ctx, knxAddress)
 }
 
 // disconnectDevice ends the transport layer connection to a browsed device. The disconnect is
@@ -172,16 +199,72 @@ func (m Browser) disconnectDevice(ctx context.Context, knxAddress driverModel.Kn
 	}
 }
 
-func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query CommunicationObjectQuery) ([]apiModel.PlcBrowseItem, error) {
+// requireReadValue extracts a single tag value from a read result, guarding against cancellation,
+// transport errors, nil responses, non-OK response codes, and nil values.
+func requireReadValue(ctx context.Context, readResult apiModel.PlcReadRequestResult, tagName string, what string) (values.PlcValue, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if readResult.GetErr() != nil {
+		return nil, errors.Wrapf(readResult.GetErr(), "error reading %s", what)
+	}
+	response := readResult.GetResponse()
+	if response == nil {
+		return nil, errors.Errorf("error reading %s: empty response", what)
+	}
+	if code := response.GetResponseCode(tagName); code != apiModel.PlcResponseCode_OK {
+		return nil, errors.Errorf("error reading %s: %s", what, code.GetName())
+	}
+	value := response.GetValue(tagName)
+	if value == nil {
+		return nil, errors.Errorf("error reading %s: empty value", what)
+	}
+	return value, nil
+}
+
+type comObjectAssociation struct {
+	groupAddress    driverModel.KnxGroupAddress
+	comObjectNumber uint16
+}
+
+func groupAddressSortKey(groupAddress driverModel.KnxGroupAddress) uint16 {
+	switch ga := groupAddress.(type) {
+	case driverModel.KnxGroupAddress3Level:
+		return uint16(ga.GetMainGroup())<<11 | uint16(ga.GetMiddleGroup())<<8 | uint16(ga.GetSubGroup())
+	case driverModel.KnxGroupAddress2Level:
+		return uint16(ga.GetMainGroup())<<11 | ga.GetSubGroup()
+	case driverModel.KnxGroupAddressFreeLevel:
+		return ga.GetSubGroup()
+	default:
+		return 0
+	}
+}
+
+func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query CommunicationObjectQuery, interceptor func(result apiModel.PlcBrowseItem) bool) ([]apiModel.PlcBrowseItem, error) {
 	var results []apiModel.PlcBrowseItem
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	knxAddress := query.toKnxAddress()
 	knxAddressString := KnxAddressToString(knxAddress)
+
+	// Acquire a browser lease on the device so standalone queries disconnect on exit (including
+	// on error, cancel, or interceptor panic) while nested or concurrent queries share one
+	// connection and only the last holder disconnects it.
+	if err := m.connection.acquireDeviceLease(ctx, knxAddress); err != nil {
+		return nil, err
+	}
+	defer m.releaseDevice(ctx, knxAddress)
 
 	// If we have a building Key, try that to login in order to access protected
 	if m.connection.buildingKey != nil {
 		arr := m.connection.DeviceAuthenticate(ctx, knxAddress, m.connection.buildingKey)
 		<-arr
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -197,14 +280,11 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	}
 	rrr := readRequest.Execute(ctx)
 	readResult := <-rrr
-	if readResult.GetErr() != nil {
-		return nil, errors.Wrap(readResult.GetErr(), "error reading the group address table starting address:")
+	groupAddressTableAddressVal, err := requireReadValue(ctx, readResult, "groupAddressTableAddress", "the group address table starting address")
+	if err != nil {
+		return nil, err
 	}
-	if readResult.GetResponse().GetResponseCode("groupAddressTableAddress") != apiModel.PlcResponseCode_OK {
-		return nil, errors.Errorf("error reading group address table starting address: %s",
-			readResult.GetResponse().GetResponseCode("groupAddressTableAddress").GetName())
-	}
-	groupAddressTableStartAddress := readResult.GetResponse().GetValue("groupAddressTableAddress").GetUint32()
+	groupAddressTableStartAddress := groupAddressTableAddressVal.GetUint32()
 	// The read connected to the device, if it wasn't already, and read its device descriptor.
 	deviceConnection, ok := m.connection.getDeviceConnection(knxAddress)
 	if !ok {
@@ -230,14 +310,11 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	}
 	rrr = readRequest.Execute(ctx)
 	readResult = <-rrr
-	if readResult.GetErr() != nil {
-		return nil, errors.Wrap(readResult.GetErr(), "error reading the number of group address table entries")
+	numGroupAddressesVal, err := requireReadValue(ctx, readResult, "numberOfAddressTableEntries", "the number of group address table entries")
+	if err != nil {
+		return nil, err
 	}
-	if readResult.GetResponse().GetResponseCode("numberOfAddressTableEntries") != apiModel.PlcResponseCode_OK {
-		return nil, errors.Errorf("error reading the number of group address table entries: %s",
-			readResult.GetResponse().GetResponseCode("numberOfAddressTableEntries").GetName())
-	}
-	numGroupAddresses := readResult.GetResponse().GetValue("numberOfAddressTableEntries").GetUint16()
+	numGroupAddresses := numGroupAddressesVal.GetUint16()
 
 	if deviceDescriptor == uint16(0x07B0) /* SystemB */ {
 		groupAddressTableStartAddress += 2
@@ -261,23 +338,19 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	}
 	rrr = readRequest.Execute(ctx)
 	readResult = <-rrr
-	if readResult.GetErr() != nil {
-		return nil, errors.Wrap(readResult.GetErr(), "error reading the group address table content")
-	}
-	if (readResult.GetResponse() == nil) ||
-		(readResult.GetResponse().GetResponseCode("groupAddressTable") != apiModel.PlcResponseCode_OK) {
-		return nil, errors.Errorf("error reading the group address table content: %s",
-			readResult.GetResponse().GetResponseCode("groupAddressTable").GetName())
+	groupAddressTableVal, err := requireReadValue(ctx, readResult, "groupAddressTable", "the group address table content")
+	if err != nil {
+		return nil, err
 	}
 	var knxGroupAddresses []driverModel.KnxGroupAddress
 	ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
-	if readResult.GetResponse().GetValue("groupAddressTable").IsList() {
-		for _, groupAddress := range readResult.GetResponse().GetValue("groupAddressTable").GetList() {
+	if groupAddressTableVal.IsList() {
+		for _, groupAddress := range groupAddressTableVal.GetList() {
 			groupAddress := Uint16ToKnxGroupAddress(ctxForModel, groupAddress.GetUint16(), 3)
 			knxGroupAddresses = append(knxGroupAddresses, groupAddress)
 		}
 	} else {
-		groupAddress := Uint16ToKnxGroupAddress(ctxForModel, readResult.GetResponse().GetValue("groupAddressTable").GetUint16(), 3)
+		groupAddress := Uint16ToKnxGroupAddress(ctxForModel, groupAddressTableVal.GetUint16(), 3)
 		knxGroupAddresses = append(knxGroupAddresses, groupAddress)
 	}
 
@@ -295,15 +368,11 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	}
 	rrr = readRequest.Execute(ctx)
 	readResult = <-rrr
-	if readResult.GetErr() != nil {
-		return nil, errors.Wrap(readResult.GetErr(), "error reading the group address association table address")
+	groupAddressAssociationTableAddressVal, err := requireReadValue(ctx, readResult, "groupAddressAssociationTableAddress", "the group address association table address")
+	if err != nil {
+		return nil, err
 	}
-	if (readResult.GetResponse() != nil) &&
-		(readResult.GetResponse().GetResponseCode("groupAddressAssociationTableAddress") != apiModel.PlcResponseCode_OK) {
-		return nil, errors.Errorf("error reading the group address association table address: %s",
-			readResult.GetResponse().GetResponseCode("groupAddressAssociationTableAddress").GetName())
-	}
-	groupAddressAssociationTableAddress := readResult.GetResponse().GetValue("groupAddressAssociationTableAddress").GetUint16()
+	groupAddressAssociationTableAddress := groupAddressAssociationTableAddressVal.GetUint16()
 
 	// Then read one uint16 at the given location.
 	// This will return the number of entries in the group address table (each 2 bytes)
@@ -321,15 +390,14 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	}
 	rrr = readRequest.Execute(ctx)
 	readResult = <-rrr
-	if readResult.GetErr() != nil {
-		return nil, errors.Wrap(readResult.GetErr(), "error reading the number of group address association table entries")
+	numAssocEntriesVal, err := requireReadValue(ctx, readResult, "numberOfGroupAddressAssociationTableEntries", "the number of group address association table entries")
+	if err != nil {
+		return nil, err
 	}
-	if (readResult.GetResponse() != nil) &&
-		(readResult.GetResponse().GetResponseCode("numberOfGroupAddressAssociationTableEntries") != apiModel.PlcResponseCode_OK) {
-		return nil, errors.Errorf("error reading the number of group address association table entries: %s",
-			readResult.GetResponse().GetResponseCode("numberOfGroupAddressAssociationTableEntries").GetName())
+	numberOfGroupAddressAssociationTableEntries := numAssocEntriesVal.GetUint16()
+	if numberOfGroupAddressAssociationTableEntries == 0 {
+		return results, nil
 	}
-	numberOfGroupAddressAssociationTableEntries := readResult.GetResponse().GetValue("numberOfGroupAddressAssociationTableEntries").GetUint16()
 
 	// Read the data in the group address table
 	readRequestBuilder = m.connection.ReadRequestBuilder()
@@ -350,18 +418,14 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	}
 	rrr = readRequest.Execute(ctx)
 	readResult = <-rrr
-	if readResult.GetErr() != nil {
-		return nil, errors.Wrap(readResult.GetErr(), "error reading the group address association table content")
-	}
-	if (readResult.GetResponse() != nil) &&
-		(readResult.GetResponse().GetResponseCode("groupAddressAssociationTable") != apiModel.PlcResponseCode_OK) {
-		return nil, errors.Errorf("error reading the group address association table content: %s",
-			readResult.GetResponse().GetResponseCode("groupAddressAssociationTable").GetName())
+	groupAddressAssociationTableVal, err := requireReadValue(ctx, readResult, "groupAddressAssociationTable", "the group address association table content")
+	if err != nil {
+		return nil, err
 	}
 	// Output the group addresses
 	groupAddressComObjectNumberMapping := map[driverModel.KnxGroupAddress]uint16{}
-	if readResult.GetResponse().GetValue("groupAddressAssociationTable").IsList() {
-		for _, groupAddressAssociation := range readResult.GetResponse().GetValue("groupAddressAssociationTable").GetList() {
+	if groupAddressAssociationTableVal.IsList() {
+		for _, groupAddressAssociation := range groupAddressAssociationTableVal.GetList() {
 			groupAddress, comObjectNumber := m.parseAssociationTable(deviceDescriptor,
 				knxGroupAddresses, groupAddressAssociation)
 			if groupAddress != nil {
@@ -370,11 +434,24 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 		}
 	} else {
 		groupAddress, comObjectNumber := m.parseAssociationTable(deviceDescriptor,
-			knxGroupAddresses, readResult.GetResponse().GetValue("groupAddressAssociationTable"))
+			knxGroupAddresses, groupAddressAssociationTableVal)
 		if groupAddress != nil {
 			groupAddressComObjectNumberMapping[groupAddress] = comObjectNumber
 		}
 	}
+	associations := make([]comObjectAssociation, 0, len(groupAddressComObjectNumberMapping))
+	for groupAddress, comObjectNumber := range groupAddressComObjectNumberMapping {
+		associations = append(associations, comObjectAssociation{
+			groupAddress:    groupAddress,
+			comObjectNumber: comObjectNumber,
+		})
+	}
+	slices.SortFunc(associations, func(a, b comObjectAssociation) int {
+		if c := cmp.Compare(a.comObjectNumber, b.comObjectNumber); c != 0 {
+			return c
+		}
+		return cmp.Compare(groupAddressSortKey(a.groupAddress), groupAddressSortKey(b.groupAddress))
+	})
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Com Object Table reading (Not supported on all devices)
@@ -385,10 +462,15 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 	// In this case we can even read only the com objects we're interested in.
 	if deviceDescriptor == uint16(0x07B0) /* SystemB */ {
 		readRequestBuilder = m.connection.ReadRequestBuilder()
-		// Read data for all com objects that are assigned a group address
-		for _, comObjectNumber := range groupAddressComObjectNumberMapping {
-			readRequestBuilder.AddTagAddress(strconv.Itoa(int(comObjectNumber)),
-				fmt.Sprintf("%s#3/23/%d", knxAddressString, comObjectNumber))
+		// Read data for all unique com objects that are assigned a group address.
+		addedComObjects := map[uint16]struct{}{}
+		for _, assoc := range associations {
+			if _, exists := addedComObjects[assoc.comObjectNumber]; exists {
+				continue
+			}
+			addedComObjects[assoc.comObjectNumber] = struct{}{}
+			readRequestBuilder.AddTagAddress(strconv.Itoa(int(assoc.comObjectNumber)),
+				fmt.Sprintf("%s#3/23/%d", knxAddressString, assoc.comObjectNumber))
 		}
 		readRequest, err = readRequestBuilder.Build()
 		if err != nil {
@@ -396,11 +478,29 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 		}
 		rrr = readRequest.Execute(ctx)
 		readResult = <-rrr
-		for groupAddress, comObjectNumber := range groupAddressComObjectNumberMapping {
-			if readResult.GetResponse().GetResponseCode(strconv.Itoa(int(comObjectNumber))) != apiModel.PlcResponseCode_OK {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if readResult.GetErr() != nil {
+			return nil, errors.Wrap(readResult.GetErr(), "error reading com object table")
+		}
+		if readResult.GetResponse() == nil {
+			return nil, errors.New("error reading com object table: empty response")
+		}
+		for _, assoc := range associations {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			groupAddress, comObjectNumber := assoc.groupAddress, assoc.comObjectNumber
+			tagName := strconv.Itoa(int(comObjectNumber))
+			comObjectVal, err := requireReadValue(ctx, readResult, tagName, "com object settings")
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
 				continue
 			}
-			comObjectSettings := readResult.GetResponse().GetValue(strconv.Itoa(int(comObjectNumber))).GetUint16()
+			comObjectSettings := comObjectVal.GetUint16()
 			data := []uint8{uint8((comObjectSettings >> 8) & 0xFF), uint8(comObjectSettings & 0xFF)}
 			ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
 			descriptor, err := driverModel.GroupObjectDescriptorRealisationTypeBParse(ctxForModel, data)
@@ -434,7 +534,7 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 					&tagType)
 			}
 
-			results = append(results, spiModel.NewDefaultPlcBrowseItem(
+			queryResult := spiModel.NewDefaultPlcBrowseItem(
 				tag,
 				fmt.Sprintf("#%d", comObjectNumber),
 				"",
@@ -443,7 +543,13 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 				subscribable,
 				nil,
 				nil,
-			))
+			)
+			if interceptor == nil || interceptor(queryResult) {
+				results = append(results, queryResult)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 	} else if (deviceDescriptor & 0xFFF0) == uint16(0x0700) /* System7 */ {
 		// For System 7 Devices we unfortunately can't access the information of where the memory address for the
@@ -461,11 +567,22 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 
 		rrr = readRequest.Execute(ctx)
 		readRequestResult := <-rrr
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if readRequestResult.GetErr() != nil {
+			return nil, errors.Wrap(readRequestResult.GetErr(), "error reading program version")
+		}
 		readResponse := readRequestResult.GetResponse()
+		if readResponse == nil {
+			return nil, errors.New("error reading program version: empty response")
+		}
 		var programVersionData []byte
-		if readResponse.GetResponseCode("applicationProgramVersion") == apiModel.PlcResponseCode_OK {
+		if readResponse.GetResponseCode("applicationProgramVersion") == apiModel.PlcResponseCode_OK &&
+			readResponse.GetValue("applicationProgramVersion") != nil {
 			programVersionData = utils.PlcValueUint8ListToByteArray(readResponse.GetValue("applicationProgramVersion"))
-		} else if readResponse.GetResponseCode("interfaceProgramVersion") == apiModel.PlcResponseCode_OK {
+		} else if readResponse.GetResponseCode("interfaceProgramVersion") == apiModel.PlcResponseCode_OK &&
+			readResponse.GetValue("interfaceProgramVersion") != nil {
 			programVersionData = utils.PlcValueUint8ListToByteArray(readResponse.GetValue("interfaceProgramVersion"))
 		}
 		applicationId := hex.EncodeToString(programVersionData)
@@ -479,14 +596,15 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 		readRequestBuilder = m.connection.ReadRequestBuilder()
 		// Read data for all com objects that are assigned a group address
 		groupAddressMap := map[uint16][]driverModel.KnxGroupAddress{}
-		for groupAddress, comObjectNumber := range groupAddressComObjectNumberMapping {
+		for _, assoc := range associations {
+			groupAddress, comObjectNumber := assoc.groupAddress, assoc.comObjectNumber
 			if groupAddressMap[comObjectNumber] == nil {
 				groupAddressMap[comObjectNumber] = []driverModel.KnxGroupAddress{}
+				entryAddress := comObjectTableAddresses.ComObjectTableAddress() + 3 + (comObjectNumber * 4)
+				readRequestBuilder.AddTagAddress(strconv.Itoa(int(comObjectNumber)),
+					fmt.Sprintf("%s#%X[0..3]:USINT", knxAddressString, entryAddress))
 			}
 			groupAddressMap[comObjectNumber] = append(groupAddressMap[comObjectNumber], groupAddress)
-			entryAddress := comObjectTableAddresses.ComObjectTableAddress() + 3 + (comObjectNumber * 4)
-			readRequestBuilder.AddTagAddress(strconv.Itoa(int(comObjectNumber)),
-				fmt.Sprintf("%s#%X[0..3]:USINT", knxAddressString, entryAddress))
 		}
 		readRequest, err = readRequestBuilder.Build()
 		if err != nil {
@@ -494,9 +612,28 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 		}
 		rrr = readRequest.Execute(ctx)
 		readResult = <-rrr
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if readResult.GetErr() != nil {
+			return nil, errors.Wrap(readResult.GetErr(), "error reading com object table")
+		}
+		if readResult.GetResponse() == nil {
+			return nil, errors.New("error reading com object table: empty response")
+		}
 
 		for _, tagName := range readResult.GetResponse().GetTagNames() {
-			array := utils.PlcValueUint8ListToByteArray(readResult.GetResponse().GetValue(tagName))
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			val, err := requireReadValue(ctx, readResult, tagName, "com object entry")
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				continue
+			}
+			array := utils.PlcValueUint8ListToByteArray(val)
 			ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
 			descriptor, err := driverModel.GroupObjectDescriptorRealisationType7Parse(ctxForModel, array)
 			if err != nil {
@@ -515,9 +652,12 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 
 			// Create a tag for each of the given inputs.
 			for _, groupAddress := range groupAddresses {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 				tag := m.getTagForGroupAddress(groupAddress, tagType)
 
-				results = append(results, spiModel.NewDefaultPlcBrowseItem(
+				queryResult := spiModel.NewDefaultPlcBrowseItem(
 					tag,
 					fmt.Sprintf("#%d", comObjectNumber),
 					"",
@@ -526,8 +666,14 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 					subscribable,
 					nil,
 					nil,
-				))
+				)
+				if interceptor == nil || interceptor(queryResult) {
+					results = append(results, queryResult)
+				}
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 	} else {
 		readRequestBuilder = m.connection.ReadRequestBuilder()
@@ -538,7 +684,13 @@ func (m Browser) executeCommunicationObjectQuery(ctx context.Context, query Comm
 		}
 		rrr = readRequest.Execute(ctx)
 		readResult = <-rrr
-		if readResult.GetResponse().GetResponseCode("comObjectTableAddress") == apiModel.PlcResponseCode_OK {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if readResult.GetErr() != nil {
+			return nil, errors.Wrap(readResult.GetErr(), "error reading com object table address")
+		}
+		if readResult.GetResponse() != nil && readResult.GetResponse().GetResponseCode("comObjectTableAddress") == apiModel.PlcResponseCode_OK {
 			comObjectTableAddress := readResult.GetResponse().GetValue("comObjectTableAddress")
 			m.log.Info().Interface("comObjectTableAddress", comObjectTableAddress).Msg("Com Object Table Address")
 		}

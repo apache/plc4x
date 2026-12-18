@@ -97,7 +97,15 @@ type KnxDeviceConnection struct {
 	address          driverModel.KnxAddress
 	counter          uint8
 	deviceDescriptor uint16
-	maxApdu          uint16
+	maxApdu          atomic.Uint32
+}
+
+func (c *KnxDeviceConnection) getMaxApdu() uint16 {
+	return uint16(c.maxApdu.Load())
+}
+
+func (c *KnxDeviceConnection) setMaxApdu(v uint16) {
+	c.maxApdu.Store(uint32(v))
 }
 
 type KnxMemoryReadFragment struct {
@@ -120,6 +128,30 @@ const defaultRequestTimeout = 10 * time.Second
 // disconnected instead of staying taken for the gateway's connection alive time (two minutes).
 // It only delays a Connect that fails anyway, on a gateway that answered the search request.
 const lateConnectResponseGrace = 2 * time.Second
+
+type closeState struct {
+	done chan struct{}
+	err  error
+}
+
+type connectState struct {
+	done      chan struct{}
+	cancel    context.CancelFunc
+	connected bool
+}
+
+type subscriberDelivery struct {
+	ctx                context.Context
+	subscribers        []*Subscriber
+	destinationAddress []byte
+	payload            []byte
+	changed            bool
+}
+
+type consumerSession struct {
+	queue chan subscriberDelivery
+	stop  chan struct{}
+}
 
 type Connection struct {
 	messageCodec spi.MessageCodec
@@ -164,21 +196,40 @@ type Connection struct {
 	TunnelingRequestExpectationId int32
 	// DeviceConnections holds the transport layer connections to the devices on the bus, keyed by
 	// knxAddressKey. It is guarded by the connection's mutex: use the deviceConnection accessors.
-	DeviceConnections map[uint16]*KnxDeviceConnection
+	DeviceConnections    map[uint16]*KnxDeviceConnection
+	deviceConnecting     map[uint16]chan struct{}
+	deviceLeases         map[uint16]int
+	deviceOwnedByBrowser map[uint16]bool
+	deviceDisconnecting  map[uint16]chan struct{}
 
 	requestInterceptor interceptors.RequestInterceptor
 	sync.Mutex
 
-	// connectionCtx lives from Connect to Close. Work the connection does on its own, like
-	// handling the tunnelling requests nobody waits for, runs on it rather than on the context
-	// Connect was called with, which usually ends as soon as the connection is handed out.
+	// connectionCtx lives from Connect to Close for the connection's own background workers
+	// (such as the tunneling handler). opsCtx is cancelled earlier in Close so in-flight caller
+	// operations unwind and drain before Close disconnects devices and the gateway.
+	// Guarded by wgMu together with closing, closeState, connectState and WaitGroup additions.
 	connectionCtx       context.Context
 	cancelConnectionCtx context.CancelFunc
+	opsCtx              context.Context
+	cancelOpsCtx        context.CancelFunc
 
 	connectionId string
 	tracer       tracer.Tracer
 
-	wg sync.WaitGroup // use to track spawned go routines
+	wgMu         sync.Mutex
+	closing      bool
+	closeState   *closeState
+	connectState *connectState
+	opWg         sync.WaitGroup // caller-initiated operations, drained before gateway disconnect
+	wg           sync.WaitGroup // internal connection workers (tunneling handler, keepalive, T_ACK)
+
+	// Serial subscription event delivery queue/worker, decoupled from Close to prevent a
+	// re-entrant deadlock when a subscription consumer calls Connection.Close().
+	consumerMu      sync.Mutex
+	consumerSession *consumerSession
+	consumerClosed  bool
+	consumerWg      sync.WaitGroup
 
 	passLogToModel bool
 	log            zerolog.Logger
@@ -279,19 +330,88 @@ func (m *Connection) GetTracer() tracer.Tracer {
 }
 
 func (m *Connection) Connect(ctx context.Context) error {
+	// If a previous Close() or Connect() is still in flight, wait for it to finish before
+	// resetting lifecycle state or starting new workers (so wg.Go never races an active wg.Wait).
+	m.wgMu.Lock()
+	for m.closeState != nil || m.connectState != nil {
+		if prevClose := m.closeState; prevClose != nil {
+			m.wgMu.Unlock()
+			select {
+			case <-prevClose.done:
+			case <-ctx.Done():
+				return errors.Wrap(ctx.Err(), "cancelled while waiting for previous close to finish")
+			}
+			m.wgMu.Lock()
+			if m.closeState == prevClose {
+				m.closeState = nil
+			}
+			continue
+		}
+		prevConnect := m.connectState
+		m.wgMu.Unlock()
+		select {
+		case <-prevConnect.done:
+		case <-ctx.Done():
+			return errors.Wrap(ctx.Err(), "cancelled while waiting for previous connect to finish")
+		}
+		m.wgMu.Lock()
+	}
+	connectCtx, connectCancel := context.WithCancel(ctx)
+	cs := &connectState{
+		done:   make(chan struct{}),
+		cancel: connectCancel,
+	}
+	// Claim connectState while keeping closing/consumerClosed as-is so no second Connect or
+	// consumer delivery can start while we wait for any previous session's consumer loop to exit.
+	m.connectState = cs
+	m.wgMu.Unlock()
+
+	defer func() {
+		connectCancel()
+		m.wgMu.Lock()
+		if m.connectState == cs {
+			m.connectState = nil
+		}
+		m.wgMu.Unlock()
+		close(cs.done)
+	}()
+
+	// Wait for any exiting consumer loop from a previous Close() before re-enabling deliveries.
+	m.consumerWg.Wait()
+
+	// Lock order is strictly consumerMu -> wgMu.
+	m.consumerMu.Lock()
+	m.wgMu.Lock()
+	if m.closeState != nil {
+		m.wgMu.Unlock()
+		m.consumerMu.Unlock()
+		return errors.New("connection closed during connect")
+	}
 	// Reset invalidation state before we start a new connection attempt.
 	m.invalidated.Store(false)
 	connectionCtx, cancelConnectionCtx := context.WithCancel(context.WithoutCancel(ctx))
+	opsCtx, cancelOpsCtx := context.WithCancel(context.WithoutCancel(ctx))
+	if m.cancelOpsCtx != nil {
+		m.cancelOpsCtx()
+	}
+	if m.cancelConnectionCtx != nil {
+		m.cancelConnectionCtx()
+	}
+	m.closing = false
+	m.consumerClosed = false
 	m.connectionCtx, m.cancelConnectionCtx = connectionCtx, cancelConnectionCtx
+	m.opsCtx, m.cancelOpsCtx = opsCtx, cancelOpsCtx
+	m.wgMu.Unlock()
+	m.consumerMu.Unlock()
 
 	// Open the UDP Connection
-	err := m.messageCodec.Connect(ctx)
+	err := m.messageCodec.Connect(connectCtx)
 	if err != nil {
 		return m.doSomethingAndClose(func() error { return errors.Wrap(err, "error opening connection") })
 	}
 
 	// Send a search request before connecting to the device.
-	searchResponse, err := m.sendGatewaySearchRequest(ctx)
+	searchResponse, err := m.sendGatewaySearchRequest(connectCtx)
 	if err != nil {
 		return m.doSomethingAndClose(func() error { return errors.Wrap(err, "error discovering device capabilities") })
 	}
@@ -321,7 +441,7 @@ func (m *Connection) Connect(ctx context.Context) error {
 	// Via this connection we then get access to the entire KNX network this Gateway is connected to.
 	if supportsTunneling {
 		// As soon as we got a successful search-response back, send a connection request.
-		connectionResponse, err := m.sendGatewayConnectionRequest(ctx)
+		connectionResponse, err := m.sendGatewayConnectionRequest(connectCtx)
 		if err != nil {
 			return m.doSomethingAndClose(func() error { return errors.Wrap(err, "error connecting to device") })
 		}
@@ -345,7 +465,7 @@ func (m *Connection) Connect(ctx context.Context) error {
 			// handled by any other handler. This is where usually the GroupValueWrite messages
 			// are being handled.
 			m.log.Debug().Msg("Starting tunneling handler")
-			m.wg.Go(func() {
+			if !m.startWorker(func() {
 				defer func() {
 					if err := recover(); err != nil {
 						m.log.Error().
@@ -362,6 +482,10 @@ func (m *Connection) Connect(ctx context.Context) error {
 						m.log.Debug().Msg("Tunneling handler stopped")
 						return
 					case incomingMessage = <-defaultIncomingMessageChannel:
+					}
+					if connectionCtx.Err() != nil {
+						m.log.Debug().Msg("Tunneling handler stopped")
+						return
 					}
 					tunnelingRequest, ok := incomingMessage.(driverModel.TunnelingRequest)
 					if !ok {
@@ -407,7 +531,12 @@ func (m *Connection) Connect(ctx context.Context) error {
 						m.handleIncomingTunnelingRequest(connectionCtx, tunnelingRequest)
 					}
 				}
-			})
+			}) {
+				// Close() started concurrently before the tunneling handler could start:
+				// release the freshly assigned tunnel and tear down the codec.
+				m.releaseTunnel(connectionResponse)
+				return m.doSomethingAndClose(func() error { return errors.New("connection closed during connect") })
+			}
 
 			// Start sending periodic ConnectionStateRequests, otherwise the
 			// gateway will drop the tunneling connection after a while.
@@ -425,6 +554,13 @@ func (m *Connection) Connect(ctx context.Context) error {
 		return m.doSomethingAndClose(func() error { return errors.New("this device doesn't support tunneling") })
 	}
 
+	if m.isClosing() {
+		// Close() started after the tunneling handler started and is waiting on cs.done
+		// to tear down the live tunnel, timer, and codec.
+		cs.connected = true
+		return errors.New("connection closed during connect")
+	}
+	cs.connected = true
 	m.invalidated.Store(false)
 	return nil
 }
@@ -459,6 +595,7 @@ func serviceFamilyName(serviceId driverModel.ServiceId) string {
 
 func (m *Connection) doSomethingAndClose(something func() error) error {
 	err := something()
+	m.stopOperationsContext()
 	m.stopConnectionContext()
 	return errors.Join(err, m.messageCodec.Disconnect())
 }
@@ -467,21 +604,15 @@ func (m *Connection) doSomethingAndClose(something func() error) error {
 // a ConnectionStateRequest to the gateway. Calling it more than once is a no-op.
 func (m *Connection) startConnectionStateTimer() {
 	m.connectionStateLock.Lock()
+	defer m.connectionStateLock.Unlock()
 	if m.connectionStateTimer != nil {
-		m.connectionStateLock.Unlock()
 		return
 	}
 	ticker := time.NewTicker(m.getKeepaliveInterval())
 	quit := make(chan struct{})
 	keepaliveCtx, cancelKeepalive := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	m.connectionStateTimer = ticker
-	m.quitConnectionStateTimer = quit
-	m.cancelKeepalive = cancelKeepalive
-	m.keepaliveDone = done
-	m.connectionStateLock.Unlock()
-
-	m.wg.Go(func() {
+	if !m.startWorker(func() {
 		defer close(done)
 		defer func() {
 			if err := recover(); err != nil {
@@ -500,7 +631,15 @@ func (m *Connection) startConnectionStateTimer() {
 				m.sendKeepalive(keepaliveCtx)
 			}
 		}
-	})
+	}) {
+		ticker.Stop()
+		cancelKeepalive()
+		return
+	}
+	m.connectionStateTimer = ticker
+	m.quitConnectionStateTimer = quit
+	m.cancelKeepalive = cancelKeepalive
+	m.keepaliveDone = done
 }
 
 // getKeepaliveInterval returns the interval the keepalive-ticker runs at.
@@ -527,11 +666,121 @@ func (m *Connection) sendKeepalive(ctx context.Context) {
 	}
 }
 
+// ensureOperationsContextLocked returns the context cancelled at the start of Close to drain
+// in-flight caller operations, creating it lazily if Connect has not run yet (e.g. in tests).
+// Caller must hold m.wgMu.
+func (m *Connection) ensureOperationsContextLocked() context.Context {
+	if m.opsCtx == nil {
+		m.opsCtx, m.cancelOpsCtx = context.WithCancel(context.Background())
+		if m.closing {
+			m.cancelOpsCtx()
+		}
+	}
+	return m.opsCtx
+}
+
+// isClosing reports whether Close has started.
+func (m *Connection) isClosing() bool {
+	m.wgMu.Lock()
+	defer m.wgMu.Unlock()
+	return m.closing
+}
+
+// startWorker runs fn on m.wg unless the connection is closing or closed. Holding m.wgMu across
+// the closing check and wg.Go prevents an Add after Close has entered wg.Wait.
+func (m *Connection) startWorker(fn func()) bool {
+	m.wgMu.Lock()
+	defer m.wgMu.Unlock()
+	if m.closing {
+		return false
+	}
+	m.wg.Go(fn)
+	return true
+}
+
+// enterOperation registers a synchronous caller operation (such as a BrowseQuery) on m.opWg
+// and returns a context that ends when either ctx or the connection's opsCtx does, together with
+// a finish function the caller must defer. Reports false if the connection is closing or closed.
+func (m *Connection) enterOperation(ctx context.Context) (context.Context, func(), bool) {
+	m.wgMu.Lock()
+	defer m.wgMu.Unlock()
+	if m.closing {
+		return nil, nil, false
+	}
+	opsCtx := m.ensureOperationsContextLocked()
+	opCtx, cancel := context.WithCancel(ctx)
+	var stop func() bool
+	if opsCtx.Err() != nil {
+		cancel()
+	} else {
+		stop = context.AfterFunc(opsCtx, cancel)
+	}
+	m.opWg.Add(1)
+	var once sync.Once
+	done := func() {
+		once.Do(func() {
+			if stop != nil {
+				stop()
+			}
+			cancel()
+			m.opWg.Done()
+		})
+	}
+	return opCtx, done, true
+}
+
+// startOperation runs fn on m.opWg with a context that ends when either ctx or the connection's
+// operations context does. It reports false without starting fn if the connection is closing.
+func (m *Connection) startOperation(ctx context.Context, fn func(context.Context)) bool {
+	m.wgMu.Lock()
+	defer m.wgMu.Unlock()
+	if m.closing {
+		return false
+	}
+	opsCtx := m.ensureOperationsContextLocked()
+	opCtx, cancel := context.WithCancel(ctx)
+	var stop func() bool
+	if opsCtx.Err() != nil {
+		cancel()
+	} else {
+		stop = context.AfterFunc(opsCtx, cancel)
+	}
+	m.opWg.Go(func() {
+		defer func() {
+			if stop != nil {
+				stop()
+			}
+			cancel()
+		}()
+		fn(opCtx)
+	})
+	return true
+}
+
+// stopOperationsContext cancels in-flight caller operations during Close.
+func (m *Connection) stopOperationsContext() {
+	m.wgMu.Lock()
+	cancel := m.cancelOpsCtx
+	m.wgMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 // stopConnectionContext ends the work the connection does on its own.
 func (m *Connection) stopConnectionContext() {
-	if m.cancelConnectionCtx != nil {
-		m.cancelConnectionCtx()
+	m.wgMu.Lock()
+	cancel := m.cancelConnectionCtx
+	m.wgMu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
+}
+
+// waitWorkers waits for both caller operations and internal connection workers to finish.
+func (m *Connection) waitWorkers() {
+	m.opWg.Wait()
+	m.wg.Wait()
 }
 
 // stopConnectionStateTimer stops the keepalive-ticker, cancels a ConnectionStateRequest
@@ -556,38 +805,92 @@ func (m *Connection) stopConnectionStateTimer() {
 }
 
 func (m *Connection) Close() error {
-	ctx := context.TODO()
-	ctx, cancelFunc := utils.WithNamedTimeout(ctx, "connection close timeout", m.getRequestTimeout())
-	defer cancelFunc()
-
-	// Stop the connection-state checker and wait for its sender, so no ConnectionStateRequest
-	// is under way when the gateway is told we leave and the codec is disconnected.
-	m.stopConnectionStateTimer()
-
-	// Disconnect from all knx devices we are still connected to.
-	for _, targetAddress := range m.deviceConnectionAddresses() {
-		disconnects := m.DeviceDisconnect(ctx, targetAddress)
-		select {
-		case _ = <-disconnects:
-		case <-ctx.Done():
-			// If we got a timeout here, well just continue the device will just auto disconnect.
-			m.log.Debug().Err(ctx.Err()).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Timeout disconnecting from device")
+	m.wgMu.Lock()
+	if m.closing {
+		state := m.closeState
+		m.wgMu.Unlock()
+		if state != nil {
+			<-state.done
+			return state.err
 		}
+		return nil
+	}
+	state := &closeState{done: make(chan struct{})}
+	m.closing = true
+	m.closeState = state
+	inFlightConnect := m.connectState
+	m.wgMu.Unlock()
+
+	var closeErr error
+	defer func() {
+		state.err = closeErr
+		close(state.done)
+	}()
+
+	// Stop accepting and delivering further subscription events immediately (without waiting on
+	// consumerWg, because a subscription consumer may itself be the caller of Close()).
+	m.stopConsumerLoop()
+
+	// If Connect() is still in flight, cancel it and wait for it to finish before tearing down.
+	skipGatewayDisconnect := false
+	if inFlightConnect != nil {
+		inFlightConnect.cancel()
+		<-inFlightConnect.done
+		skipGatewayDisconnect = !inFlightConnect.connected
 	}
 
-	// Send a disconnect request from the gateway.
-	_, err := m.sendGatewayDisconnectionRequest(ctx)
-	// Whatever the gateway says, the connection is gone.
+	// Stop the connection-state checker and wait for its sender, so no ConnectionStateRequest
+	// is under way while we shut down.
+	m.stopConnectionStateTimer()
+
+	// Cancel and drain all in-flight caller operations before snapshotting DeviceConnections and
+	// disconnecting from the gateway, so no operation can register a device after the snapshot
+	// or send frames after gateway DISCONNECT.
+	m.stopOperationsContext()
+	m.opWg.Wait()
+
+	// Disconnect from all knx devices we are still connected to.
+	deviceDisconnectCtx, cancelDeviceDisconnect := utils.WithNamedTimeout(context.Background(), "device disconnect close timeout", m.getRequestTimeout())
+	defer cancelDeviceDisconnect()
+	for _, targetAddress := range m.deviceConnectionAddresses() {
+		if m.messageCodec == nil {
+			m.removeDeviceConnection(targetAddress)
+			continue
+		}
+		if deviceDisconnectCtx.Err() != nil {
+			// If we got a timeout here, well just continue the device will just auto disconnect.
+			m.log.Debug().Err(deviceDisconnectCtx.Err()).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Timeout disconnecting from device")
+			m.removeDeviceConnection(targetAddress)
+			continue
+		}
+		if _, err := m.sendDeviceDisconnectionRequest(deviceDisconnectCtx, targetAddress); err != nil {
+			m.log.Debug().Err(err).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Error disconnecting from device")
+		}
+		m.removeDeviceConnection(targetAddress)
+	}
+
+	// Send a disconnect request from the gateway on its own fresh timeout so an unresponsive
+	// device T_Disconnect cannot starve the gateway DISCONNECT.
+	var err error
+	if m.messageCodec != nil && !skipGatewayDisconnect {
+		gatewayDisconnectCtx, cancelGatewayDisconnect := utils.WithNamedTimeout(context.Background(), "gateway disconnect timeout", m.getRequestTimeout())
+		defer cancelGatewayDisconnect()
+		_, err = m.sendGatewayDisconnectionRequest(gatewayDisconnectCtx)
+	}
+	// Whatever the gateway says, the connection is gone: stop the tunneling handler and
+	// close the UDP socket / codec workers, then wait for remaining internal workers.
 	m.stopConnectionContext()
-	// Close the UDP socket and stop the codec's workers.
 	var disconnectErr error
 	if m.messageCodec != nil && m.messageCodec.IsRunning() {
 		disconnectErr = m.messageCodec.Disconnect()
 	}
+	m.wg.Wait()
 	if err != nil {
-		return errors.Join(errors.Wrap(err, "got an error while disconnecting"), disconnectErr)
+		closeErr = errors.Join(errors.Wrap(err, "got an error while disconnecting"), disconnectErr)
+	} else {
+		closeErr = disconnectErr
 	}
-	return disconnectErr
+	return closeErr
 }
 
 func (m *Connection) IsConnected() bool {

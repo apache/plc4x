@@ -53,7 +53,7 @@ func NewWriter(connection *Connection, _options ...options.WithOption) Writer {
 // matter if the individual writes succeed, fail or time out.
 func (m Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteRequest) <-chan apiModel.PlcWriteRequestResult {
 	result := make(chan apiModel.PlcWriteRequestResult, 1)
-	m.connection.wg.Go(func() {
+	if !m.connection.startOperation(ctx, func(ctx context.Context) {
 		defer func() {
 			if err := recover(); err != nil {
 				// Without this the caller would wait for a response which never comes.
@@ -72,7 +72,9 @@ func (m Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteRequest
 			spiModel.NewDefaultPlcWriteResponse(writeRequest, responseCodes),
 			nil,
 		))
-	})
+	}) {
+		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.New("connection is closed")))
+	}
 	return result
 }
 

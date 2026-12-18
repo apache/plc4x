@@ -22,6 +22,7 @@ package knxnetip
 import (
 	"context"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -30,12 +31,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi"
 	"github.com/apache/plc4x/plc4go/spi/errors"
+	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/testutils"
 	"github.com/apache/plc4x/plc4go/spi/transports"
 	"github.com/apache/plc4x/plc4go/spi/transports/udp"
+	spiValues "github.com/apache/plc4x/plc4go/spi/values"
 )
 
 // stubCodec is a minimal spi.MessageCodec test double. Only the methods which
@@ -45,6 +49,7 @@ import (
 type stubCodec struct {
 	spi.MessageCodec
 
+	mu                sync.Mutex
 	transportInstance transports.TransportInstance
 	sentRequests      []spi.Message
 	accepts           []spi.AcceptsMessage
@@ -59,12 +64,15 @@ func (s *stubCodec) GetTransportInstance() transports.TransportInstance {
 }
 
 func (s *stubCodec) SendRequest(_ context.Context, _ string, message spi.Message, acceptsMessage spi.AcceptsMessage, handleMessage spi.HandleMessage, handleError spi.HandleError) error {
+	s.mu.Lock()
 	s.sentRequests = append(s.sentRequests, message)
 	s.accepts = append(s.accepts, acceptsMessage)
-	if s.respond == nil {
+	respond := s.respond
+	s.mu.Unlock()
+	if respond == nil {
 		return nil
 	}
-	return s.respond(message, handleMessage, handleError)
+	return respond(message, handleMessage, handleError)
 }
 
 // newStubbedConnection builds a Connection which talks to a stubCodec. The udp
@@ -395,5 +403,1074 @@ func Test_Connection_Close_waitsForTheKeepaliveSender(t *testing.T) {
 
 		assert.True(t, codec.keepaliveEnded.Load(), "Close returned while the keepalive sender was still running")
 		connection.wg.Wait()
+	})
+}
+
+// closeWaitCodec answers DisconnectRequest right away, refuses requests with a done context,
+// and lets a test block a specific interaction (like an unsolicited T_ACK) on a gate channel.
+type closeWaitCodec struct {
+	spi.MessageCodec
+	transportInstance transports.TransportInstance
+
+	ackStarted chan struct{}
+	ackRelease chan struct{}
+	ackDone    atomic.Bool
+}
+
+func (c *closeWaitCodec) GetTransportInstance() transports.TransportInstance {
+	return c.transportInstance
+}
+
+func (c *closeWaitCodec) IsRunning() bool { return false }
+
+func (c *closeWaitCodec) SendRequest(ctx context.Context, interactionInfo string, message spi.Message, _ spi.AcceptsMessage, handleMessage spi.HandleMessage, _ spi.HandleError) error {
+	if err := ctx.Err(); err != nil {
+		return errors.Wrap(err, "Not sending message as context is aborted")
+	}
+	if _, ok := message.(driverModel.DisconnectRequest); ok {
+		return handleMessage(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+	}
+	if interactionInfo == "send_device_ack" && c.ackStarted != nil {
+		close(c.ackStarted)
+		<-c.ackRelease
+		c.ackDone.Store(true)
+	}
+	return nil
+}
+
+// Close did not wait for its wait group: workers on Connection.wg (in-flight device operations,
+// group reads, and incoming tunneling handlers) kept running after Close returned, and operations
+// using context.Background() never even got cancelled.
+func Test_Connection_Close_waitsForAllWorkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		codec := &closeWaitCodec{
+			transportInstance: transportInstance,
+			ackStarted:        make(chan struct{}),
+			ackRelease:        make(chan struct{}),
+		}
+		client := driverModel.NewKnxAddress(1, 1, 250)
+		device := driverModel.NewKnxAddress(1, 1, 5)
+		connection := &Connection{
+			messageCodec:           codec,
+			tagHandler:             NewTagHandler(),
+			valueHandler:           NewValueHandler(),
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       client,
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+
+		// Start an incoming tunneling handler blocked in sendDeviceAck, plus a DeviceConnect
+		// and ReadGroupAddress with uncancelled caller contexts.
+		frame := driverModel.NewTunnelingRequest(
+			driverModel.NewTunnelingRequestDataBlock(1, 0),
+			driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_SYSTEM,
+				false, false, false, 6, 0, device, KnxAddressToByteArray(client),
+				driverModel.NewApduDataContainer(true, 1, driverModel.NewApduDataDeviceDescriptorResponse(0, []byte{0x07, 0xB0})))))
+		connection.handleIncomingTunnelingRequest(t.Context(), frame)
+		<-codec.ackStarted
+
+		connectResults := connection.DeviceConnect(t.Context(), device)
+		usint := driverModel.KnxDatapointType_USINT
+		readResults := connection.ReadGroupAddress(t.Context(), []byte{0x09, 0x01}, &usint)
+		synctest.Wait()
+
+		closeDone := make(chan error, 1)
+		go func() {
+			closeDone <- connection.Close()
+		}()
+		synctest.Wait()
+
+		select {
+		case err := <-closeDone:
+			t.Fatalf("Close returned (%v) while a worker on wg was still running", err)
+		default:
+		}
+
+		close(codec.ackRelease)
+		require.NoError(t, <-closeDone)
+		assert.True(t, codec.ackDone.Load(), "Close must not return until every wg worker has ended")
+
+		connectResult := <-connectResults
+		assert.Error(t, connectResult.err, "in-flight DeviceConnect must fail once the connection closes")
+		readResult := <-readResults
+		assert.Error(t, readResult.err, "in-flight ReadGroupAddress must fail once the connection closes")
+	})
+}
+
+// Starting new workers on Connection.wg concurrently with or after Close must never panic with a
+// WaitGroup reuse error, and every channel-returning operation must still deliver an error result.
+func Test_Connection_Close_guardsAgainstNewWorkersAfterClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		codec := &closeWaitCodec{transportInstance: transportInstance}
+		client := driverModel.NewKnxAddress(1, 1, 250)
+		device := driverModel.NewKnxAddress(1, 1, 5)
+		connection := &Connection{
+			messageCodec:           codec,
+			tagHandler:             NewTagHandler(),
+			valueHandler:           NewValueHandler(),
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       client,
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+
+		// Concurrent Close calls and concurrent operations must not race or panic.
+		var callers sync.WaitGroup
+		callers.Go(func() { _ = connection.Close() })
+		callers.Go(func() { _ = connection.Close() })
+		for range 4 {
+			callers.Go(func() {
+				<-connection.DeviceConnect(t.Context(), device)
+			})
+		}
+		callers.Wait()
+
+		// After Close has returned, every operation fails promptly without spawning on wg.
+		usint := driverModel.KnxDatapointType_USINT
+		assert.Error(t, (<-connection.DeviceConnect(t.Context(), device)).err)
+		assert.Error(t, (<-connection.DeviceDisconnect(t.Context(), device)).err)
+		assert.Error(t, (<-connection.DeviceAuthenticate(t.Context(), device, []byte{1, 2, 3, 4})).err)
+		assert.Error(t, (<-connection.DeviceReadProperty(t.Context(), device, 0, 56, 1, 1)).err)
+		assert.Error(t, (<-connection.DeviceReadPropertyDescriptor(t.Context(), device, 0, 56)).err)
+		assert.Error(t, (<-connection.DeviceReadMemory(t.Context(), device, 0x4000, 1, &usint)).err)
+		assert.Error(t, (<-connection.ReadGroupAddress(t.Context(), []byte{0x09, 0x01}, &usint)).err)
+		assert.Error(t, (<-connection.WriteGroupAddress(t.Context(), []byte{0x09, 0x01}, &usint, spiValues.NewPlcUSINT(1))).err)
+
+		writeReq, err := connection.WriteRequestBuilder().AddTagAddress("g", "1/1/1:USINT", uint8(1)).Build()
+		require.NoError(t, err)
+		assert.Error(t, (<-writeReq.Execute(t.Context())).GetErr())
+
+		connection.startConnectionStateTimer()
+		assert.Nil(t, connection.connectionStateTimer, "startConnectionStateTimer must be a no-op after Close")
+		connection.handleIncomingTunnelingRequest(t.Context(), driverModel.NewTunnelingRequest(
+			driverModel.NewTunnelingRequestDataBlock(1, 0),
+			driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_SYSTEM,
+				false, false, false, 6, 0, device, KnxAddressToByteArray(client),
+				driverModel.NewApduDataContainer(true, 1, driverModel.NewApduDataDeviceDescriptorResponse(0, []byte{0x07, 0xB0}))))))
+	})
+}
+
+// Calling Close() from inside a subscription event consumer used to deadlock because
+// handleIncomingTunnelingRequest ran the consumer synchronously on Connection.wg while Close()
+// waited on Connection.wg.
+func Test_Connection_Close_fromSubscriptionConsumerDoesNotDeadlock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		codec := &closeWaitCodec{transportInstance: transportInstance}
+		client := driverModel.NewKnxAddress(1, 1, 250)
+		device := driverModel.NewKnxAddress(1, 1, 5)
+		connection := &Connection{
+			messageCodec:           codec,
+			options:                map[string][]string{"group-address-num-levels": {"3"}},
+			tagHandler:             NewTagHandler(),
+			valueHandler:           NewValueHandler(),
+			valueCache:             map[uint16][]byte{},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       client,
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+		subscriber := NewSubscriber(connection, options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
+		handles := subscribe(t, connection, subscriber, apiModel.SubscriptionEvent, map[string]string{
+			"switch": "1/2/3:DPT_Switch",
+		})
+
+		closedFromConsumer := make(chan error, 1)
+		handles["switch"].Register(func(_ apiModel.PlcSubscriptionEvent) {
+			closedFromConsumer <- connection.Close()
+		})
+
+		frame := driverModel.NewTunnelingRequest(
+			driverModel.NewTunnelingRequestDataBlock(1, 0),
+			driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_LOW,
+				false, false, true, 6, 0, device, groupAddress123,
+				driverModel.NewApduDataContainer(false, 0, driverModel.NewApduDataGroupValueWrite(1, nil)))))
+		connection.handleIncomingTunnelingRequest(t.Context(), frame)
+
+		require.NoError(t, <-closedFromConsumer)
+		synctest.Wait()
+	})
+}
+
+// Close() must cancel and drain in-flight caller operations (like DeviceConnect) BEFORE snapshotting
+// DeviceConnections and sending T_Disconnect + gateway DISCONNECT, so no in-flight DeviceConnect
+// can register a device after the snapshot or send frames after gateway DISCONNECT.
+func Test_Connection_Close_drainsInFlightDeviceConnectBeforeGatewayDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		device := &browseTestDevice{address: driverModel.NewKnxAddress(1, 1, 5)}
+		connection := newBrowseTestConnection(t, device)
+		var mu sync.Mutex
+		var events []string
+		record := func(event string) {
+			mu.Lock()
+			defer mu.Unlock()
+			events = append(events, event)
+		}
+		baseCodec := connection.messageCodec
+		connection.messageCodec = &funcCodec{
+			MessageCodec: baseCodec,
+			transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+				if _, ok := msg.(driverModel.DisconnectRequest); ok {
+					record("gateway_disconnect")
+					return hm(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+				}
+				if info == "send_device_disconnection_request" {
+					record("device_disconnect")
+				}
+				return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+			},
+		}
+
+		// DeviceConnect confirms T_Connect, registers the device, and blocks waiting on DeviceDescriptor_Read.
+		connectRes := connection.DeviceConnect(t.Context(), device.address)
+		synctest.Wait()
+		require.Equal(t, []string{"T_Connect", "DeviceDescriptor_Read"}, device.requests())
+
+		require.NoError(t, connection.Close())
+		res := <-connectRes
+		assert.Error(t, res.err)
+		_, stillConnected := connection.getDeviceConnection(device.address)
+		assert.False(t, stillConnected, "registered device must be disconnected and removed by Close")
+		mu.Lock()
+		gotEvents := append([]string(nil), events...)
+		mu.Unlock()
+		assert.Equal(t, []string{"device_disconnect", "gateway_disconnect"}, gotEvents,
+			"device T_Disconnect must run after DeviceConnect unwound and before gateway DISCONNECT")
+	})
+}
+
+// funcCodec delegates SendRequest to a test-provided callback and reports IsRunning() == false.
+type funcCodec struct {
+	spi.MessageCodec
+	transport   transports.TransportInstance
+	connectErr  error
+	sendRequest func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error
+}
+
+func (c *funcCodec) GetTransportInstance() transports.TransportInstance { return c.transport }
+func (c *funcCodec) IsRunning() bool                                    { return false }
+func (c *funcCodec) Connect(context.Context) error                      { return c.connectErr }
+func (c *funcCodec) Disconnect() error                                  { return nil }
+func (c *funcCodec) SendRequest(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+	return c.sendRequest(ctx, info, msg, acc, hm, he)
+}
+
+// Connect() called while a previous Close() is still waiting on its WaitGroup must wait for that
+// Close() to complete before resetting lifecycle state or starting new workers.
+func Test_Connection_Connect_waitsForInFlightClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		ackStarted := make(chan struct{})
+		ackRelease := make(chan struct{})
+		connectEntered := make(chan struct{})
+		var closeFinished atomic.Bool
+
+		codec := &funcCodec{
+			transport:  transportInstance,
+			connectErr: errors.New("stop after waiting for close"),
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+				if _, ok := msg.(driverModel.DisconnectRequest); ok {
+					return hm(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+				}
+				if info == "send_device_ack" {
+					close(ackStarted)
+					<-ackRelease
+				}
+				return nil
+			},
+		}
+		client := driverModel.NewKnxAddress(1, 1, 250)
+		device := driverModel.NewKnxAddress(1, 1, 5)
+		connection := &Connection{
+			messageCodec:           codec,
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       client,
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+
+		frame := driverModel.NewTunnelingRequest(
+			driverModel.NewTunnelingRequestDataBlock(1, 0),
+			driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_SYSTEM,
+				false, false, false, 6, 0, device, KnxAddressToByteArray(client),
+				driverModel.NewApduDataContainer(true, 1, driverModel.NewApduDataDeviceDescriptorResponse(0, []byte{0x07, 0xB0})))))
+		connection.handleIncomingTunnelingRequest(t.Context(), frame)
+		<-ackStarted
+
+		closeDone := make(chan error, 1)
+		go func() {
+			err := connection.Close()
+			closeFinished.Store(true)
+			closeDone <- err
+		}()
+		synctest.Wait()
+
+		connectDone := make(chan error, 1)
+		go func() {
+			close(connectEntered)
+			connectDone <- connection.Connect(t.Context())
+		}()
+		<-connectEntered
+		synctest.Wait()
+
+		select {
+		case err := <-connectDone:
+			t.Fatalf("Connect returned (%v) while Close was still waiting on wg", err)
+		default:
+		}
+		assert.False(t, closeFinished.Load())
+
+		close(ackRelease)
+		require.NoError(t, <-closeDone)
+		assert.ErrorContains(t, <-connectDone, "stop after waiting for close")
+	})
+}
+
+// Concurrent and repeat Close() calls must receive the first Close()'s error rather than nil.
+func Test_Connection_Close_propagatesFirstErrorToConcurrentAndRepeatCallers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		disconnectStarted := make(chan struct{})
+		disconnectRelease := make(chan struct{})
+		codec := &funcCodec{
+			transport: transportInstance,
+			sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, _ spi.HandleMessage, _ spi.HandleError) error {
+				if _, ok := msg.(driverModel.DisconnectRequest); ok {
+					close(disconnectStarted)
+					<-disconnectRelease
+					return errors.New("gateway disconnect failed")
+				}
+				return nil
+			},
+		}
+		connection := &Connection{
+			messageCodec:      codec,
+			metadata:          &ConnectionMetadata{},
+			DeviceConnections: map[uint16]*KnxDeviceConnection{},
+			log:               testutils.ProduceTestingLogger(t),
+		}
+
+		err1 := make(chan error, 1)
+		err2 := make(chan error, 1)
+		go func() { err1 <- connection.Close() }()
+		<-disconnectStarted
+		go func() { err2 <- connection.Close() }()
+		synctest.Wait()
+
+		close(disconnectRelease)
+		firstErr := <-err1
+		secondErr := <-err2
+		thirdErr := connection.Close()
+
+		require.ErrorContains(t, firstErr, "gateway disconnect failed")
+		require.ErrorContains(t, secondErr, "gateway disconnect failed")
+		require.ErrorContains(t, thirdErr, "gateway disconnect failed")
+	})
+}
+
+// Concurrent Connect() and Close() must serialize/couple cleanly: Close() cancels an in-flight
+// Connect(), tears down any opened codec/tunnel, and Connect() returns an error instead of
+// returning nil with a leaked socket/tunnel.
+func Test_Connection_Connect_concurrentCloseTearsDownAndReturnsError(t *testing.T) {
+	t.Run("Close cancels Connect during SearchRequest", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			transportInstance := udp.NewTransportInstance(
+				&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+			searchStarted := make(chan struct{})
+			var codecRunning atomic.Bool
+			var disconnectCalls atomic.Int32
+			var gatewayDisconnects atomic.Int32
+			codec := &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(ctx context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, _ spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						close(searchStarted)
+						return nil // waits for ctx.Done()
+					case driverModel.DisconnectRequest:
+						gatewayDisconnects.Add(1)
+						return errors.New("unexpected disconnect")
+					}
+					return nil
+				},
+			}
+			c := &lifecycleCodec{
+				funcCodec:   codec,
+				running:     &codecRunning,
+				disconnects: &disconnectCalls,
+			}
+			connection := &Connection{
+				messageCodec:      c,
+				metadata:          &ConnectionMetadata{},
+				DeviceConnections: map[uint16]*KnxDeviceConnection{},
+				log:               testutils.ProduceTestingLogger(t),
+			}
+
+			connectErr := make(chan error, 1)
+			go func() { connectErr <- connection.Connect(t.Context()) }()
+			<-searchStarted
+
+			require.NoError(t, connection.Close())
+			assert.Error(t, <-connectErr)
+			assert.False(t, codecRunning.Load(), "codec must be disconnected")
+			assert.GreaterOrEqual(t, disconnectCalls.Load(), int32(1))
+			assert.Equal(t, int32(0), gatewayDisconnects.Load(), "no gateway DISCONNECT when no tunnel was opened")
+		})
+	})
+
+	t.Run("Close right after ConnectionResponse releases tunnel and fails Connect", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			transportInstance := udp.NewTransportInstance(
+				&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+			var codecRunning atomic.Bool
+			var disconnectCalls atomic.Int32
+			var gatewayDisconnects atomic.Int32
+			connectRespHook := make(chan struct{})
+			releaseConnectResp := make(chan struct{})
+
+			searchResp := driverModel.NewSearchResponse(
+				driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+				driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+					driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+					driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+				driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+			)
+			connResp := driverModel.NewConnectionResponse(7, driverModel.Status_NO_ERROR,
+				driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+				driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250)),
+			)
+
+			codec := &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(ctx context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						close(connectRespHook)
+						<-releaseConnectResp
+						return hm(connResp)
+					case driverModel.DisconnectRequest:
+						gatewayDisconnects.Add(1)
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			}
+			c := &lifecycleCodec{
+				funcCodec:   codec,
+				running:     &codecRunning,
+				disconnects: &disconnectCalls,
+				incoming:    make(chan spi.Message, 1),
+			}
+			connection := &Connection{
+				messageCodec:             c,
+				metadata:                 &ConnectionMetadata{},
+				DeviceConnections:        map[uint16]*KnxDeviceConnection{},
+				lateConnectResponseGrace: time.Second,
+				log:                      testutils.ProduceTestingLogger(t),
+			}
+
+			connectErr := make(chan error, 1)
+			go func() { connectErr <- connection.Connect(t.Context()) }()
+			<-connectRespHook
+
+			closeErr := make(chan error, 1)
+			go func() { closeErr <- connection.Close() }()
+			synctest.Wait()
+			close(releaseConnectResp)
+
+			require.NoError(t, <-closeErr)
+			assert.Error(t, <-connectErr, "Connect must not return nil after concurrent Close")
+			assert.False(t, codecRunning.Load(), "codec must be disconnected")
+			assert.Equal(t, int32(1), gatewayDisconnects.Load(), "the late-assigned tunnel must be released once")
+		})
+	})
+}
+
+type lifecycleCodec struct {
+	*funcCodec
+	running     *atomic.Bool
+	disconnects *atomic.Int32
+	incoming    chan spi.Message
+}
+
+func (c *lifecycleCodec) IsRunning() bool { return c.running.Load() }
+func (c *lifecycleCodec) Connect(context.Context) error {
+	c.running.Store(true)
+	return nil
+}
+func (c *lifecycleCodec) Disconnect() error {
+	c.running.Store(false)
+	c.disconnects.Add(1)
+	return nil
+}
+func (c *lifecycleCodec) GetDefaultIncomingMessageChannel() chan spi.Message { return c.incoming }
+
+// Reader.Read runs on Connection.opWg with a context linked to opsCtx, so Connection.Close()
+// cancels and drains an in-flight wildcard group-address read instead of letting it loop 256
+// addresses or return OK.
+func Test_Reader_Read_unblocksOnConnectionClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		var groupReadRequests atomic.Int32
+		codec := &funcCodec{
+			transport: transportInstance,
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if _, ok := msg.(driverModel.DisconnectRequest); ok {
+					return hm(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+				}
+				if info == "send_group_address_read_request" {
+					groupReadRequests.Add(1)
+				}
+				return nil // silent bus
+			},
+		}
+		connection := &Connection{
+			messageCodec:           codec,
+			tagHandler:             NewTagHandler(),
+			valueHandler:           NewValueHandler(),
+			valueCache:             map[uint16][]byte{},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       driverModel.NewKnxAddress(1, 1, 250),
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+
+		readReq, err := connection.ReadRequestBuilder().AddTagAddress("all", "1/2/*:DPT_Switch").Build()
+		require.NoError(t, err)
+		readResCh := readReq.Execute(t.Context())
+		synctest.Wait()
+		require.Equal(t, int32(1), groupReadRequests.Load())
+
+		require.NoError(t, connection.Close())
+		readRes := <-readResCh
+		require.NoError(t, readRes.GetErr())
+		assert.Equal(t, apiModel.PlcResponseCode_REQUEST_TIMEOUT, readRes.GetResponse().GetResponseCode("all"))
+		assert.Equal(t, int32(1), groupReadRequests.Load(), "wildcard read must stop immediately on Close, not loop 256 addresses")
+
+		// A new Read after Close must immediately return an error without spawning on opWg.
+		postCloseRes := <-readReq.Execute(t.Context())
+		assert.Error(t, postCloseRes.GetErr())
+	})
+}
+
+// Incoming GroupValueWrite telegrams must be delivered in strict FIFO order on a single serial
+// consumer worker, and Close() called from inside a consumer must return cleanly and stop
+// delivering queued follow-up events.
+func Test_Connection_consumerDeliveryIsOrderedAndCloseSafe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		codec := &closeWaitCodec{transportInstance: transportInstance}
+		client := driverModel.NewKnxAddress(1, 1, 250)
+		device := driverModel.NewKnxAddress(1, 1, 5)
+		connection := &Connection{
+			messageCodec:           codec,
+			options:                map[string][]string{"group-address-num-levels": {"3"}},
+			tagHandler:             NewTagHandler(),
+			valueHandler:           NewValueHandler(),
+			valueCache:             map[uint16][]byte{},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       client,
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+		subscriber := NewSubscriber(connection, options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
+		handles := subscribe(t, connection, subscriber, apiModel.SubscriptionEvent, map[string]string{
+			"val": "1/2/3:USINT",
+		})
+
+		var received []uint8
+		closeErrCh := make(chan error, 1)
+		handles["val"].Register(func(event apiModel.PlcSubscriptionEvent) {
+			v := event.GetValue("val").GetUint8()
+			received = append(received, v)
+			if v == 3 {
+				closeErrCh <- connection.Close()
+			}
+		})
+
+		for v := uint8(1); v <= 5; v++ {
+			frame := driverModel.NewTunnelingRequest(
+				driverModel.NewTunnelingRequestDataBlock(1, v),
+				driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_LOW,
+					false, false, true, 6, 0, device, groupAddress123,
+					driverModel.NewApduDataContainer(false, 0, driverModel.NewApduDataGroupValueWrite(0, []byte{v})))))
+			connection.handleIncomingTunnelingRequest(t.Context(), frame)
+		}
+
+		require.NoError(t, <-closeErrCh)
+		connection.consumerWg.Wait()
+		assert.Equal(t, []uint8{1, 2, 3}, received, "events must arrive in FIFO order and stop once Close() starts")
+	})
+}
+
+// Concurrent DeviceConnect calls to the same address must single-flight so only one T_Connect is
+// sent and no caller ever sees a half-initialized KnxDeviceConnection (zero descriptor/maxApdu).
+func Test_Connection_DeviceConnect_concurrentSingleFlightNoHalfInitializedState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		device := &browseTestDevice{
+			address:     driverModel.NewKnxAddress(1, 1, 5),
+			answersData: true,
+			properties:  map[[3]uint16][]byte{{0, 56, 1}: {0x00, 0x3C}},
+		}
+		connection := newBrowseTestConnection(t, device)
+		descriptorStarted := make(chan struct{})
+		releaseDescriptor := make(chan struct{})
+		baseCodec := connection.messageCodec
+		connection.messageCodec = &funcCodec{
+			MessageCodec: baseCodec,
+			transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+				if info == "send_device_descriptor_read_request" {
+					close(descriptorStarted)
+					<-releaseDescriptor
+				}
+				return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+			},
+		}
+
+		ch1 := connection.DeviceConnect(t.Context(), device.address)
+		<-descriptorStarted
+
+		// While ch1 is mid-initialization, getDeviceConnection must hide the half-built entry
+		// and concurrent DeviceConnect callers must wait instead of returning zero fields.
+		_, visible := connection.getDeviceConnection(device.address)
+		assert.False(t, visible, "half-initialized device connection must not be exposed")
+
+		const extraCallers = 3
+		others := make([]<-chan KnxDeviceConnectResult, extraCallers)
+		for i := range others {
+			others[i] = connection.DeviceConnect(t.Context(), device.address)
+		}
+		synctest.Wait()
+
+		close(releaseDescriptor)
+		res1 := <-ch1
+		require.NoError(t, res1.err)
+		require.NotNil(t, res1.connection)
+		assert.Equal(t, uint16(0x07B0), res1.connection.deviceDescriptor)
+		assert.Equal(t, uint16(60), res1.connection.getMaxApdu())
+
+		for _, ch := range others {
+			res := <-ch
+			require.NoError(t, res.err)
+			assert.Same(t, res1.connection, res.connection)
+			assert.Equal(t, uint16(0x07B0), res.connection.deviceDescriptor)
+			assert.Equal(t, uint16(60), res.connection.getMaxApdu())
+		}
+
+		connects := 0
+		for _, req := range device.requests() {
+			if req == "T_Connect" {
+				connects++
+			}
+		}
+		assert.Equal(t, 1, connects, "concurrent DeviceConnects must single-flight to a single T_Connect")
+		connection.waitWorkers()
+	})
+}
+
+// Cancelling ctx while DeviceConnect is reading PID_DEVICE_MAX_APDULENGTH must abandon/disconnect
+// the device and return ctx.Err() instead of silently defaulting maxApdu to 15 and returning nil.
+func Test_Connection_DeviceConnect_cancelledDuringMaxApduReadAbandonsAndErrors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		device := &browseTestDevice{
+			address:     driverModel.NewKnxAddress(1, 1, 5),
+			answersData: true,
+		}
+		connection := newBrowseTestConnection(t, device)
+		maxApduStarted := make(chan struct{})
+		baseCodec := connection.messageCodec
+		connection.messageCodec = &funcCodec{
+			MessageCodec: baseCodec,
+			transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+				if info == "send_device_property_read_request" {
+					close(maxApduStarted)
+					return nil // silent until ctx cancels
+				}
+				return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+			},
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		resCh := connection.DeviceConnect(ctx, device.address)
+		<-maxApduStarted
+		cancel()
+
+		res := <-resCh
+		assert.ErrorIs(t, res.err, context.Canceled)
+		assert.Nil(t, res.connection)
+		_, connected := connection.getDeviceConnection(device.address)
+		assert.False(t, connected, "abandoned device connection must be removed")
+		assert.Contains(t, device.requests(), "T_Disconnect")
+		connection.waitWorkers()
+	})
+}
+
+// An unresponsive device T_Disconnect burning the device-disconnect timeout must not starve the
+// gateway DISCONNECT_REQUEST, which gets its own fresh bounded timeout context.
+func Test_Connection_Close_gatewayDisconnectGetsFreshTimeoutAfterDeviceTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		var gatewayDisconnectCtxErr error
+		var gatewayDisconnected atomic.Bool
+		codec := &funcCodec{
+			transport: transportInstance,
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				switch msg.(type) {
+				case driverModel.DisconnectRequest:
+					gatewayDisconnectCtxErr = ctx.Err()
+					gatewayDisconnected.Store(true)
+					return hm(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+				default:
+					if info == "send_device_disconnection_request" {
+						return nil // unresponsive device burns deviceDisconnectCtx timeout
+					}
+				}
+				return nil
+			},
+		}
+		connection := &Connection{
+			messageCodec:           codec,
+			options:                map[string][]string{"request-timeout-ms": {"100"}},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       driverModel.NewKnxAddress(1, 1, 250),
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+		connection.addDeviceConnection(&KnxDeviceConnection{address: driverModel.NewKnxAddress(1, 1, 5)})
+
+		require.NoError(t, connection.Close())
+		assert.NoError(t, gatewayDisconnectCtxErr)
+		assert.True(t, gatewayDisconnected.Load(), "gateway DISCONNECT_REQUEST must still run on a fresh timeout")
+	})
+}
+
+// Reconnecting via Connect() after Close() must wait for the old consumer loop to exit and must
+// never allow the old session's loop to drain buffered stale pre-close events once Connect()
+// resets m.closing = false.
+func Test_Connection_consumerLoop_discardsStaleEventsAcrossReconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		searchResp := driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+				driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+			driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+		)
+		connResp := driverModel.NewConnectionResponse(7, driverModel.Status_NO_ERROR,
+			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250)),
+		)
+		var running atomic.Bool
+		var disconnects atomic.Int32
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						return hm(connResp)
+					case driverModel.DisconnectRequest:
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &disconnects,
+			incoming:    make(chan spi.Message, 1),
+		}
+		client := driverModel.NewKnxAddress(1, 1, 250)
+		device := driverModel.NewKnxAddress(1, 1, 5)
+		connection := &Connection{
+			messageCodec:           codec,
+			options:                map[string][]string{"group-address-num-levels": {"3"}},
+			tagHandler:             NewTagHandler(),
+			valueHandler:           NewValueHandler(),
+			valueCache:             map[uint16][]byte{},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       client,
+			CommunicationChannelId: 7,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+		subscriber := NewSubscriber(connection, options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
+		handles := subscribe(t, connection, subscriber, apiModel.SubscriptionEvent, map[string]string{
+			"val": "1/2/3:USINT",
+		})
+
+		firstInConsumer := make(chan struct{})
+		releaseFirst := make(chan struct{})
+		freshDelivered := make(chan struct{})
+		var mu sync.Mutex
+		var received []uint8
+		handles["val"].Register(func(event apiModel.PlcSubscriptionEvent) {
+			v := event.GetValue("val").GetUint8()
+			mu.Lock()
+			received = append(received, v)
+			mu.Unlock()
+			if v == 1 {
+				close(firstInConsumer)
+				<-releaseFirst
+			}
+			if v == 6 {
+				close(freshDelivered)
+			}
+		})
+
+		sendVal := func(v uint8) {
+			frame := driverModel.NewTunnelingRequest(
+				driverModel.NewTunnelingRequestDataBlock(7, v),
+				driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_LOW,
+					false, false, true, 6, 0, device, groupAddress123,
+					driverModel.NewApduDataContainer(false, 0, driverModel.NewApduDataGroupValueWrite(0, []byte{v})))))
+			connection.handleIncomingTunnelingRequest(t.Context(), frame)
+		}
+
+		sendVal(1)
+		<-firstInConsumer
+		// Queue stale events 2..5 while consumer #1 is still running.
+		for v := uint8(2); v <= 5; v++ {
+			sendVal(v)
+		}
+		require.NoError(t, connection.Close())
+
+		// Reconnect concurrently while old consumer #1 is still blocked: Connect must wait for it.
+		reconnectDone := make(chan error, 1)
+		go func() { reconnectDone <- connection.Connect(t.Context()) }()
+		synctest.Wait()
+		select {
+		case err := <-reconnectDone:
+			t.Fatalf("Connect returned (%v) while previous consumer loop was still running", err)
+		default:
+		}
+
+		close(releaseFirst)
+		require.NoError(t, <-reconnectDone)
+
+		// Deliver a fresh post-reconnect event and confirm stale 2..5 were never delivered.
+		sendVal(6)
+		<-freshDelivered
+		require.NoError(t, connection.Close())
+		connection.consumerWg.Wait()
+
+		mu.Lock()
+		got := append([]uint8(nil), received...)
+		mu.Unlock()
+		assert.Equal(t, []uint8{1, 6}, got, "stale pre-close events 2..5 must be discarded even across reconnect")
+	})
+}
+
+// acquireDeviceLease must not steal ownership of an in-flight non-browser DeviceConnect, and a
+// non-browser DeviceConnect must wait for an in-flight browser T_Disconnect before checking
+// DeviceConnections.
+func Test_Connection_deviceLeaseAndConnect_coordinateWithConnectingAndDisconnecting(t *testing.T) {
+	t.Run("acquireDeviceLease respects in-flight non-browser DeviceConnect", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			device := &browseTestDevice{address: driverModel.NewKnxAddress(1, 1, 5), answersData: true}
+			connection := newBrowseTestConnection(t, device)
+			connectStarted := make(chan struct{})
+			releaseConnect := make(chan struct{})
+			baseCodec := connection.messageCodec
+			connection.messageCodec = &funcCodec{
+				MessageCodec: baseCodec,
+				transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+				sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+					if info == "send_device_connection_request" {
+						close(connectStarted)
+						<-releaseConnect
+					}
+					return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+				},
+			}
+
+			// Non-browser caller starts DeviceConnect (deviceConnecting[key] set, DeviceConnections[key] not yet set).
+			nonBrowserRes := connection.DeviceConnect(t.Context(), device.address)
+			<-connectStarted
+
+			// Browser acquires and releases a lease while non-browser DeviceConnect is in flight.
+			browser := NewBrowser(connection, connection.messageCodec, options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
+			require.NoError(t, connection.acquireDeviceLease(t.Context(), device.address))
+			close(releaseConnect)
+			require.NoError(t, (<-nonBrowserRes).err)
+
+			browser.releaseDevice(t.Context(), device.address)
+			_, stillConnected := connection.getDeviceConnection(device.address)
+			assert.True(t, stillConnected, "browser must not disconnect a connection opened by a non-browser caller")
+			assert.NotContains(t, device.requests(), "T_Disconnect")
+			connection.waitWorkers()
+		})
+	})
+
+	t.Run("DeviceConnect waits for in-flight browser T_Disconnect", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			device := &browseTestDevice{address: driverModel.NewKnxAddress(1, 1, 5), answersData: true}
+			connection := newBrowseTestConnection(t, device)
+			disconnectStarted := make(chan struct{})
+			releaseDisconnect := make(chan struct{})
+			baseCodec := connection.messageCodec
+			connection.messageCodec = &funcCodec{
+				MessageCodec: baseCodec,
+				transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+				sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+					if info == "send_device_disconnection_request" {
+						close(disconnectStarted)
+						<-releaseDisconnect
+					}
+					return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+				},
+			}
+
+			browser := NewBrowser(connection, connection.messageCodec, options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
+			require.NoError(t, connection.acquireDeviceLease(t.Context(), device.address))
+			firstConn := (<-connection.DeviceConnect(t.Context(), device.address)).connection
+			require.NotNil(t, firstConn)
+
+			releaseDone := make(chan struct{})
+			go func() {
+				defer close(releaseDone)
+				browser.releaseDevice(t.Context(), device.address)
+			}()
+			<-disconnectStarted
+
+			// Non-browser caller calls DeviceConnect while T_Disconnect is in flight.
+			secondCh := connection.DeviceConnect(t.Context(), device.address)
+			synctest.Wait()
+			select {
+			case res := <-secondCh:
+				t.Fatalf("DeviceConnect returned (%v) while T_Disconnect was still in flight", res)
+			default:
+			}
+
+			close(releaseDisconnect)
+			<-releaseDone
+			secondRes := <-secondCh
+			require.NoError(t, secondRes.err)
+			require.NotNil(t, secondRes.connection)
+			assert.NotSame(t, firstConn, secondRes.connection, "must open a fresh connection after T_Disconnect finishes")
+			connection.waitWorkers()
+		})
+	})
+}
+
+// If Close() cancels an in-flight DeviceDisconnect before T_Disconnect completes, DeviceDisconnect
+// must leave the device registered so Close()'s own device-disconnect loop sends T_Disconnect on
+// its fresh shutdown context.
+func Test_Connection_DeviceDisconnect_abortedByCloseLeavesEntryForClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		device := &browseTestDevice{address: driverModel.NewKnxAddress(1, 1, 5), answersData: true}
+		connection := newBrowseTestConnection(t, device)
+		firstDisconnectBlocked := make(chan struct{})
+		var disconnectAttempts atomic.Int32
+		var closeSentDisconnect atomic.Bool
+		baseCodec := connection.messageCodec
+		connection.messageCodec = &funcCodec{
+			MessageCodec: baseCodec,
+			transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+				if _, ok := msg.(driverModel.DisconnectRequest); ok {
+					return hm(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+				}
+				if info == "send_device_disconnection_request" {
+					if disconnectAttempts.Add(1) == 1 {
+						close(firstDisconnectBlocked)
+						return nil // first attempt stalls until Close cancels opCtx
+					}
+					closeSentDisconnect.Store(true)
+				}
+				return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+			},
+		}
+
+		require.NoError(t, (<-connection.DeviceConnect(t.Context(), device.address)).err)
+		disconnectCh := connection.DeviceDisconnect(t.Context(), device.address)
+		<-firstDisconnectBlocked
+
+		require.NoError(t, connection.Close())
+		assert.Error(t, (<-disconnectCh).err)
+		assert.True(t, closeSentDisconnect.Load(), "Close() must still send T_Disconnect when the earlier DeviceDisconnect was aborted")
+		_, stillConnected := connection.getDeviceConnection(device.address)
+		assert.False(t, stillConnected)
+	})
+}
+
+// Concurrent DeviceReadMemory calls shrinking maxApdu on short device replies must be race-free.
+func Test_Connection_DeviceReadMemory_concurrentMaxApduUpdateIsRaceFree(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		address := driverModel.NewKnxAddress(1, 1, 5)
+		device := &browseTestDevice{
+			address:     address,
+			answersData: true,
+			properties:  map[[3]uint16][]byte{{0, 56, 1}: {0x00, 0x3C}}, // maxApdu 60
+		}
+		connection := newBrowseTestConnection(t, device)
+		baseCodec := connection.messageCodec
+		client := connection.ClientKnxAddress
+		connection.messageCodec = &funcCodec{
+			MessageCodec: baseCodec,
+			transport:    baseCodec.(spi.TransportInstanceExposer).GetTransportInstance(),
+			sendRequest: func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
+				if info == "send_device_memory_read_request" {
+					tr := msg.(driverModel.TunnelingRequest)
+					ext := tr.GetCemi().(driverModel.LDataReq).GetDataFrame().(driverModel.LDataExtended)
+					dc := ext.GetApdu().(driverModel.ApduDataContainer)
+					mr := dc.GetDataApdu().(driverModel.ApduDataMemoryRead)
+					// Always return at most 2 bytes to force maxApdu shrinking concurrently.
+					n := min(int(mr.GetNumBytes()), 2)
+					resp := driverModel.NewTunnelingRequest(
+						driverModel.NewTunnelingRequestDataBlock(1, 0),
+						driverModel.NewLDataInd(0, nil, driverModel.NewLDataExtended(true, true, driverModel.CEMIPriority_SYSTEM,
+							false, false, false, 6, 0, address, KnxAddressToByteArray(client),
+							driverModel.NewApduDataContainer(true, dc.GetCounter(),
+								driverModel.NewApduDataMemoryResponse(mr.GetAddress(), make([]byte, n))))))
+					return hm(resp)
+				}
+				return baseCodec.SendRequest(ctx, info, msg, acc, hm, he)
+			},
+		}
+
+		require.NoError(t, (<-connection.DeviceConnect(t.Context(), address)).err)
+		usint := driverModel.KnxDatapointType_USINT
+		r1 := connection.DeviceReadMemory(t.Context(), address, 0x4000, 4, &usint)
+		r2 := connection.DeviceReadMemory(t.Context(), address, 0x4010, 4, &usint)
+		require.NoError(t, (<-r1).err)
+		require.NoError(t, (<-r2).err)
+		conn, ok := connection.getDeviceConnection(address)
+		require.True(t, ok)
+		assert.Equal(t, uint16(5), conn.getMaxApdu())
+		connection.waitWorkers()
 	})
 }

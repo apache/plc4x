@@ -119,7 +119,7 @@ func Test_Connection_DeviceConnect_existingDevice(t *testing.T) {
 	case result := <-connection.DeviceConnect(ctx, driverModel.NewKnxAddress(1, 1, 5)):
 		require.NoError(t, result.err)
 		assert.Equal(t, uint16(0x07B0), result.connection.deviceDescriptor)
-		assert.Equal(t, uint16(15), result.connection.maxApdu)
+		assert.Equal(t, uint16(15), result.connection.getMaxApdu())
 	case <-ctx.Done():
 		t.Fatal("DeviceConnect did not complete")
 	}

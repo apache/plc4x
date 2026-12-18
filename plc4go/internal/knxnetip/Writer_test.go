@@ -122,7 +122,7 @@ func newWriterConnection(t *testing.T, connectionOptions map[string][]string, re
 	connection.CommunicationChannelId = testCommunicationChannelId
 	connection.ClientKnxAddress = driverModel.NewKnxAddress(1, 1, 1)
 	connection.SequenceCounter = -1
-	t.Cleanup(connection.wg.Wait)
+	t.Cleanup(connection.waitWorkers)
 	return connection, codec
 }
 

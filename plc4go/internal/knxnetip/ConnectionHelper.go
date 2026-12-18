@@ -59,78 +59,168 @@ func (m *Connection) castIpToKnxAddress(ip net.IP) driverModel.IPAddress {
 }
 
 func (m *Connection) handleIncomingTunnelingRequest(ctx context.Context, tunnelingRequest driverModel.TunnelingRequest) {
-	m.wg.Go(func() {
-		defer func() {
-			if err := recover(); err != nil {
-				m.log.Error().
-					Str("stack", string(debug.Stack())).
-					Interface("err", err).
-					Msg("panic-ed")
+	lDataInd, ok := tunnelingRequest.GetCemi().(driverModel.LDataInd)
+	if !ok {
+		return
+	}
+	dataFrame, ok := lDataInd.GetDataFrame().(driverModel.LDataExtended)
+	if !ok {
+		m.log.Info().Msg("Unknown unhandled message.")
+		return
+	}
+	switch apdu := dataFrame.GetApdu().(type) {
+	case driverModel.ApduDataContainer:
+		switch dataApdu := apdu.GetDataApdu().(type) {
+		case driverModel.ApduDataGroupValueWrite:
+			destinationAddress := dataFrame.GetDestinationAddress()
+			if destinationAddress == nil {
+				return
 			}
-		}()
-		lDataInd, ok := tunnelingRequest.GetCemi().(driverModel.LDataInd)
-		if !ok {
-			return
-		}
-		var destinationAddress []byte
-		switch lDataInd.GetDataFrame().(type) {
-		case driverModel.LDataExtended:
-			dataFrame := lDataInd.GetDataFrame().(driverModel.LDataExtended)
-			destinationAddress = dataFrame.GetDestinationAddress()
-			switch dataFrame.GetApdu().(type) {
-			case driverModel.ApduDataContainer:
-				container := dataFrame.GetApdu().(driverModel.ApduDataContainer)
-				switch container.GetDataApdu().(type) {
-				case driverModel.ApduDataGroupValueWrite:
-					groupValueWrite := container.GetDataApdu().(driverModel.ApduDataGroupValueWrite)
-					if destinationAddress == nil {
-						return
-					}
-					var payload []byte
-					// int 6 in the mspec: the read buffer sign-extends it, the payload wants the 6 bits only.
-					payload = append(payload, byte(groupValueWrite.GetDataFirstByte())&0x3F)
-					payload = append(payload, groupValueWrite.GetData()...)
+			var payload []byte
+			// int 6 in the mspec: the read buffer sign-extends it, the payload wants the 6 bits only.
+			payload = append(payload, byte(dataApdu.GetDataFirstByte())&0x3F)
+			payload = append(payload, dataApdu.GetData()...)
 
-					m.handleValueCacheUpdate(ctx, destinationAddress, payload)
-				default:
-					// A T_Data_Connected to us (numbered data, on a transport layer connection)
-					// has to be acknowledged, also one nobody waits for, e.g. a response the
-					// device repeats because our T_ACK got lost. Nothing else is acknowledged:
-					// not a T_Data_Individual, and not a group telegram (KNX 3/3/4).
-					if dataFrame.GetGroupAddress() || !container.GetNumbered() {
-						return
-					}
-					ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
-					targetAddress := ByteArrayToKnxAddress(ctxForModel, dataFrame.GetDestinationAddress())
-					if knxAddressEqual(targetAddress, m.ClientKnxAddress) {
-						m.log.Info().Msg("Acknowleding an unhandled data message.")
-						_ = m.sendDeviceAck(ctx, dataFrame.GetSourceAddress(), dataFrame.GetApdu().GetCounter(), func(err error) {})
-					}
-				}
-			case driverModel.ApduControlContainer:
-				// Control PDUs (T_Connect, T_Disconnect, T_ACK, T_NAK) are never acknowledged:
-				// a T_ACK answering the device's T_ACK would acknowledge a response it may not
-				// even have sent yet.
+			// Update the value cache and enqueue onto the serial consumer worker synchronously
+			// to preserve telegram arrival order without spawning a goroutine per telegram.
+			changed := m.updateValueCache(destinationAddress, payload)
+			if subscribers := m.getSubscribers(); len(subscribers) > 0 {
+				m.dispatchSubscribers(ctx, subscribers, destinationAddress, payload, changed)
 			}
 		default:
-			m.log.Info().Msg("Unknown unhandled message.")
+			// A T_Data_Connected to us (numbered data, on a transport layer connection)
+			// has to be acknowledged, also one nobody waits for, e.g. a response the
+			// device repeats because our T_ACK got lost. Nothing else is acknowledged:
+			// not a T_Data_Individual, and not a group telegram (KNX 3/3/4).
+			if dataFrame.GetGroupAddress() || !apdu.GetNumbered() {
+				return
+			}
+			m.startWorker(func() {
+				defer func() {
+					if err := recover(); err != nil {
+						m.log.Error().
+							Str("stack", string(debug.Stack())).
+							Interface("err", err).
+							Msg("panic-ed")
+					}
+				}()
+				ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
+				targetAddress := ByteArrayToKnxAddress(ctxForModel, dataFrame.GetDestinationAddress())
+				if knxAddressEqual(targetAddress, m.ClientKnxAddress) {
+					m.log.Info().Msg("Acknowleding an unhandled data message.")
+					_ = m.sendDeviceAck(ctx, dataFrame.GetSourceAddress(), dataFrame.GetApdu().GetCounter(), func(err error) {})
+				}
+			})
 		}
-	})
+	case driverModel.ApduControlContainer:
+		// Control PDUs (T_Connect, T_Disconnect, T_ACK, T_NAK) are never acknowledged:
+		// a T_ACK answering the device's T_ACK would acknowledge a response it may not
+		// even have sent yet.
+	}
 }
 
-func (m *Connection) handleValueCacheUpdate(ctx context.Context, destinationAddress []byte, payload []byte) {
+func (m *Connection) updateValueCache(destinationAddress []byte, payload []byte) bool {
 	addressData := uint16(destinationAddress[0])<<8 | (uint16(destinationAddress[1]) & 0xFF)
 
 	m.valueCacheMutex.RLock()
 	val, ok := m.valueCache[addressData]
 	m.valueCacheMutex.RUnlock()
-	changed := false
 	if !ok || !m.sliceEqual(val, payload) {
 		m.valueCacheMutex.Lock()
 		m.valueCache[addressData] = payload
 		m.valueCacheMutex.Unlock()
-		changed = true
+		return true
 	}
+	return false
+}
+
+const consumerQueueSize = 256
+
+// dispatchSubscribers enqueues a group-value change onto the single serial subscription consumer
+// worker off m.wg so events arrive in order without unbounded per-telegram goroutines, and so a
+// consumer calling Connection.Close() never deadlocks waiting for itself.
+func (m *Connection) dispatchSubscribers(ctx context.Context, subscribers []*Subscriber, destinationAddress []byte, payload []byte, changed bool) {
+	m.consumerMu.Lock()
+	defer m.consumerMu.Unlock()
+	if m.consumerClosed {
+		return
+	}
+	if m.consumerSession == nil {
+		session := &consumerSession{
+			queue: make(chan subscriberDelivery, consumerQueueSize),
+			stop:  make(chan struct{}),
+		}
+		m.consumerSession = session
+		m.consumerWg.Go(func() {
+			m.runConsumerLoop(session)
+		})
+	}
+	select {
+	case m.consumerSession.queue <- subscriberDelivery{
+		ctx:                ctx,
+		subscribers:        subscribers,
+		destinationAddress: destinationAddress,
+		payload:            payload,
+		changed:            changed,
+	}:
+	default:
+		m.log.Warn().Msg("Dropping subscription event: consumer queue full")
+	}
+}
+
+func (m *Connection) runConsumerLoop(session *consumerSession) {
+	for {
+		select {
+		case <-session.stop:
+			return
+		default:
+		}
+		select {
+		case <-session.stop:
+			return
+		case delivery, ok := <-session.queue:
+			if !ok {
+				return
+			}
+			select {
+			case <-session.stop:
+				return
+			default:
+			}
+			func() {
+				defer func() {
+					if err := recover(); err != nil {
+						m.log.Error().
+							Str("stack", string(debug.Stack())).
+							Interface("err", err).
+							Msg("panic-ed")
+					}
+				}()
+				for _, subscriber := range delivery.subscribers {
+					subscriber.handleValueChange(delivery.ctx, delivery.destinationAddress, delivery.payload, delivery.changed)
+				}
+			}()
+		}
+	}
+}
+
+// stopConsumerLoop closes the subscription delivery session so no further events are accepted and
+// the serial consumer worker exits as soon as any currently executing consumer callback returns,
+// discarding queued pre-close events even if Connect() later reopens the connection.
+// Close() deliberately does not wait for consumerWg because a consumer may itself call Close().
+func (m *Connection) stopConsumerLoop() {
+	m.consumerMu.Lock()
+	m.consumerClosed = true
+	if m.consumerSession != nil {
+		close(m.consumerSession.stop)
+		close(m.consumerSession.queue)
+		m.consumerSession = nil
+	}
+	m.consumerMu.Unlock()
+}
+
+func (m *Connection) handleValueCacheUpdate(ctx context.Context, destinationAddress []byte, payload []byte) {
+	changed := m.updateValueCache(destinationAddress, payload)
 	for _, subscriber := range m.getSubscribers() {
 		subscriber.handleValueChange(ctx, destinationAddress, payload, changed)
 	}
@@ -251,11 +341,31 @@ func knxAddressKey(address driverModel.KnxAddress) uint16 {
 	return uint16(address.GetMainGroup()&0x0F)<<12 | uint16(address.GetMiddleGroup()&0x0F)<<8 | uint16(address.GetSubGroup())
 }
 
-// getDeviceConnection returns the transport layer connection to the device at the given address.
+// getDeviceConnection returns the fully initialized transport layer connection to the device at
+// the given address. While a DeviceConnect is still initializing that device, it reports false so
+// concurrent callers wait on single-flight DeviceConnect instead of seeing zero descriptor/maxApdu.
 func (m *Connection) getDeviceConnection(address driverModel.KnxAddress) (*KnxDeviceConnection, bool) {
 	m.Lock()
 	defer m.Unlock()
-	connection, ok := m.DeviceConnections[knxAddressKey(address)]
+	key := knxAddressKey(address)
+	if m.deviceConnecting[key] != nil {
+		return nil, false
+	}
+	connection, ok := m.DeviceConnections[key]
+	return connection, ok
+}
+
+// getReadyDeviceConnection returns the transport layer connection to address only when it is
+// neither mid-connect nor mid-disconnect, so callers fall through to DeviceConnect to wait for
+// an in-flight T_Disconnect to complete instead of reusing a closing connection.
+func (m *Connection) getReadyDeviceConnection(address driverModel.KnxAddress) (*KnxDeviceConnection, bool) {
+	m.Lock()
+	defer m.Unlock()
+	key := knxAddressKey(address)
+	if m.deviceConnecting[key] != nil || m.deviceDisconnecting[key] != nil {
+		return nil, false
+	}
+	connection, ok := m.DeviceConnections[key]
 	return connection, ok
 }
 
@@ -270,7 +380,12 @@ func (m *Connection) addDeviceConnection(connection *KnxDeviceConnection) {
 func (m *Connection) removeDeviceConnection(address driverModel.KnxAddress) {
 	m.Lock()
 	defer m.Unlock()
-	delete(m.DeviceConnections, knxAddressKey(address))
+	key := knxAddressKey(address)
+	delete(m.DeviceConnections, key)
+	if m.deviceLeases[key] > 0 {
+		// Any connection re-established while a browser lease is active belongs to the browser.
+		m.deviceOwnedByBrowser[key] = true
+	}
 }
 
 // removeOwnDeviceConnection forgets the given connection to the device at the given address, a nil
@@ -279,12 +394,84 @@ func (m *Connection) removeDeviceConnection(address driverModel.KnxAddress) {
 func (m *Connection) removeOwnDeviceConnection(address driverModel.KnxAddress, connection *KnxDeviceConnection) bool {
 	m.Lock()
 	defer m.Unlock()
-	registered, ok := m.DeviceConnections[knxAddressKey(address)]
+	key := knxAddressKey(address)
+	registered, ok := m.DeviceConnections[key]
 	if ok && registered != connection {
 		return false
 	}
-	delete(m.DeviceConnections, knxAddressKey(address))
+	delete(m.DeviceConnections, key)
+	if m.deviceLeases[key] > 0 {
+		m.deviceOwnedByBrowser[key] = true
+	}
 	return true
+}
+
+// acquireDeviceLease records an active browser user of the device at address. Nested or concurrent
+// browse queries share one transport layer connection; only the last holder to release disconnects
+// it, and only if the browser (rather than a prior caller) opened that connection. If a previous
+// release is currently disconnecting that device, acquireDeviceLease waits for it to finish first.
+func (m *Connection) acquireDeviceLease(ctx context.Context, address driverModel.KnxAddress) error {
+	key := knxAddressKey(address)
+	for {
+		m.Lock()
+		if ch := m.deviceDisconnecting[key]; ch != nil {
+			m.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		if m.deviceLeases == nil {
+			m.deviceLeases = map[uint16]int{}
+			m.deviceOwnedByBrowser = map[uint16]bool{}
+		}
+		if m.deviceLeases[key] == 0 {
+			_, alreadyConnected := m.DeviceConnections[key]
+			_, alreadyConnecting := m.deviceConnecting[key]
+			m.deviceOwnedByBrowser[key] = !alreadyConnected && !alreadyConnecting
+		}
+		m.deviceLeases[key]++
+		m.Unlock()
+		return nil
+	}
+}
+
+// releaseDeviceLease drops one browser lease for address and reports whether the caller was the
+// last browser holder of a browser-opened connection and should now send T_Disconnect. When it
+// returns true, the caller must invoke the returned finish function after DeviceDisconnect returns
+// so any concurrent acquireDeviceLease waiting for that disconnect can proceed.
+func (m *Connection) releaseDeviceLease(address driverModel.KnxAddress) (bool, func()) {
+	m.Lock()
+	defer m.Unlock()
+	key := knxAddressKey(address)
+	if m.deviceLeases[key] > 1 {
+		m.deviceLeases[key]--
+		return false, nil
+	}
+	delete(m.deviceLeases, key)
+	owned := m.deviceOwnedByBrowser[key]
+	delete(m.deviceOwnedByBrowser, key)
+	if !owned {
+		return false, nil
+	}
+	if _, connected := m.DeviceConnections[key]; !connected {
+		return false, nil
+	}
+	if m.deviceDisconnecting == nil {
+		m.deviceDisconnecting = map[uint16]chan struct{}{}
+	}
+	done := make(chan struct{})
+	m.deviceDisconnecting[key] = done
+	return true, func() {
+		m.Lock()
+		if m.deviceDisconnecting[key] == done {
+			delete(m.deviceDisconnecting, key)
+		}
+		m.Unlock()
+		close(done)
+	}
 }
 
 // deviceConnectionAddresses returns the addresses of all devices with a transport layer connection.
