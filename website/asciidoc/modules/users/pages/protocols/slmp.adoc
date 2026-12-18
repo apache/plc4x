@@ -24,9 +24,10 @@ is used by Mitsubishi Electric MELSEC PLCs such as the iQ-R, iQ-F, Q and L serie
 
 The driver communicates using binary 3E frames over TCP.
 
-Both the Go and Java drivers address the word devices D, W and R only. This is the
-driver's deliberate scope, not an unfinished port: the bit devices (M, X, Y, B) and the
-wider MELSEC command set are not implemented in either language.
+Both the Go and Java drivers address the word devices D, W and R only. This is
+the drivers' deliberate scope, not an unfinished port: the bit devices (M, X, Y, B) and the
+wider MELSEC command set are not implemented in either language. The C# driver additionally
+accepts the bit devices M, X, Y and B, which require the `BOOL` type.
 
 == Supported Operations
 
@@ -35,14 +36,17 @@ wider MELSEC command set are not implemented in either language.
 |Name |Value |Description
 
 |
-2+| `read`
+| `read`
+| C#, Go and Java.
 
 |
-2+| `write`
+| `write`
+| C#, Go and Java.
 
 |
-2+| `subscribe` (polling-emulated only - SLMP has no native push mechanism, so a
-subscription is really a periodic read under the hood)
+| `subscribe`
+| C#, Go and Java. Polling-emulated only - SLMP has no native push mechanism, so a
+subscription is really a periodic read under the hood.
 |===
 
 == Connection String
@@ -63,9 +67,10 @@ include::partial$slmp.adoc[]
 
 == Tag Addresses
 
-Addressing is implemented in Go and Java. Both address the word devices D, W and R
-only. See the xref:protocols/index.adoc[protocol support matrix] for what each
-implementation does.
+Addressing is implemented in C#, Go and Java. The Go and Java drivers address the
+word devices D, W and R only; the C# driver additionally accepts the bit devices M, X,
+Y and B (as `BOOL`). See the xref:protocols/index.adoc[protocol support matrix] for
+what each implementation does.
 
 === General Format
 
@@ -87,7 +92,8 @@ If no selection is given, a single element is assumed.
 
 === Devices
 
-The following word devices are supported:
+The following word devices are supported (the C# driver additionally accepts the
+bit devices M, X, Y and B, which require `BOOL`):
 
 - `D` (data register, decimal address)
 - `R` (file register, decimal address)
