@@ -52,8 +52,11 @@ against.
 
 |===
 
-The Go driver works over an unencrypted channel only (`security-policy=None`), does not browse,
-and does not chunk messages - a request or response that exceeds one chunk fails.
+The Go driver works over an unencrypted channel by default (`security-policy=None`); other
+security policies are refused unless the explicit `allow-unverified-security-policies=true`
+option is set, in which case server certificates and message signatures are still not verified.
+It does not browse, and it does not chunk messages - a request or response that exceeds one
+chunk is discarded.
 
 == Connection String
 
@@ -77,8 +80,8 @@ include::partial$opcua.adoc[]
 
 == Tag Addresses
 
-Addressing is implemented in Java. The Go driver works over an unencrypted channel only and does
-not browse. See the xref:protocols/index.adoc[protocol support matrix] for what each
+Addressing is implemented in Java. The Go driver works over an unencrypted channel by default
+and does not browse. See the xref:protocols/index.adoc[protocol support matrix] for what each
 implementation does.
 
 === General Format
@@ -321,8 +324,9 @@ returns its own limits (`Acknowledge` for the supplied `Hello` call), the driver
 these - taking the minimum of the local receive and remote send buffer sizes, and likewise the
 minimum of the local send and remote receive buffer sizes.
 
-Usual values for `encoding.send-buffer-size` and `encoding.receive-buffer-size` on PLC devices
-remain at 8196 bytes.
+If the user has not set them, the client-side limits default to 65535 bytes each for
+`encoding.send-buffer-size` and `encoding.receive-buffer-size`, 2097152 bytes for
+`encoding.max-message-size`, and 64 for `encoding.max-chunk-count`.
 
 NOTE: Due to a lack of complete implementation of negotiation and chunking logic, the OPC UA
 driver prior to the Apache PLC4X 0.11 release could supply calls exceeding server limits.

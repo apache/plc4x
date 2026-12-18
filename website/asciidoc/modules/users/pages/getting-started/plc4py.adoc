@@ -33,11 +33,18 @@ Navigate to the plc4py directory and run. This will install plc4py in your globa
 
 You now should be able to use PLC4Py in your application. A minimal example is shown below.
 
+NOTE: If you don't have a real PLC at hand, see the xref:virtual-modbus.adoc[Virtual Modbus PLC] page for how to set up a virtual Modbus slave to try this out against.
+
 ----
 import asyncio
+import logging
 from plc4py.PlcDriverManager import PlcDriverManager
+from plc4py.api.value.PlcValue import PlcResponseCode
 
-connection_string = "modbus://127.0.0.1:5020"
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+connection_string = "modbus://127.0.0.1:502"
 driver_manager = PlcDriverManager()
 
 async def communicate_with_plc():
@@ -69,7 +76,7 @@ PLC4X generally supports a very limited set of functions, which is not due to th
 The basic functions supported by PLCs and therefore supported by PLC4X are:
 
 * Discover Devices (Not yet available for PLC4Py)
-* List resources in the PLC
+* List resources in the PLC (browsing, currently only implemented by the UMAS driver in PLC4Py)
 * Read data
 * Write data
 * Subscribe for data (Not yet available for PLC4Py)
@@ -102,23 +109,29 @@ This is done by getting a `ReadRequestBuilder`:
 # - Give the single item requested an alias name
 with connection.read_request_builder() as builder:
     builder.add_item("Random Tag 1", "4x00001[10]")
+    request1 = builder.build()
+
+with connection.read_request_builder() as builder:
     builder.add_item("Random Tag 2", "4x00011")
-    request = builder.build()
+    request2 = builder.build()
 ----
+
+NOTE: The Modbus driver currently only supports a single tag per request, so each tag gets its own request as shown above.
 
 So, as you can see, you prepare a request, by adding tag addresses to the request and in the end by calling the `build` method.
 
-If you are using the `BrowseApi` you might also have been provided with `Tag` objects. In that case simply use `add_tag` and
+If you already have `PlcTag` objects (for example from a browse response), you can also use `add_tag` to
 pass in the `PlcTag` object instead of the address string.
 
 The request is sent to the PLC by issuing the `execute` method on the request object:
 
 ----
 try:
-    response = await connection.execute(request)
-except TimeOutException:
+    response = await connection.execute(request1)
+    response = await connection.execute(request2)
+except asyncio.TimeoutError:
     # Handle timeout error
-except ...
+except Exception:
     # Handle all your other errors
 
 ----
@@ -132,19 +145,20 @@ The following example will demonstrate some of the options you have:
 
 ----
 for tag_name in response.tag_names:
-    if response.tags[tag_name].response_code == PlcResponseCode.OK:
-        num_values: int = len(response.tags[tag_name].value)
+    tag = response.tags[tag_name]
+    if tag.response_code == PlcResponseCode.OK:
+        num_values: int = len(tag.value)
         # If it's just one element, output just one single line.
         if num_values == 1:
-            logger.info("Value[" + tag_name + "]: " + response.tags[tag_name].value)
+            logger.info(f"Value[{tag_name}]: {tag.value.value}")
         else:
             # If it's more than one element, output each in a single row.
-            logger.info("Value[" + tag_name + "]:")
-            for i in response.tags[tag_name].value.get_list():
-                logger.info(" - " + str(i))
+            logger.info(f"Value[{tag_name}]:")
+            for i in tag.value.get_list():
+                logger.info(f" - {i.value}")
     else:
-        # Something went wrong, to output an error message instead.
-        logger.error("Error[" + tag_name + "]: " + response.tags[tag_name].name())
+        # Something went wrong, so output an error message instead.
+        logger.error(f"Error[{tag_name}]: {tag.response_code.name}")
 ----
 
 In the for-loop, we are demonstrating how the user can iterate over the tag aliases in the response.
@@ -164,10 +178,10 @@ If this is `PlcResponseCode.OK`, everything is ok, however it could be one of th
 
 Assuming the return code was `OK`, we can continue accessing the data.
 
-As all PlcValue items support the len property, the user can check how many items of a given type are returned
-by calling len(response.tags[tag_name].value)
+As all PlcValue items support `len()`, the user can check how many items of a given type are returned
+by calling `len(response.tags[tag_name].value)`
 
-You can then treat the values in the PlcList as a list using response.tags[tag_name].value.get_list()
+You can then treat the values in the PlcList as a list using `response.tags[tag_name].value.get_list()`
 
 
 === Writing Data
@@ -177,32 +191,38 @@ In general the structure of code for writing data is extremely similar to that o
 So first it is advisable to check if this connection is even able to write data:
 
 ----
-// Check if this connection support writing of data.
-if not plc_connection.is_write_supported():
-  logger.error("This connection doesn't support writing.")
+# Check if this connection supports writing of data.
+if not connection.is_write_supported():
+    logger.error("This connection doesn't support writing.")
 
 ----
 
-As soon as we are sure that we can write, we create a new `PlcWriteRequest.Builder`:
+As soon as we are sure that we can write, we create a new write request. The value types (such as `PlcINT` and `PlcList`)
+are available from `plc4py.spi.values.PlcValues`, for example via `from plc4py.spi.values.PlcValues import PlcINT, PlcList`:
 
 ----
-// Create a new write request:
-// - Give the single item requested an alias name
-// - Pass in the data you want to write (for arrays, pass in a list of values)
+# Create a new write request:
+# - Give the single item requested an alias name
+# - Pass in the data you want to write (for arrays, pass in a list of values)
 with connection.write_request_builder() as builder:
     builder.add_item("Random Tag 1", "4x00001[2]", PlcList([PlcINT(1), PlcINT(2)]))
+    request1 = builder.build()
+
+with connection.write_request_builder() as builder:
     builder.add_item("Random Tag 2", "4x00011", PlcINT(1))
-    request = builder.build()
+    request2 = builder.build()
 ----
 
+NOTE: The Modbus driver currently only supports writing a single tag per request, so each tag gets its own write request as shown above.
 The same way read requests are sent to the PLC by issuing the `execute` method on the request object:
 
 ----
 try:
-    response = await connection.execute(request)
-except TimeOutException:
+    response = await connection.execute(request1)
+    response = await connection.execute(request2)
+except asyncio.TimeoutError:
     # Handle timeout error
-except ...
+except Exception:
     # Handle all your other errors
 ----
 
@@ -211,10 +231,10 @@ As we don't have to process the data itself, for the write request, it's enough 
 ----
 for tag_name in response.tag_names:
     if response.tags[tag_name].response_code == PlcResponseCode.OK:
-        logger.info("Value[" + tag_name + "]: updated");
+        logger.info(f"Value[{tag_name}]: updated")
     else:
-        # Something went wrong, to output an error message instead.
-        logger.error("Error[" + tag_name + "]: " + response.tags[tag_name].name())
+        # Something went wrong, so output an error message instead.
+        logger.error(f"Error[{tag_name}]: {response.tags[tag_name].response_code.name}")
 ----
 
 === Subscribing to Data
