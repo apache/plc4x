@@ -84,8 +84,7 @@ The Java driver caps the pin number itself at 3 digits (0-999, `FirmataTag.ADDRE
 `\d{1,3}`), and separately caps the address plus selection at the 256 pins the protocol can name
 on the wire (`FirmataTag.PIN_COUNT`). The Go driver's ported pattern uses an unbounded `\d+` for
 the pin number itself (`plc4go/internal/firmata/TagHandler.go:38`), so `digital:1234` parses on
-the Go side and is rejected by Java - see the firmata entry in the Java/Go address divergence
-report for this restructure.
+the Go side and is rejected by Java.
 
 === Binary Addresses
 
