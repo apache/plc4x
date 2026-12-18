@@ -17,163 +17,123 @@
 
 = Generating the Website
 
+The website is generated with https://docs.antora.org/antora/latest/[Antora], a static site
+generator for AsciiDoc content, as a side-product of the normal `Maven` build of the `website`
+module. The Antora tooling (Antora itself, the search extension and the Kroki diagram extension)
+is declared in `website/package.json`; `website/pom.xml` wires it into the Maven lifecycle.
 
+To generate the website locally, `mvn site` is sufficient - the Antora build runs in the
+`pre-site` phase and the generated site ends up in `website/target/site`.
 
-We are currently using the normal `Maven` build to not only generate the project artifacts, but also the projects website.
+== Where the content lives
 
-In order to provide content, every module can have a `src/site` directory. This content will be generated to that modules site-part.
+* `website/antora-playbook.yml` - the Antora playbook: which content sources are built, how the
+versions map to URL segments, and which UI bundle and extensions are used.
+* `website/asciidoc/antora.yml` - the component descriptor of the branch being built: name,
+version, start page and the navigation files, plus the version attributes used in the content.
+* `website/asciidoc/modules/` - the content, split into Antora modules:
+** `ROOT` - the homepage and top-level navigation.
+** `users` - everything user-facing (getting started, protocol descriptions, ...).
+** `developers` - everything for people who want to work on PLC4X itself.
++
+Each module has a `nav.adoc` file (its entries in the navigation menu) and a `pages/` directory
+with one `.adoc` file per page (e.g. `users/pages/getting-started/plc4j.adoc`).
+Reused content snippets live in each module's `partials/` directory and are pulled in with
+`include::partial$<name>.adoc[]` (see the xref:users:protocols/s7.adoc[S7 protocol description]
+for an example).
+* `website/supplemental/` and `website/patches/` - customizations of the
+https://docs.antora.org/antora/latest/ui-default/[Antora UI] (header, css, ...).
 
-The `skin` being used to generate the site is none of the default `Maven` skins, but a more up-to-date looking skin using:
+== How the build works
 
-- Bootstrap (For the CSS)
-- JQuery (For the JavaScript magic)
-- Fontawesome (For icons and symbols)
+When the Maven build of the `website` module runs its site phases, it
 
-But we don't have to worry about the details, all is configured to be used automatically.
+1. syncs the version in `website/asciidoc/antora.yml` with the version of the Maven project
+(the `sync-antora-version` execution, `validate` phase) - do not edit the version and the
+`current-project-version` / `current-full-version` attributes in `antora.yml` by hand, a build
+will overwrite them again;
+2. assembles the UI: it downloads the Antora UI bundle and the css/js/font dependencies, copies
+`website/supplemental/` over them and applies `website/patches/header-content.patch`
+(all in the `pre-site` phase);
+3. installs `node`/`npm` (pinned versions via `frontend-maven-plugin`), runs `npm install` and
+finally `npx antora ../antora-playbook.yml`, which generates the site into `website/target/site`.
 
-The site content itself is generated from `asciidoc` files (ending `.adoc`) which is a simple yet powerful markup language.
-(See http://asciidoctor.org/docs/asciidoc-syntax-quick-reference/[AsciiDoc Syntax Quick Reference] or https://powerman.name/doc/asciidoc[AsciiDoc cheatsheet] for details)
+== Multiple versions on one website
 
-Beyond the basic goodies, the build is also configured to generate images from ASCII data using the `asciidoctor-diagram` plugin.
+The playbook does not only build the branch you have checked out.
+The local checkout is the first content source (`branches: HEAD`), and the release branches
+`rel/1.0`, `rel/0.13` and `rel/0.12` are fetched from the GitHub repository and built alongside.
+Every branch documents its own version, because each one carries its own `antora.yml` descriptor.
 
-This allows us to generate images like the ones on the xref:users:protocols/s7.adoc[S7 Protocol Description page]
+The URL segments are assigned by version (see the `urls` section of the playbook):
+
+* the newest non-prerelease release is served as `https://plc4x.apache.org/plc4x/latest/`
+* the newest prerelease (which on our branching model is always `develop`) as
+`https://plc4x.apache.org/plc4x/pre-release/`
+* all other releases under their plain version, e.g. `https://plc4x.apache.org/plc4x/0.13.1/`
+
+So when you fix a documentation bug, you usually fix it on `develop` *and* backport it to the
+release branch(es) whose site carries the same bug - Antora will pick up both automatically.
 
 == Providing new content
 
-Within the `src/site` directory there is a file `site.xml` which generally controls the menu and the look of the site.
+Say we wanted to add a page about some (hopefully non-existent) `Wombat PLC Protocol` to the
+user documentation:
 
-Most setting are inherited from the `plc4x-parent` module. That's also why this is more complicated than the others.
-
-The `site.xml` file is optional. Even if this is not available a site will be generated however no additional content will be linked from any of the navigation menus.
-
-So if we wanted to add a new page on some (hopefully non existent) `Wombat PLC Protocol`, we would create a file called:
-
-`index.adoc` in the `src/site/asciidoc/protocols/wombat` directory.
-
-For example with this content:
-
+1. Create `website/asciidoc/modules/users/pages/protocols/wombat.adoc`, starting with the
+Apache license header and a page title:
++
 ----
 = Wombat PLC Protocol
 
 If you want to waste your money, brains and time, feel free to use a `Wombat PLC`.
 
 In order to help you waste even more of that, we'll skip documenting anything.
-
 ----
-
-Notice the double equals sign? This is the site Title. It seems the level `One` with only one equals sign is only used for ebook output.
-
-So just keep in mind: Two equals signs is the top level title, all lower levels have more equals signs.
-
-In order to generate the content you need to execute the Maven `site` workflow.
-
-This is for example done by executing:
-
-    mvn site
-
-This will not build the artifact itself, but only it's website.
-
-After the build, you would find a file `target/site/protocols/wombat/index.html`
-
-However you can link to this page from any other page, but it is not added ot the navigation menu.
-
-== Adding links to menus
-
-In order to add links to the menus, you have to create or modify the `site.xml` for the module you want to add content to.
-
-The simplest form would probably be something like this:
-
++
+The single-equals line is the page title (Antora uses AsciiDoc section titles as page titles);
+all headings below it need more equals signs.
+2. Add an entry for the page to the navigation in
+`website/asciidoc/modules/users/nav.adoc`, next to the other protocol pages:
++
 ----
-<?xml version="1.0" encoding="ISO-8859-1"?>
-<!--
-
- Licensed to the Apache Software Foundation (ASF) under one or more
- contributor license agreements.  See the NOTICE file distributed with
- this work for additional information regarding copyright ownership.
- The ASF licenses this file to You under the Apache License, Version 2.0
- (the "License"); you may not use this file except in compliance with
- the License.  You may obtain a copy of the License at
-
- https://www.apache.org/licenses/LICENSE-2.0
-
- Unless required by applicable law or agreed to in writing, software
- distributed under the License is distributed on an "AS IS" BASIS,
- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- See the License for the specific language governing permissions and
- limitations under the License.
-
- -->
-<project name="PLC4J">
-
-  <body>
-    <menu name="Wombat">
-      <item name="lalala" href="https://plc4x.apache.org/somemodule/somedocument.html"/>
-    </menu>
-  </body>
-
-</project>
+*** xref:protocols/wombat.adoc[]
 ----
++
+Without that entry the page is built, but it is not reachable from the menu.
 
-This will generate a `Wombat` menu at the end, and this has one link named `lalala`.
+To link to a page from somewhere else, use `xref`:
 
-Notice that the link has to have a file ending of `.html` and not `.adoc`.
+* within the same module: `xref:protocols/wombat.adoc[the Wombat protocol]`
+* across modules: `xref:developers:contributing.adoc[the contribution guide]`
 
-If you want to insert the menu somewhere else, you will have to re-define the entire menu.
+== Diagrams
 
-----
-<?xml version="1.0" encoding="ISO-8859-1"?>
-<!--
-
- Licensed to the Apache Software Foundation (ASF) under one or more
- contributor license agreements.  See the NOTICE file distributed with
- this work for additional information regarding copyright ownership.
- The ASF licenses this file to You under the Apache License, Version 2.0
- (the "License"); you may not use this file except in compliance with
- the License.  You may obtain a copy of the License at
-
- https://www.apache.org/licenses/LICENSE-2.0
-
- Unless required by applicable law or agreed to in writing, software
- distributed under the License is distributed on an "AS IS" BASIS,
- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- See the License for the specific language governing permissions and
- limitations under the License.
-
- -->
-<project name="PLC4J">
-
-  <body>
-
-      <menu ref="reports" inherit="top"/>
-      <menu ref="parent" inherit="top"/>
-
-      <menu name="Wombat">
-        <item name="lalala" href="https://plc4x.apache.org/somemodule/"/>
-      </menu>
-
-      <menu ref="modules" inherit="top"/>
-
-  </body>
-
-</project>
-----
-
-The `menu ref` items hereby reference standard menus provided by the `Maven` build.
+Diagrams are rendered from ASCII sources at build time by the
+https://kroki.io/[Kroki] extension (`asciidoctor-kroki`), e.g. the PlantUML sequence diagrams on
+the xref:users:protocols/s7.adoc[S7 protocol description] page or the graphviz branching-model
+diagram on the xref:contributing.adoc[contributing] page.
 
 == Deploying the Website
 
-The PLC4X project uses Apache `gitpubsub` system for maintaining the website.
+The PLC4X project uses the Apache `gitpubsub` system for maintaining the website.
 
-In general all content in a repos `asf-site` branch is copied to the Webservers, if that repo is registered for it.
+In general all content in a repo's `asf-site` branch is copied to the web servers, if that repo
+is registered for it.
 
-The content in this branch is generated and maintained during the `Maven` build as part of the `site` generation if the `site-deploy` phase is executed.
+The content of this branch is staged from the generated website by the `maven-scm-publish-plugin`
+configuration in the root `pom.xml` when the site is built and the `site-deploy` phase is executed.
 
-The build system needs to check-in content to the `asf-site` branch and usually ASF Jenkins nodes don't have the permissions to do that.
+The build system needs to check in content to the `asf-site` branch and usually ASF Jenkins nodes
+don't have the permissions to do that.
 
-In order to be able to push to the `asf-site` GIT branch, a dedicated build job is configured to build on nodes with the Jenkins label `git-websites`.
+In order to be able to push to the `asf-site` GIT branch, a dedicated build job is configured to
+build on nodes with the Jenkins label `git-websites`.
 
-Only on these machines are jobs allowed to push changes to a Git repo and here only to a branch named `asf-site`.
+Only on these machines are jobs allowed to push changes to a Git repo and here only to a branch
+named `asf-site`.
 
-See https://ci-builds.apache.org/job/PLC4X/ for details on the PLC4X Jenkins Website build job.
+See https://ci-builds.apache.org/job/PLC4X/ for details on the PLC4X Jenkins website build job.
 
-As soon as content is updated in the `asf-site` the `gitpubsub` mechanism will make those changes available at https://plc4x.apache.org
+As soon as content is updated in the `asf-site` branch, the `gitpubsub` mechanism will make those
+changes available at https://plc4x.apache.org

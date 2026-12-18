@@ -14,12 +14,77 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 //
+:icons: font
 
 = Getting Started
 
 
 
 Depending on the programming language, the usage will differ, therefore please go to the `Getting Started` version of the language of choice.
+
+The table below summarizes which operations each language binding supports.
+It follows the code of the respective bindings (`plc4j`, `plc4go`, `plc4py`, `plc4c` and `plc4net`),
+and an operation is marked as supported where the binding's API offers it and at least one driver
+implements it. Individual drivers may support only a subset of the operations, so check the
+xref:protocols/index.adoc[current language support for protocols] and the driver metadata
+(xref:driver-metadata.adoc[Discovering Drivers and their Configuration]) before relying on a
+specific feature.
+
+|===
+|Language |Read |Write |Subscribe |Browse |Discover
+
+|xref:getting-started/plc4j.adoc[Java]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+
+|xref:getting-started/plc4go.adoc[Go]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+
+|xref:getting-started/plc4py.adoc[Python]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:times[role="red"]
+|icon:exclamation[role="yellow"]
+|icon:times[role="red"]
+
+|xref:getting-started/plc4c.adoc[C]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:times[role="red"]
+|icon:times[role="red"]
+|icon:times[role="red"]
+
+|xref:getting-started/plc4cs.adoc[C#]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:check[role="green"]
+|icon:times[role="red"]
+|icon:exclamation[role="yellow"]
+
+|===
+
+|===
+|Legend:
+
+- icon:check[role="green"] Supported
+- icon:exclamation[role="yellow"] Partially supported - see the notes below
+- icon:times[role="red"] Not supported
+|===
+
+Notes on the language bindings:
+
+* *Python*: writing is implemented by the Modbus and UMAS drivers; browsing only by the UMAS driver.
+Subscribe and discover are not yet available for PLC4Py.
+* *C*: the subscription API exists, but no driver implements it yet; there is no browse or discover
+API.
+* *C#*: discovery is implemented by the Modbus TCP driver only; there is no browse API.
 
 == Go/Golang
 
@@ -32,3 +97,13 @@ For guides on how to write PLC4X applications with Java, please go to the xref:g
 == Python
 
 For guides on how to write PLC4X applications with Python, please go to the xref:getting-started/plc4py.adoc[Python Getting Started]
+
+== C
+
+For guides on how to write PLC4X applications with C, please go to the xref:getting-started/plc4c.adoc[C Getting Started]
+
+NOTE: The C binding is not ready for production usage. It ships four drivers - Modbus, S7, the PLC4X proxy protocol and a simulated device.
+
+== C#
+
+For guides on how to write PLC4X applications with C#, please go to the xref:getting-started/plc4cs.adoc[C# Getting Started]

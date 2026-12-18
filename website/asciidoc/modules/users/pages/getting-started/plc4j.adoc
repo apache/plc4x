@@ -72,7 +72,10 @@ The basic functions supported by PLCs and therefore supported by PLC4X are:
 * Subscribe for data
 
 In general, we will try to offer as many features as possible.
-So if a protocol doesn't support subscription based communication it is our goal to simulate this by polling in the background, so it is transparent for the users (This simulation feature hasn't been implemented yet though, but it's on our roadmap).
+So if a protocol doesn't support subscription based communication it is our goal to simulate this by polling in the background, so it is transparent for the users.
+This is implemented by the polling-based subscription emulation layer (see the `plc4j-utils-subscription-emulation` module), which provides `CYCLIC` and `CHANGE_OF_STATE` subscriptions on top of plain reads.
+Since 1.0.0 it is used by the Modbus (TCP/RTU/ASCII), EtherNet/IP, AB-ETH, SLMP and UMAS drivers.
+`EVENT` subscriptions are not supported by the emulation layer, as they rely on explicit signals from the PLC.
 
 But there are some cases in which we can't simulate or features are simply disabled intentionally:
 
@@ -272,7 +275,7 @@ The main difference is that while reading there is only one form how you could r
 - Cyclic (The Event is sent in regular cyclic intervals)
 - Event (The Event is usually explicitly sent form the PLC as a signal)
 
-Therefore instead of using a normal `addItem` or `addTag` in newer versions, there are tree different methods as you can see in the following examples.
+Therefore instead of using a normal `addTag`/`addTagAddress` as for reading and writing, there are three different methods as you can see in the following examples.
 
 ----
 // Create a new subscription request:
@@ -284,7 +287,7 @@ builder.addEventTagAddress("value-3", "{some alarm address}");
 PlcSubscriptionRequest subscriptionRequest = builder.build();
 ----
 
-NOTE: The `addCyclicField`/`addCyclicTagAddress` method requires a third parameter `duration`.
+NOTE: The `addCyclicTagAddress`/`addCyclicTag` methods require an additional `duration` parameter, which defines the polling interval.
 
 The request itself is executed exactly the same way the read and write operations are executed, using the `execute` method, therefore just the short synchronous version here (The async version works just as good)
 
@@ -298,7 +301,7 @@ In general, you can't say how many of your subscribed fields will be available i
 So it is double important to check or iterate over the field names.
 
 ----
-for (String subscriptionName : response.getFieldNames()) {
+for (String subscriptionName : response.getTagNames()) {
     final PlcSubscriptionHandle subscriptionHandle = response.getSubscriptionHandle(subscriptionName);
     subscriptionHandle.register(plcSubscriptionEvent -> {
         for (String tagName : plcSubscriptionEvent.getTagNames()) {
@@ -308,4 +311,4 @@ for (String subscriptionName : response.getFieldNames()) {
 }
 ----
 
-NOTE: Here there currently is a double iteration over the field names, this will probably change soon.
+NOTE: Each `PlcSubscriptionEvent` may only contain a subset of the subscribed tags, so always iterate over the event's `getTagNames()` rather than assuming all tags are present.

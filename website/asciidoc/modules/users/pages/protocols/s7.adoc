@@ -40,9 +40,10 @@ non-Siemens applications access to the asynchronous, timestamped data that would
 require the Siemens ecosystem itself - SOFTNET OPC-DA/OPC-UA, the low-level SAPI-S7 library,
 or a DCS/SCADA product such as PCS7, Braumat or WinCC.
 
-The current stable release of the driver is 0.10.0 (2022-10-04). Community support is
-available on the PLC4X development list (dev@plc4x.apache.org); companies offering
-commercial support for PLC4X drivers are listed on the project website.
+The driver is released as part of PLC4X (see the xref:download.adoc[download page] for the
+current version). Community support is available on the PLC4X development list
+(dev@plc4x.apache.org); companies offering commercial support for PLC4X drivers are listed on
+the project website.
 
 == Supported Operations
 
@@ -52,15 +53,15 @@ commercial support for PLC4X drivers are listed on the project website.
 
 |
 | `read`
-| C, Go and Java.
+| C, C#, Go and Java.
 
 |
 | `write`
-| C, Go and Java.
+| C, C#, Go and Java.
 
 |
 | `subscribe`
-| Go and Java. Two independent flavors: cyclic (`CYC`) push of ordinary tags at a
+| C#, Go and Java. Two independent flavors: cyclic (`CYC`) push of ordinary tags at a
 requested interval, and alarm subscriptions (`ALM` for a live push feed, `QUERY:ALARM_S` /
 `QUERY:ALARM_8` for a one-shot fetch of what is currently buffered). Both ride the S7Comm
 "UserData" services that the driver probes for at connect time; a device that does not answer

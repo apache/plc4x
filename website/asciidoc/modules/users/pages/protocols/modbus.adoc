@@ -25,7 +25,7 @@ PLC4X speaks it in three variants: Modbus TCP (`modbus-tcp`), Modbus RTU (`modbu
 Modbus ASCII (`modbus-ascii`) - RTU and ASCII being the two wire formats of "Modbus Serial",
 which despite the name can also be run over TCP or UDP.
 
-Modbus is the most widely used driver in PLC4X, with implementations in C, Go, Java and Python.
+Modbus is the most widely used driver in PLC4X, with implementations in C, C#, Go, Java and Python.
 
 == Supported Operations
 
@@ -41,9 +41,9 @@ Modbus is the most widely used driver in PLC4X, with implementations in C, Go, J
 
 |
 | `subscribe`
-| Java only, polling-emulated. Modbus has no push mechanism, so a subscription is a
-periodic read underneath, not a device-initiated notification. The Go driver does not
-subscribe.
+| Java and C# only, polling-emulated. Modbus has no push mechanism, so a subscription is a
+periodic read underneath, not a device-initiated notification. The C, Go and Python drivers
+do not subscribe.
 |===
 
 == Connection String
@@ -67,7 +67,9 @@ modbus-rtu:serial:///dev/ttyUSB0
 
 All three variants can also be run over `tcp` or `udp` - useful for talking to a serial-to-IP
 gateway or a simulator - by naming that transport explicitly, for example
-`modbus-rtu:tcp://127.0.0.1:5020`.
+`modbus-rtu:tcp://127.0.0.1:5020`. For encrypted channels, the IP-based transports also come
+in `tls` and `tls-psk` flavors (e.g. `modbus-tcp:tls://127.0.0.1`), which default to port 802
+instead of 502; see the transport options in the tables below.
 
 == Connection String Options
 
@@ -119,8 +121,7 @@ With this, can the default byte-order be overridden on a per-tag basis. If not p
 CAUTION: Java caps the plc4x-style address (`coil:`, `discrete-input:`, `input-register:`,
 `holding-register:`, `extended-register:`) at 9 digits; Go's pattern is unbounded, so for
 example `coil:1234567890` is accepted by Go and rejected by Java. This page documents the
-Java syntax - see the modbus entry in the Java/Go address divergence report for this
-restructure.
+Java syntax.
 
 === Memory Areas
 
