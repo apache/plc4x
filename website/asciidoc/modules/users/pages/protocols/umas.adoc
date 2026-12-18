@@ -21,12 +21,12 @@
 
 This protocol is used by Schneider Electric PLCs such as the M340, M580 and the Quantum PLCs with the Unity firmware.
 
-This driver supports reading, writing and browsing of PLC tags.
+This driver supports reading, writing and browsing of PLC tags, plus a ping.
 
 The Data Dictionary needs to be enabled on the PLC.
 
-NOTE: The driver is available in Java and in Plc4Py. The tag address syntax differs slightly
-between the two; where that is the case it is called out below.
+NOTE: The driver is available in Java, Go and Plc4Py. The tag address syntax differs
+slightly between the implementations; where that is the case it is called out below.
 
 == Supported Operations
 
@@ -35,21 +35,26 @@ between the two; where that is the case it is called out below.
 |Name |Value |Description
 
 |
-2+| `read`
+| `read`
+| Java, Go and Python.
 
 |
-2+| `write`
+| `write`
+| Java, Go and Python.
 
 |
-2+| `browse`
+| `browse`
+| Java, Go and Python.
 
 |
-2+| `ping`
+| `ping`
+| Java and Go. The Python driver has no ping.
 
 |
 | `subscribe`
-| Java, polling-emulated. Go, native - the Go driver's subscriptions are not built on
-top of polling reads.
+| Java and Go, both polling-emulated - UMAS has no native push mechanism, so a
+subscription is really a periodic read under the hood. The Python driver does not
+subscribe.
 |===
 
 == Connection String
