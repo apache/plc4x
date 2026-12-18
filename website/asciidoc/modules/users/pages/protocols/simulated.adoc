@@ -77,7 +77,7 @@ The simulated addresses have this format:
 ----
 
 If the array-size part is omitted, the default size of `1` is assumed.
-If the data-type part is omitted, it defaults to STRING.
+The data-type part is required - for example `STATE/bar:DINT`.
 
 [NOTE]
 ====
@@ -98,7 +98,7 @@ should only be used in conjunction with a persistent connection. Once the connec
 === Alias
 
 Aliases are used to identify the different field addresses.
-They should only contain alpha-numeric and the full stop (.) character.
+They may only contain alphanumeric characters, the underscore (_) and the full stop (.) character.
 For readability and language specific technical purposes they should be less than 256 characters.
 
 === Data Types
@@ -123,6 +123,8 @@ The following data types are supported:-
 - CHAR (char)
 - WCHAR (2 byte char)
 - STRING (254 bytes)
+
+The C driver is more limited: it accepts `INTEGER` and `STRING` only.
 
 === Examples
 
