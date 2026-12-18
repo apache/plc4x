@@ -82,11 +82,13 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
         super(configuration, auditLog);
         this.payloadBuffer = new RingBuffer(DEFAULT_BUFFER_SIZE);
 
+        TcpTransportInstance createdTcpTransport = null;
         try {
             // Create underlying TCP transport
             TcpTransport tcpTransportFactory = new TcpTransport();
-            this.tcpTransport = (TcpTransportInstance) tcpTransportFactory.createTransportInstance(
+            createdTcpTransport = (TcpTransportInstance) tcpTransportFactory.createTransportInstance(
                 host + ":" + port, configuration, auditLog);
+            this.tcpTransport = createdTcpTransport;
 
             // Set up async event propagation from the TCP layer
             setupAsyncEventPropagation();
@@ -95,6 +97,13 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
             performCotpConnection();
 
         } catch (Exception e) {
+            if (createdTcpTransport != null) {
+                try {
+                    createdTcpTransport.close();
+                } catch (Exception closeException) {
+                    e.addSuppressed(closeException);
+                }
+            }
             String errorMsg = String.format("Failed to establish COTP connection to %s:%d - %s",
                 host, port, e.getMessage());
             getAuditLog().write(AuditLogEventType.ERROR, "Error in constructor: " + errorMsg);
