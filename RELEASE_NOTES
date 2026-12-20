@@ -53,6 +53,17 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j ADS: a value whose type is named after another one - an
+  enum, an alias (T_MaxString, HRESULT, a struct alias), a
+  subrange, a POINTER TO - was taken for a struct and read as an
+  empty one, and a struct with such a member failed as a whole.
+  It is now read as the type it names, as in plc4go; a POINTER
+  TO, REFERENCE TO or interface reads as the address it holds.
+  Struct members are read from their own offsets, so the members
+  of a UNION and BIT members come out right; before, all but the
+  first member of a UNION were left out. Subscriptions decode
+  their values the same way.
+
 - plc4go S7: a reply that TCP delivered in pieces was never
   completed once its TPKT header had arrived, so the request
   waited for its timeout. The driver now keeps reading until

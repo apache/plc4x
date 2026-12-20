@@ -1,0 +1,243 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.apache.plc4x.java.ads.resolution;
+
+import org.apache.plc4x.java.ads.readwrite.AdsDataType;
+import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
+import org.apache.plc4x.java.ads.readwrite.AdsDatatypeId;
+import org.apache.plc4x.java.api.types.PlcValueType;
+
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Resolves the type of a value from its data type table entry.
+ *
+ * <p>The main name of an entry is the type's own name. For a primitive that is all there is to
+ * know ({@code INT}, {@code STRING(80)}), but most of the types a program declares are named after
+ * something else: an enum ({@code E_Mode}, based on INT), an alias ({@code T_MaxString} for
+ * STRING(255), {@code HRESULT} for DINT, a struct alias), a subrange ({@code INT (-4095..4095)}).
+ * Their main name is not a type PLC4X knows; the type they stand for is in the secondary name,
+ * possibly through more than one step. Pointers and references name their target in the secondary
+ * name too, but what is stored is an address.</p>
+ *
+ * <p>The order follows what the entry itself says, most specific first:</p>
+ * <ol>
+ *   <li>a pointer, reference or interface is an unsigned integer of the entry's size,</li>
+ *   <li>a main name that is a primitive is that primitive (so TIME stays TIME, not UDINT),</li>
+ *   <li>otherwise the secondary name is followed to the type it names,</li>
+ *   <li>and when no name in the entry is a type PLC4X knows, the entry's numeric ADS type id
+ *   decides.</li>
+ * </ol>
+ * <p>A function block or interface without members is stored as a pointer-sized value, and a
+ * struct without members as nothing at all.</p>
+ *
+ * <p>This mirrors the type resolution of the Go driver, so the two read the same program the
+ * same way.</p>
+ */
+final class AdsTypeResolution {
+
+    /** The value type of an entry read as a single value, and the length of a STRING/WSTRING. */
+    record Leaf(PlcValueType plcValueType, int stringLength) {
+    }
+
+    private AdsTypeResolution() {
+    }
+
+    /**
+     * Follows an entry that only names another type - an enum, an alias or a subrange - to that
+     * type, so a struct alias is decoded as the struct and an enum as its base type. Anything that
+     * carries its own layout (members, array dimensions), a pointer and a primitive are returned
+     * as they are. A name that does not resolve, or a chain that comes back to itself, ends the
+     * walk at the last entry that was found.
+     */
+    static AdsDataTypeTableEntry underlyingType(Map<String, AdsDataTypeTableEntry> dataTypeTable,
+                                                AdsDataTypeTableEntry entry) {
+        Set<String> visited = new HashSet<>();
+        visited.add(entry.getMainName());
+        while (true) {
+            if (!entry.getArrayInfo().isEmpty() || !entry.getChildren().isEmpty() || isPointerType(entry)) {
+                return entry;
+            }
+            if (primitiveValueType(entry.getMainName()) != null) {
+                return entry;
+            }
+            String next = entry.getSecondaryName();
+            if (next == null || next.isEmpty() || !visited.add(next)) {
+                return entry;
+            }
+            AdsDataTypeTableEntry target = dataTypeTable.get(next);
+            if (target == null) {
+                return entry;
+            }
+            entry = target;
+        }
+    }
+
+    /**
+     * The value type of an entry read as a single value, or {@code null} when it is a struct, an
+     * array, or nothing below can make sense of it.
+     */
+    static Leaf leafType(Map<String, AdsDataTypeTableEntry> dataTypeTable, AdsDataTypeTableEntry entry) {
+        entry = underlyingType(dataTypeTable, entry);
+        if (!entry.getArrayInfo().isEmpty() || !entry.getChildren().isEmpty()) {
+            return null;
+        }
+        if (isPointerType(entry)) {
+            PlcValueType address = unsignedOfSize(entry.getSize());
+            return address == null ? null : new Leaf(address, 0);
+        }
+        PlcValueType primitive = primitiveValueType(entry.getMainName());
+        if (primitive != null) {
+            return new Leaf(primitive, stringLength(entry.getMainName(), primitive, entry.getSize()));
+        }
+        return valueTypeForAdsTypeId(entry);
+    }
+
+    /** Whether an entry is a struct without members, which occupies no bytes. */
+    static boolean isEmptyStruct(AdsDataTypeTableEntry entry) {
+        return entry.getDataType() == AdsDatatypeId.ADST_BIGTYPE
+            && entry.getChildren().isEmpty() && entry.getArrayInfo().isEmpty() && entry.getSize() == 0;
+    }
+
+    /**
+     * Whether what an entry stores is an address: a POINTER TO, a REFERENCE TO, an interface, or
+     * one of the pointer-sized types TwinCAT declares for them.
+     */
+    static boolean isPointerType(AdsDataTypeTableEntry entry) {
+        if (!entry.getChildren().isEmpty() || !entry.getArrayInfo().isEmpty()) {
+            return false;
+        }
+        if (entry.getFlagReferenceTo() || entry.getFlagPlcPointerType()) {
+            return true;
+        }
+        String name = entry.getMainName();
+        if (name.startsWith("POINTER TO ") || name.startsWith("REFERENCE TO ")) {
+            return true;
+        }
+        return switch (name) {
+            case "PVOID", "UXINT", "XINT", "XWORD" -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * The value type a primitive type name stands for, or {@code null}. TwinCAT 2 spells some of
+     * them differently ({@code INT16}, {@code DT}), which {@link AdsDataType} knows.
+     */
+    static PlcValueType primitiveValueType(String name) {
+        if (name == null || name.isEmpty()) {
+            return null;
+        }
+        if (name.equals("STRING") || isSized(name, "STRING(")) {
+            return PlcValueType.STRING;
+        }
+        if (name.equals("WSTRING") || isSized(name, "WSTRING(")) {
+            return PlcValueType.WSTRING;
+        }
+        String upper = name.toUpperCase(Locale.ROOT);
+        try {
+            PlcValueType type = PlcValueType.valueOf(upper);
+            if (type != PlcValueType.NULL && type != PlcValueType.RAW_BYTE_ARRAY) {
+                return type;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // not a PLC4X value type name; try the ADS spellings
+        }
+        try {
+            return AdsDataType.valueOf(upper).getPlcValueType();
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isSized(String name, String prefix) {
+        if (!name.startsWith(prefix) || !name.endsWith(")") || name.length() == prefix.length() + 1) {
+            return false;
+        }
+        for (int i = prefix.length(); i < name.length() - 1; i++) {
+            if (!Character.isDigit(name.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int stringLength(String name, PlcValueType type, long size) {
+        if (type != PlcValueType.STRING && type != PlcValueType.WSTRING) {
+            return 0;
+        }
+        int declared = TagResolver.extractStringLength(name);
+        if (declared != 0) {
+            return declared;
+        }
+        // A bare STRING/WSTRING: the size holds the terminator.
+        return type == PlcValueType.WSTRING ? (int) (size / 2 - 1) : (int) (size - 1);
+    }
+
+    /** The unsigned integer that holds an address of the given size: 32 or 64 bit. */
+    private static PlcValueType unsignedOfSize(long size) {
+        if (size == 4) {
+            return PlcValueType.UDINT;
+        }
+        if (size == 8) {
+            return PlcValueType.ULINT;
+        }
+        return null;
+    }
+
+    /**
+     * The value type of an entry from its numeric ADS type id, the last resort when no name in
+     * the entry is a type PLC4X knows. The id says how the value is encoded, not what it means,
+     * so it is only consulted after the names.
+     */
+    private static Leaf valueTypeForAdsTypeId(AdsDataTypeTableEntry entry) {
+        AdsDatatypeId id = entry.getDataType();
+        if (id == null) {
+            return null;
+        }
+        long size = entry.getSize();
+        return switch (id) {
+            case ADST_BIT -> new Leaf(PlcValueType.BOOL, 0);
+            case ADST_INT8 -> new Leaf(PlcValueType.SINT, 0);
+            case ADST_UINT8 -> new Leaf(PlcValueType.USINT, 0);
+            case ADST_INT16 -> new Leaf(PlcValueType.INT, 0);
+            case ADST_UINT16 -> new Leaf(PlcValueType.UINT, 0);
+            case ADST_INT32 -> new Leaf(PlcValueType.DINT, 0);
+            case ADST_UINT32 -> new Leaf(PlcValueType.UDINT, 0);
+            case ADST_INT64 -> new Leaf(PlcValueType.LINT, 0);
+            case ADST_UINT64 -> new Leaf(PlcValueType.ULINT, 0);
+            case ADST_REAL32 -> new Leaf(PlcValueType.REAL, 0);
+            case ADST_REAL64 -> new Leaf(PlcValueType.LREAL, 0);
+            // The size holds the terminating zero.
+            case ADST_STRING -> size >= 1 && size - 1 <= Integer.MAX_VALUE
+                ? new Leaf(PlcValueType.STRING, (int) (size - 1)) : null;
+            case ADST_WSTRING -> size >= 2 && size / 2 - 1 <= Integer.MAX_VALUE
+                ? new Leaf(PlcValueType.WSTRING, (int) (size / 2 - 1)) : null;
+            // A function block or interface without members is stored as a pointer.
+            case ADST_BIGTYPE -> {
+                PlcValueType address = unsignedOfSize(size);
+                yield address == null ? null : new Leaf(address, 0);
+            }
+            default -> null;
+        };
+    }
+}
