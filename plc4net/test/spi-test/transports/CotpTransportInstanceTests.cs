@@ -730,9 +730,8 @@ namespace org.apache.plc4net.spi.test.transports
                 Assert.All(frame.Skip(7), b => Assert.Equal(message, b));
                 Assert.Equal(inner.Written[i / 3 * 3][7], message);
 
-                // TPDU numbers follow the order on the wire, and only the last fragment of a
-                // message carries EOT.
-                Assert.Equal(i, frame[6] & 0x7F);
+                // COTP class 0 uses a zero TPDU number. Only the last fragment carries EOT.
+                Assert.Equal(0x00, frame[6] & 0x7F);
                 Assert.Equal(i % 3 == 2, (frame[6] & 0x80) != 0);
             }
             Assert.NotEqual(inner.Written[0][7], inner.Written[3][7]);
