@@ -140,25 +140,8 @@ namespace org.apache.plc4net.spi.test.transports
     }
 
     /// <summary>
-    /// An inner transport whose writes take a moment, so that two writers racing for the same
-    /// COTP instance reliably overlap instead of one finishing before the other has started.
-    /// </summary>
-    internal class SlowWriteTransportInstance : ScriptedTransportInstance
-    {
-        private volatile bool _slow;
-
-        public void SlowWrites() => _slow = true;
-
-        public override void Write(byte[] bytes)
-        {
-            if (_slow) Thread.Sleep(5);
-            base.Write(bytes);
-        }
-    }
-
-    /// <summary>
     /// A diagnostic sink that runs a callback the first time a line containing a marker is
-    /// written. It lets a test act at an exact point inside Open() without depending on
+    /// written. It lets a test act at an exact point inside the transport without depending on
     /// thread timing.
     /// </summary>
     internal sealed class CallbackTextWriter : TextWriter
@@ -687,37 +670,59 @@ namespace org.apache.plc4net.spi.test.transports
         }
 
         [Fact]
-        public void Concurrent_writes_keep_the_fragments_of_each_message_contiguous()
+        public async Task Concurrent_writes_keep_the_fragments_of_each_message_contiguous()
         {
-            var inner = new SlowWriteTransportInstance();
-            inner.Inject(ConnectionConfirm());
-            var cotp = new CotpTransportInstance(inner);
-            cotp.Open(0x01, 0x00, 0x03, 0x01);
+            var timeout = TimeSpan.FromSeconds(5);
+            var fragmentWritten = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (cotp, inner) = Handshaken();
             inner.Written.Clear();
-            inner.SlowWrites();
+            // The trace follows the inner send, so this pauses between fragment writes.
+            cotp.DiagnosticOutput = new CallbackTextWriter("SEND  COTP DT", () =>
+            {
+                fragmentWritten.SetResult(true);
+                resume.Task.GetAwaiter().GetResult();
+            });
+            var failures = new ConcurrentBag<Exception>();
 
             // The default TPDU size of 1024 leaves 1021 payload bytes per DT frame, so each of
             // these messages spans three fragments.
-            var messages = new[]
+            Thread StartWriter(byte value)
             {
-                Enumerable.Repeat((byte)0xAA, 2500).ToArray(),
-                Enumerable.Repeat((byte)0xBB, 2500).ToArray()
-            };
-            var failures = new ConcurrentBag<Exception>();
-            using var start = new ManualResetEventSlim(false);
-            var threads = messages
-                .Select(message => new Thread(() =>
+                var message = Enumerable.Repeat(value, 2500).ToArray();
+                var writer = new Thread(() =>
                 {
-                    start.Wait();
                     try { cotp.Write(message); }
                     catch (Exception ex) { failures.Add(ex); }
-                }))
-                .ToList();
+                }) { IsBackground = true };
+                writer.Start();
+                return writer;
+            }
 
-            threads.ForEach(t => t.Start());
-            start.Set();
-            threads.ForEach(t => t.Join());
+            var first = StartWriter(0xAA);
+            Thread? second = null;
+            bool firstFinished;
+            bool secondFinished;
+            try
+            {
+                await fragmentWritten.Task.WaitAsync(timeout);
+                second = StartWriter(0xBB);
 
+                // Keep the first writer paused until the second is waiting inside Write() or
+                // has finished writing. Finishing while the first is paused interleaves the messages.
+                Assert.True(SpinWait.SpinUntil(() =>
+                    !second.IsAlive || (second.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0,
+                    timeout),
+                    "The second writer did not attempt to send while the first was paused.");
+            }
+            finally
+            {
+                resume.SetResult(true);
+                firstFinished = first.Join(timeout);
+                secondFinished = second == null || second.Join(timeout);
+            }
+
+            Assert.True(firstFinished && secondFinished, "Both writers must finish after the paused write resumes.");
             Assert.Empty(failures);
             Assert.Equal(6, inner.Written.Count);
             for (var i = 0; i < inner.Written.Count; i++)
@@ -734,7 +739,8 @@ namespace org.apache.plc4net.spi.test.transports
                 Assert.Equal(0x00, frame[6] & 0x7F);
                 Assert.Equal(i % 3 == 2, (frame[6] & 0x80) != 0);
             }
-            Assert.NotEqual(inner.Written[0][7], inner.Written[3][7]);
+            Assert.Equal(0xAA, inner.Written[0][7]);
+            Assert.Equal(0xBB, inner.Written[3][7]);
         }
 
         [Fact]
