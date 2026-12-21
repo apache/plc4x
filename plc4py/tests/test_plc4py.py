@@ -16,11 +16,11 @@
 # specific language governing permissions and limitations
 # under the License.
 #
+from importlib.metadata import version as package_version
 from typing import cast
 
 import pytest
 
-from plc4py import __version__
 from plc4py.PlcDriverManager import PlcDriverManager
 from plc4py.api.PlcConnection import PlcConnection
 from plc4py.api.messages.PlcRequest import PlcTagRequest
@@ -32,15 +32,18 @@ from plc4py.drivers.modbus.ModbusConnection import ModbusConnection
 
 def test_version():
     """
-    This test verifies the version of the package.
+    This test verifies that the package version is provided by the package
+    metadata.
 
-    The version is a string that is expected to match the version specified in the
-    `__version__` constant at the top of the file. If the versions do not match,
-    the test will fail.
+    The version is not a constant in the source code; the Maven build derives
+    it from the Maven project version into VERSION.txt (see
+    tools/write_version.py), and setuptools reads it from there into the
+    metadata. If the package was installed correctly, the metadata must carry
+    a non-empty version.
 
     :return: None
     """
-    assert __version__ == "0.1.0"
+    assert package_version("plc4py")
 
 
 @pytest.mark.asyncio

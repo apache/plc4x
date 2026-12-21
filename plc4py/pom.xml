@@ -84,6 +84,38 @@
         <artifactId>exec-maven-plugin</artifactId>
         <executions>
           <execution>
+            <id>python-version</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>${python.exe.bin}</executable>
+              <arguments>
+                <argument>tools/write_version.py</argument>
+                <argument>${project.version}</argument>
+                <argument>VERSION.txt</argument>
+              </arguments>
+            </configuration>
+          </execution>
+
+          <execution>
+            <!-- Regression test for the Maven -> PEP 440 mapping (SNAPSHOT -> .dev0, -rcN -> rcN, final identity). -->
+            <id>python-version-selftest</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>${python.exe.bin}</executable>
+              <arguments>
+                <argument>tools/write_version.py</argument>
+                <argument>--selftest</argument>
+              </arguments>
+            </configuration>
+          </execution>
+
+          <execution>
             <id>python-venv</id>
             <phase>initialize</phase>
             <goals>
