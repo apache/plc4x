@@ -81,4 +81,37 @@
     </xml>
   </testcase>
 
+  <testcase>
+    <!-- An exception response carries the function code that failed, with the error flag set.
+         The typeSwitch case for ModbusPDUError matches on the error flag alone, so it has no
+         constant for functionFlag and the parsed value has to survive in order to be
+         serialized again and pass CRC validation. -->
+    <name>Error Response</name>
+    <raw>0182018160</raw>
+    <root-type>ModbusADU</root-type>
+    <parser-arguments>
+      <driverType>MODBUS_RTU</driverType>
+      <response>true</response>
+    </parser-arguments>
+    <xml>
+      <ModbusADU>
+        <ModbusRtuADU>
+          <address dataType="uint" bitLength="8">1</address>
+          <pdu>
+            <ModbusPDU>
+              <errorFlag dataType="bit" bitLength="1">true</errorFlag>
+              <functionFlag dataType="uint" bitLength="7">2</functionFlag>
+              <ModbusPDUError>
+                <exceptionCode>
+                  <ModbusErrorCode dataType="uint" bitLength="8" stringRepresentation="ILLEGAL_FUNCTION">1</ModbusErrorCode>
+                </exceptionCode>
+              </ModbusPDUError>
+            </ModbusPDU>
+          </pdu>
+          <crc dataType="uint" bitLength="16">33120</crc>
+        </ModbusRtuADU>
+      </ModbusADU>
+    </xml>
+  </testcase>
+
 </test:testsuite>
