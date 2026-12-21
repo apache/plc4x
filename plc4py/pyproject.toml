@@ -17,7 +17,7 @@
 # under the License.
 #
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -29,6 +29,8 @@ namespaces = false  # to disable scanning PEP 420 namespaces (true by default)
 [project]
 name = "plc4py"
 description = "Plc4Py The Python Industrial IOT Adapter"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 version = "0.13"
 readme = "README.md"
 requires-python = ">=3.11,<3.16"
@@ -41,7 +43,6 @@ dependencies = [
 ]
 classifiers = [
         "Development Status :: 3 - Alpha",
-        "License :: OSI Approved :: Apache Software License",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
@@ -51,7 +52,7 @@ classifiers = [
 ]
 keywords=["modbus", "plc4x"]
 authors=[
-    {name='"Apache PLC4X <>"', email="dev@plc4x.apache.org"}
+    {name = "Apache PLC4X", email = "dev@plc4x.apache.org"}
 ]
 
 [project.urls]
@@ -72,8 +73,6 @@ dev = [
         "mock>=5.2.0",
         "mypy>=0.942",
         "flake8>=4.0.1",
-        "pytest-asyncio",
-        "xsdata",
 ]
 
 [project.entry-points."plc4py.drivers"]
