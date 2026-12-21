@@ -215,8 +215,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                     "Error reading online version number. Got: " + readOnlineVersionResponse.getResult()));
             }
             try {
-                ReadBuffer rb = new ReadBufferByteBased(readOnlineVersionResponse.getData());
-                onlineVersion = rb.readUnsignedLong(32, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"));
+                onlineVersion = decodeOnlineVersion(readOnlineVersionResponse.getData());
             } catch (BufferException e) {
                 return CompletableFuture.failedFuture(new PlcConnectionException(
                     "Error parsing online version number response.", e));
@@ -242,6 +241,11 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             LOGGER.debug("Fetching sizes of symbol and datatype table sizes.");
             return readSymbolTableAndDatatypeTable();
         });
+    }
+
+    static long decodeOnlineVersion(byte[] data) throws BufferException {
+        ReadBuffer rb = new ReadBufferByteBased(data, WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
+        return rb.readUnsignedLong(32, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"));
     }
 
     private CompletableFuture<Void> readSymbolTableAndDatatypeTable() {
