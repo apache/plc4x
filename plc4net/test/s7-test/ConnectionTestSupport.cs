@@ -86,23 +86,9 @@ namespace org.apache.plc4net.drivers.s7.test
             return frames;
         }
 
-        /// <summary>
-        /// A frame with the TPDU number of its COTP Data Transfer header set to 0. The transport
-        /// numbers the frames it sends 0, 1, 2 and so on, which is not what these tests are about.
-        /// </summary>
-        public static byte[] Normalized(byte[] frame)
-        {
-            var copy = (byte[])frame.Clone();
-            if (copy.Length > 6 && copy[5] == 0xF0)
-            {
-                copy[6] = 0x80;
-            }
-            return copy;
-        }
-
-        /// <summary>What the driver has written since the last time, with the Data Transfer frames normalized.</summary>
+        /// <summary>Returns the exact bytes the driver has written since the last call.</summary>
         public static byte[] Written(TestTransportInstance transport)
-            => Frames(transport.GetAllWrittenData()).SelectMany(Normalized).ToArray();
+            => transport.GetAllWrittenData();
 
         /// <summary>
         /// Plays the CPU for a test whose connection sends several requests: whenever the driver has
@@ -155,7 +141,7 @@ namespace org.apache.plc4net.drivers.s7.test
                             pending.RemoveRange(0, length);
                             lock (_requests)
                             {
-                                _requests.Add(Normalized(frame));
+                                _requests.Add(frame);
                             }
                             var answer = next < answers.Length ? answers[next++] : null;
                             if (answer != null)
@@ -180,7 +166,7 @@ namespace org.apache.plc4net.drivers.s7.test
             /// <summary>Completes when every answer has been given, or faults if its deadline expires first.</summary>
             public Task Running { get; }
 
-            /// <summary>The requests that the driver sent, in order, with the Data Transfer frames normalized.</summary>
+            /// <summary>The original request frames sent by the driver, in order.</summary>
             public IReadOnlyList<byte[]> Requests
             {
                 get
