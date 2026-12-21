@@ -1063,12 +1063,27 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         }
     }
 
-    private Map<String, PlcResponseItem<PlcValue>> convertSampleToPlc4XResult(AdsSubscriptionHandle subscriptionHandle, byte[] data) throws BufferException {
+    private Map<String, PlcResponseItem<PlcValue>> convertSampleToPlc4XResult(AdsSubscriptionHandle subscriptionHandle, byte[] data) {
         Map<String, PlcResponseItem<PlcValue>> values = new HashMap<>();
-        ReadBufferByteBased rb = new ReadBufferByteBased(data, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
-        values.put(subscriptionHandle.getTagName(), new DefaultPlcResponseItem<>(PlcResponseCode.OK,
-            DataItem.staticParse(rb, getPlcValueTypeForAdsDataType(subscriptionHandle.getAdsDataType()), data.length)));
+        values.put(subscriptionHandle.getTagName(),
+            decodeSample(dataTypeTable, subscriptionHandle.getTagName(), subscriptionHandle.getAdsDataType(), data));
         return values;
+    }
+
+    /**
+     * Decodes the data of one notification sample. A value that cannot be decoded fails only its
+     * own tag, as a read does, and not the other samples of the same notification.
+     */
+    static PlcResponseItem<PlcValue> decodeSample(Map<String, AdsDataTypeTableEntry> dataTypeTable,
+                                                  String tagName, AdsDataTypeTableEntry dataType, byte[] data) {
+        ReadBufferByteBased rb = new ReadBufferByteBased(data, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
+        try {
+            return new DefaultPlcResponseItem<>(PlcResponseCode.OK,
+                new ValueDecoder(dataTypeTable).decodeValueOf(rb, dataType));
+        } catch (BufferException e) {
+            LOGGER.warn("Error decoding notification for tag {}", tagName, e);
+            return new DefaultPlcResponseItem<>(PlcResponseCode.INTERNAL_ERROR, null);
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1399,28 +1414,6 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         try {
             return PlcValueType.valueOf(dataTypeName);
         } catch (IllegalArgumentException e) {
-            return PlcValueType.Struct;
-        }
-    }
-
-    private PlcValueType getPlcValueTypeForAdsDataType(AdsDataTypeTableEntry dataTypeTableEntry) {
-        String dataTypeName = dataTypeTableEntry.getMainName();
-        if (dataTypeName.startsWith("STRING(")) dataTypeName = "STRING";
-        else if (dataTypeName.startsWith("WSTRING(")) dataTypeName = "WSTRING";
-        try {
-            return PlcValueType.valueOf(dataTypeName);
-        } catch (IllegalArgumentException e) {
-            if (dataTypeTableEntry.getArrayDimensions() > 0) return PlcValueType.List;
-            if (dataTypeTableEntry.getChildren().isEmpty()) {
-                try {
-                    dataTypeName = dataTypeTableEntry.getSecondaryName();
-                    if (dataTypeName.startsWith("STRING(")) dataTypeName = "STRING";
-                    else if (dataTypeName.startsWith("WSTRING(")) dataTypeName = "WSTRING";
-                    return PlcValueType.valueOf(dataTypeName);
-                } catch (IllegalArgumentException e2) {
-                    return PlcValueType.NULL;
-                }
-            }
             return PlcValueType.Struct;
         }
     }
