@@ -158,6 +158,7 @@ func (m *Connection) Connect(ctx context.Context) error {
 	if err := m.setupConnection(ctx); err != nil {
 		return errors.Wrap(err, "error setting up connection")
 	}
+	m.SetConnected(true)
 	return nil
 }
 

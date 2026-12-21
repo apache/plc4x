@@ -53,6 +53,10 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: a connection that was set up never reported
+  itself as connected, so IsConnected was always false and Ping
+  failed with "not connected" without asking the device. It is
+  now marked connected once its setup completes.
 - plc4j ADS: a value whose type is named after another one - an
   enum, an alias (T_MaxString, HRESULT, a struct alias), a
   subrange, a POINTER TO - was taken for a struct and read as an
