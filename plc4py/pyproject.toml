@@ -31,6 +31,7 @@ name = "plc4py"
 description = "Plc4Py The Python Industrial IOT Adapter"
 version = "0.13"
 readme = "README.md"
+requires-python = ">=3.10,<3.16"
 dependencies = [
         "aenum>=3.1.15",
         "bitarray",
@@ -41,11 +42,12 @@ dependencies = [
 classifiers = [
         "Development Status :: 3 - Alpha",
         "License :: OSI Approved :: Apache Software License",
-        "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Topic :: Scientific/Engineering :: Interface Engine/Protocol Translator",
 ]
 keywords=["modbus", "plc4x"]
