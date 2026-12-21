@@ -29,7 +29,7 @@ NOTE: PLC4NET is pre-release: there is no published package yet, so the example 
 
 == How PLC4NET works: async requests on a connection
 
-PLC4NET follows the usual .NET style: all operations are asynchronous and you `await` their result.
+PLC4NET follows the usual .NET style: read and write requests are asynchronous and you `await` their result, while establishing and closing the connection are plain synchronous calls.
 There is no central event loop you have to drive (unlike PLC4C): the connection works on its own threads and every request completes when the device answers.
 
 Two rules shape every program:
@@ -88,9 +88,11 @@ To check a specific driver against your own hardware, the https://github.com/apa
 
 == Writing your own application
 
-The program below is the minimal complete PLC4NET application.
-It follows the same structure as the `getting-started` example from the quick start — that directory in the
+The listing below is `Program.cs` from the `getting-started` example project — the minimal complete PLC4NET application.
+It follows the same structure as the `getting-started` example from the quick start; that directory in the
 https://github.com/apache/plc4x-extras/tree/develop/plc4net/examples/getting-started[plc4x-extras repository] is the buildable source of this code.
+
+NOTE: The listing is one of the files of that project: it only compiles together with `LoopbackModbusDevice.cs` (the built-in loopback device) and the project file `getting-started.csproj`, which carries the references. Copying just this listing into a new project will not compile as-is.
 
 The numbered steps in the comments are the full PLC4NET lifecycle:
 
@@ -206,59 +208,76 @@ namespace org.apache.plc4net.examples.getting.started
             }
 
             Console.WriteLine($"Connected to {connectionString}");
-            try
+            // Release the connection on every exit path, not just success and
+            // unexpected exceptions: the read- and write-failure returns below
+            // would otherwise leave it open. Dispose() calls Close(), which is
+            // idempotent, so the explicit Close() below is safe as well.
+            using (connection)
             {
-                // 3. Build a read request and add one entry per tag. A tag is
-                //    the PLC4X address in the form `address:datatype`.
-                var tags = new[]
+                try
                 {
-                    (Name: "on", Address: "coil:8"),
-                    (Name: "count", Address: "holding-register:12:INT"),
-                    (Name: "pi", Address: "holding-register:26:REAL"),
-                };
-                var readBuilder = connection.ReadRequestBuilder!;
-                foreach (var tag in tags)
-                {
-                    readBuilder.AddTagAddress(tag.Name, tag.Address);
-                }
-
-                // 4. Execute the read request and wait for the response.
-                var readResponse = (DefaultPlcReadResponse)await readBuilder.Build().ExecuteAsync();
-
-                // 5. Check the per-tag response code and print the values.
-                foreach (var tag in tags)
-                {
-                    if (readResponse.GetResponseCode(tag.Name) != PlcResponseCode.Ok)
+                    // 3. Build a read request and add one entry per tag. A tag is
+                    //    the PLC4X address in the form `address:datatype`.
+                    var tags = new[]
                     {
-                        Console.Error.WriteLine($"Read of {tag.Address} failed");
+                        (Name: "on", Address: "coil:8"),
+                        (Name: "count", Address: "holding-register:12:INT"),
+                        (Name: "pi", Address: "holding-register:26:REAL"),
+                    };
+                    var readBuilder = connection.ReadRequestBuilder!;
+                    foreach (var tag in tags)
+                    {
+                        readBuilder.AddTagAddress(tag.Name, tag.Address);
+                    }
+
+                    // 4. Execute the read request and wait for the response.
+                    var readResponse = (DefaultPlcReadResponse)await readBuilder.Build().ExecuteAsync();
+
+                    // 5. Check the per-tag response code and print the values.
+                    foreach (var tag in tags)
+                    {
+                        if (readResponse.GetResponseCode(tag.Name) != PlcResponseCode.Ok)
+                        {
+                            Console.Error.WriteLine($"Read of {tag.Address} failed");
+                            return 1;
+                        }
+                        Console.WriteLine(
+                            $"  {tag.Name} = {Format(readResponse.GetValue(tag.Name)!)}  ({tag.Address})");
+                    }
+
+                    // 6. Write one value: build the write request, execute it,
+                    //    check the per-tag response code.
+                    var writeBuilder = connection.WriteRequestBuilder!;
+                    writeBuilder.AddTag("count", "holding-register:12:INT", (short)17);
+                    var writeResponse = (DefaultPlcWriteResponse)await writeBuilder.Build().ExecuteAsync();
+                    if (writeResponse.GetResponseCode("count") != PlcResponseCode.Ok)
+                    {
+                        Console.Error.WriteLine("Write of holding-register:12:INT failed");
                         return 1;
                     }
-                    Console.WriteLine(
-                        $"  {tag.Name} = {Format(readResponse.GetValue(tag.Name)!)}  ({tag.Address})");
-                }
+                    Console.WriteLine("  wrote count = 17  (holding-register:12:INT)");
 
-                // 6. Write one value: build the write request, execute it,
-                //    check the per-tag response code.
-                var writeBuilder = connection.WriteRequestBuilder!;
-                writeBuilder.AddTag("count", "holding-register:12:INT", (short)17);
-                var writeResponse = (DefaultPlcWriteResponse)await writeBuilder.Build().ExecuteAsync();
-                if (writeResponse.GetResponseCode("count") != PlcResponseCode.Ok)
+                    // 7. Disconnect and release the connection. The
+                    //    using-scope around this method does the same on
+                    //    every other exit path, so the connection is
+                    //    released no matter how the run ends.
+                    connection.Close();
+                    return 0;
+                }
+                catch (Exception ex)
                 {
-                    Console.Error.WriteLine("Write of holding-register:12:INT failed");
+                    // The using-scope above releases the connection; no need to
+                    // close it here again.
+                    Console.Error.WriteLine($"FAILED: {ex.Message}");
                     return 1;
                 }
-                Console.WriteLine("  wrote count = 17  (holding-register:12:INT)");
-
-                // 7. Disconnect and release the connection.
-                connection.Close();
-                Console.WriteLine("Disconnected");
-                return 0;
-            }
-            catch (Exception ex)
-            {
-                connection.Close();
-                Console.Error.WriteLine($"FAILED: {ex.Message}");
-                return 1;
+                finally
+                {
+                    // Print on every exit path, so the output always shows
+                    // that the connection was released — including after a
+                    // read or write failure.
+                    Console.WriteLine("Disconnected");
+                }
             }
         }
 
@@ -286,8 +305,15 @@ A few notes on the details:
 
 == Testing without hardware
 
-* The `getting-started` example runs without arguments against its built-in loopback Modbus device.
-* `modbus-tcp-sim` (in the https://github.com/apache/plc4x-extras/tree/develop/plc4net/tools[plc4x-extras repository]) runs a read-only Modbus TCP peer on loopback — start it with `python3 modbus_tcp_sim.py 5502` and point a `modbus-tcp://localhost:5502` connection at it.
+* The `getting-started` example runs without arguments against its built-in loopback Modbus device — use it for the full read/write example.
+* `modbus-tcp-sim` (in the https://github.com/apache/plc4x-extras/tree/develop/plc4net/tools[plc4x-extras repository]) runs a read-only Modbus TCP peer on loopback. Start it with `python3 modbus_tcp_sim.py 5502` and read one of its preconfigured addresses with the read-only `modbus-verify` tool (from the `plc4net/tools/modbus-verify` directory):
++
+[source,bash]
+----
+dotnet run --project modbus-verify.csproj -- 127.0.0.1 5502 1 holding-register:1
+----
++
+The tool prints a report with the raw frames and the value it read; holding register 1 is preconfigured to 4096. Because the sim only answers read functions, the example's write would fail against it — use the built-in loopback device above for the full read/write example.
 * See the xref:getting-started/virtual-modbus.adoc[Virtual Modbus PLC] page for the project-wide option.
 
 == Where to go next
