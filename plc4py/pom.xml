@@ -158,6 +158,8 @@
               <arguments>
                 <argument>-m</argument>
                 <argument>black</argument>
+                <argument>--check</argument>
+                <argument>--diff</argument>
                 <argument>.</argument>
               </arguments>
             </configuration>
@@ -174,8 +176,6 @@
               <arguments>
                 <argument>-m</argument>
                 <argument>deptry</argument>
-                <argument>-ddg</argument>
-                <argument>dev</argument>
                 <argument>.</argument>
               </arguments>
             </configuration>
