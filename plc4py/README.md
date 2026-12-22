@@ -41,7 +41,7 @@ runtime via the connection metadata (e.g. `connection.is_read_supported()`).
 
 ## Requirements
 
-- Python 3.10 – 3.15
+- Python 3.11 – 3.15
 - Runtime dependencies (`aenum`, `bitarray`, `typing_extensions`, `pluggy`, `xsdata`)
   are declared in `pyproject.toml` and installed automatically with the package.
 
