@@ -16,8 +16,10 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-
-__version__ = "0.1.0"
+# Note: the package version is not defined here. It lives in the package
+# metadata, which the Maven build derives from the Maven project version via
+# VERSION.txt (see tools/write_version.py). Read it with
+# ``importlib.metadata.version("plc4py")``.
 
 import logging
 

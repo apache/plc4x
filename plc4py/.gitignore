@@ -27,6 +27,8 @@ __pycache__/
 *.so
 
 # Distribution / packaging
+# Generated from the Maven project version by the Maven build (python-version execution)
+VERSION.txt
 .Python
 build/
 develop-eggs/

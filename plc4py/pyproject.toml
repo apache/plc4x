@@ -20,6 +20,9 @@
 requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools.dynamic]
+version = {file = ["VERSION.txt"]}  # generated from the Maven project version by the Maven build (tools/write_version.py)
+
 [tool.setuptools.packages.find]
 where = ["."]  # list of folders that contain the packages (["."] by default)
 include = ["plc4py*"]  # package names should match these glob patterns (["*"] by default)
@@ -31,7 +34,7 @@ name = "plc4py"
 description = "Plc4Py The Python Industrial IOT Adapter"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-version = "0.13"
+dynamic = ["version"]
 readme = "README.md"
 requires-python = ">=3.11,<3.16"
 dependencies = [
