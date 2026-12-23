@@ -78,11 +78,14 @@ type fakeKnxGateway struct {
 	heartbeats  int
 	// silentHeartbeats makes the gateway leave CONNECTIONSTATE_REQUESTs unanswered.
 	silentHeartbeats bool
+	// heartbeatStatus is the Status returned in CONNECTIONSTATE_RESPONSE (defaults to Status_NO_ERROR).
+	heartbeatStatus driverModel.Status
 	// holdConnectResponse, when set, holds the CONNECT_RESPONSE back until it is closed.
 	holdConnectResponse chan struct{}
 	connectRequests     int
-	disconnects         []uint8                     // the channel of every DISCONNECT_REQUEST
-	requests            []driverModel.LDataExtended // every L_Data.req of the client
+	disconnects         []uint8                          // the channel of every DISCONNECT_REQUEST
+	disconnectResponses []driverModel.DisconnectResponse // every DISCONNECT_RESPONSE from the client
+	requests            []driverModel.LDataExtended      // every L_Data.req of the client
 
 	outbox chan driverModel.CEMI
 	acks   chan uint8
@@ -239,10 +242,12 @@ func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.U
 		if g.silentHeartbeats {
 			return
 		}
-		g.send(from, driverModel.NewConnectionStateResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
+		g.send(from, driverModel.NewConnectionStateResponse(m.GetCommunicationChannelId(), g.heartbeatStatus))
 	case driverModel.DisconnectRequest:
 		g.disconnects = append(g.disconnects, m.GetCommunicationChannelId())
 		g.send(from, driverModel.NewDisconnectResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
+	case driverModel.DisconnectResponse:
+		g.disconnectResponses = append(g.disconnectResponses, m)
 	case driverModel.TunnelingResponse:
 		select {
 		case g.acks <- m.GetTunnelingResponseDataBlock().GetSequenceCounter():
@@ -443,6 +448,39 @@ func (g *fakeKnxGateway) Disconnects() []uint8 {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]uint8(nil), g.disconnects...)
+}
+
+// DisconnectResponses returns every DISCONNECT_RESPONSE the client sent.
+func (g *fakeKnxGateway) DisconnectResponses() []driverModel.DisconnectResponse {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]driverModel.DisconnectResponse(nil), g.disconnectResponses...)
+}
+
+// SetHeartbeatStatus sets the Status returned in subsequent CONNECTIONSTATE_RESPONSE frames.
+func (g *fakeKnxGateway) SetHeartbeatStatus(status driverModel.Status) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.heartbeatStatus = status
+}
+
+// SendDisconnectRequest sends a gateway-initiated DISCONNECT_REQUEST for channelId to the client.
+func (g *fakeKnxGateway) SendDisconnectRequest(channelId uint8) {
+	g.mu.Lock()
+	client := g.client
+	g.mu.Unlock()
+	if client == nil {
+		return
+	}
+	port := uint16(g.conn.LocalAddr().(*net.UDPAddr).Port)
+	g.send(client, driverModel.NewDisconnectRequest(
+		channelId,
+		driverModel.NewHPAIControlEndpoint(
+			driverModel.HostProtocolCode_IPV4_UDP,
+			driverModel.NewIPAddress([]byte{127, 0, 0, 1}),
+			port,
+		),
+	))
 }
 
 // connectToFakeGateway opens a plc4go connection to the gateway over the real udp transport and

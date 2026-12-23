@@ -257,8 +257,14 @@ func (m *Connection) sendConnectionStateRequest(ctx context.Context) (driverMode
 	result := make(chan driverModel.ConnectionStateResponse, 1)
 	errorResult := make(chan error, 1)
 	err = m.messageCodec.SendRequest(ctx, "connection_state_request", connectionStateRequest, func(message spi.Message) bool {
-		_, ok := message.(driverModel.ConnectionStateResponse)
-		return ok
+		connectionStateResponse, ok := message.(driverModel.ConnectionStateResponse)
+		if !ok {
+			return false
+		}
+		// Match our channel ID, or channel 0 when a gateway reports INVALID_CONNECTION_ID
+		// without echoing the requested channel.
+		return connectionStateResponse.GetCommunicationChannelId() == m.CommunicationChannelId ||
+			(connectionStateResponse.GetStatus() == driverModel.Status_INVALID_CONNECTION_ID && connectionStateResponse.GetCommunicationChannelId() == 0)
 	}, func(message spi.Message) error {
 		connectionStateResponse := message.(driverModel.ConnectionStateResponse)
 		result <- connectionStateResponse

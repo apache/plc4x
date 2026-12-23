@@ -119,6 +119,11 @@ type KnxMemoryReadFragment struct {
 // (Java: KnxNetIpConnection#HEARTBEAT_INTERVAL_MS)
 const connectionStateInterval = 60 * time.Second
 
+// maxConsecutiveKeepaliveFailures is the number of consecutive unanswered or failed
+// ConnectionStateRequests after which the tunneling connection is considered dead
+// and closed (KNXnet/IP Core §5.4).
+const maxConsecutiveKeepaliveFailures = 3
+
 // defaultRequestTimeout mirrors the "request-timeout-ms" default of the java driver
 // (KnxNetIpConfiguration#requestTimeout = 10_000ms).
 const defaultRequestTimeout = 10 * time.Second
@@ -131,6 +136,7 @@ const lateConnectResponseGrace = 2 * time.Second
 
 type closeState struct {
 	done chan struct{}
+	wg   sync.WaitGroup
 	err  error
 }
 
@@ -235,7 +241,10 @@ type Connection struct {
 	log            zerolog.Logger
 	_options       []options.WithOption // Used to pass them downstream
 
-	invalidated atomic.Bool
+	invalidated       atomic.Bool
+	channelInvalid    atomic.Bool
+	keepaliveFailures atomic.Int32
+	sessionGen        atomic.Uint64
 }
 
 var (
@@ -338,6 +347,7 @@ func (m *Connection) Connect(ctx context.Context) error {
 			m.wgMu.Unlock()
 			select {
 			case <-prevClose.done:
+				prevClose.wg.Wait()
 			case <-ctx.Done():
 				return errors.Wrap(ctx.Err(), "cancelled while waiting for previous close to finish")
 			}
@@ -387,8 +397,11 @@ func (m *Connection) Connect(ctx context.Context) error {
 		m.consumerMu.Unlock()
 		return errors.New("connection closed during connect")
 	}
-	// Reset invalidation state before we start a new connection attempt.
+	// Reset invalidation and heartbeat state before we start a new connection attempt.
+	m.sessionGen.Add(1)
 	m.invalidated.Store(false)
+	m.channelInvalid.Store(false)
+	m.keepaliveFailures.Store(0)
 	connectionCtx, cancelConnectionCtx := context.WithCancel(context.WithoutCancel(ctx))
 	opsCtx, cancelOpsCtx := context.WithCancel(context.WithoutCancel(ctx))
 	if m.cancelOpsCtx != nil {
@@ -440,6 +453,11 @@ func (m *Connection) Connect(ctx context.Context) error {
 	// If the current device supports tunneling, create a tunneling connection.
 	// Via this connection we then get access to the entire KNX network this Gateway is connected to.
 	if supportsTunneling {
+		// Discard any stale frames left buffered from a previous session before opening a new
+		// tunnel so a leftover DisconnectRequest cannot tear down the new connection if the
+		// gateway reuses the same communication channel ID.
+		m.drainDefaultIncomingMessageChannel()
+
 		// As soon as we got a successful search-response back, send a connection request.
 		connectionResponse, err := m.sendGatewayConnectionRequest(connectCtx)
 		if err != nil {
@@ -486,6 +504,12 @@ func (m *Connection) Connect(ctx context.Context) error {
 					if connectionCtx.Err() != nil {
 						m.log.Debug().Msg("Tunneling handler stopped")
 						return
+					}
+					if disconnectRequest, ok := incomingMessage.(driverModel.DisconnectRequest); ok {
+						if m.handleIncomingDisconnectRequest(connectionCtx, disconnectRequest) {
+							return
+						}
+						continue
 					}
 					tunnelingRequest, ok := incomingMessage.(driverModel.TunnelingRequest)
 					if !ok {
@@ -561,7 +585,6 @@ func (m *Connection) Connect(ctx context.Context) error {
 		return errors.New("connection closed during connect")
 	}
 	cs.connected = true
-	m.invalidated.Store(false)
 	return nil
 }
 
@@ -600,6 +623,14 @@ func (m *Connection) doSomethingAndClose(something func() error) error {
 	return errors.Join(err, m.messageCodec.Disconnect())
 }
 
+type keepaliveOutcome uint8
+
+const (
+	keepaliveOK keepaliveOutcome = iota
+	keepaliveRetry
+	keepaliveStop
+)
+
 // startConnectionStateTimer starts the keepalive-ticker which periodically sends
 // a ConnectionStateRequest to the gateway. Calling it more than once is a no-op.
 func (m *Connection) startConnectionStateTimer() {
@@ -608,6 +639,7 @@ func (m *Connection) startConnectionStateTimer() {
 	if m.connectionStateTimer != nil {
 		return
 	}
+	m.keepaliveFailures.Store(0)
 	ticker := time.NewTicker(m.getKeepaliveInterval())
 	quit := make(chan struct{})
 	keepaliveCtx, cancelKeepalive := context.WithCancel(context.Background())
@@ -628,7 +660,24 @@ func (m *Connection) startConnectionStateTimer() {
 				m.log.Debug().Msg("Stopping connection-state timer")
 				return
 			case <-ticker.C:
-				m.sendKeepalive(keepaliveCtx)
+				for range maxConsecutiveKeepaliveFailures {
+					switch m.sendKeepalive(keepaliveCtx) {
+					case keepaliveStop:
+						return
+					case keepaliveOK:
+						goto nextTick
+					case keepaliveRetry:
+						// KNXnet/IP Core §5.4: repeat an unanswered ConnectionStateRequest
+						// up to maxConsecutiveKeepaliveFailures before closing.
+						select {
+						case <-quit:
+							m.log.Debug().Msg("Stopping connection-state timer")
+							return
+						default:
+						}
+					}
+				}
+			nextTick:
 			}
 		}
 	}) {
@@ -650,19 +699,101 @@ func (m *Connection) getKeepaliveInterval() time.Duration {
 	return connectionStateInterval
 }
 
-// sendKeepalive sends a single ConnectionStateRequest and logs the outcome.
-func (m *Connection) sendKeepalive(ctx context.Context) {
-	ctx, cancelFunc := utils.WithNamedTimeout(ctx, "connection state request timeout", m.getRequestTimeout())
+// sendKeepalive sends a single ConnectionStateRequest and evaluates the response per
+// KNXnet/IP Core §5.4 (Heartbeat / Connectionstate). It returns keepaliveOK on Status_NO_ERROR,
+// keepaliveRetry on a retryable timeout/error below the threshold, and keepaliveStop when the
+// keepalive loop must exit because the timer was cancelled or the tunneling connection died.
+func (m *Connection) sendKeepalive(ctx context.Context) keepaliveOutcome {
+	if ctx.Err() != nil {
+		return keepaliveStop
+	}
+	reqCtx, cancelFunc := utils.WithNamedTimeout(ctx, "connection state request timeout", m.getRequestTimeout())
 	defer cancelFunc()
-	connectionStateResponse, err := m.sendConnectionStateRequest(ctx)
+	connectionStateResponse, err := m.sendConnectionStateRequest(reqCtx)
 	if err != nil {
-		m.log.Warn().Err(err).Msg("Error sending connection state request")
+		if ctx.Err() != nil {
+			// Keepalive was cancelled during shutdown; do not count as a gateway failure.
+			return keepaliveStop
+		}
+		failures := m.keepaliveFailures.Add(1)
+		m.log.Warn().Err(err).Int32("consecutiveFailures", failures).Msg("Error sending connection state request")
+		if failures >= maxConsecutiveKeepaliveFailures {
+			m.log.Warn().Int32("consecutiveFailures", failures).Msg("Closing connection after consecutive connection state failures")
+			m.closeFromWorker(false)
+			return keepaliveStop
+		}
+		return keepaliveRetry
+	}
+	if connectionStateResponse == nil {
+		failures := m.keepaliveFailures.Add(1)
+		m.log.Warn().Int32("consecutiveFailures", failures).Msg("Got an empty connection state response")
+		if failures >= maxConsecutiveKeepaliveFailures {
+			m.log.Warn().Int32("consecutiveFailures", failures).Msg("Closing connection after consecutive connection state failures")
+			m.closeFromWorker(false)
+			return keepaliveStop
+		}
+		return keepaliveRetry
+	}
+	if status := connectionStateResponse.GetStatus(); status != driverModel.Status_NO_ERROR {
+		m.log.Warn().
+			Stringer("status", status).
+			Msg("Got a non-OK status for the connection state request; closing connection")
+		m.closeFromWorker(status == driverModel.Status_INVALID_CONNECTION_ID)
+		return keepaliveStop
+	}
+	m.keepaliveFailures.Store(0)
+	return keepaliveOK
+}
+
+// handleIncomingDisconnectRequest replies to a gateway-initiated DISCONNECT_REQUEST per
+// KNXnet/IP Core §5.5 / §7.8.3-§7.8.4. When the channel matches this connection's tunnel,
+// it responds with Status_NO_ERROR, triggers connection teardown without sending a client
+// DISCONNECT_REQUEST, and returns true so the tunneling handler exits immediately.
+func (m *Connection) handleIncomingDisconnectRequest(ctx context.Context, disconnectRequest driverModel.DisconnectRequest) bool {
+	channelId := disconnectRequest.GetCommunicationChannelId()
+	if channelId != m.CommunicationChannelId {
+		m.log.Warn().
+			Uint8("receivedChannelId", channelId).
+			Uint8("expectedChannelId", m.CommunicationChannelId).
+			Msg("Received DisconnectRequest for unknown communication channel")
+		m.sendDisconnectResponse(ctx, channelId, driverModel.Status_INVALID_CONNECTION_ID)
+		return false
+	}
+	m.log.Info().
+		Uint8("channelId", channelId).
+		Msg("Received DisconnectRequest from gateway; closing connection")
+	m.sendDisconnectResponse(ctx, channelId, driverModel.Status_NO_ERROR)
+	m.closeFromWorker(true)
+	return true
+}
+
+func (m *Connection) drainDefaultIncomingMessageChannel() {
+	if m.messageCodec == nil {
 		return
 	}
-	if connectionStateResponse.GetStatus() != driverModel.Status_NO_ERROR {
-		m.log.Warn().
-			Stringer("status", connectionStateResponse.GetStatus()).
-			Msg("Got a non-OK status for the connection state request")
+	ch := m.messageCodec.GetDefaultIncomingMessageChannel()
+	if ch == nil {
+		return
+	}
+	for {
+		select {
+		case <-ch:
+		default:
+			return
+		}
+	}
+}
+
+// sendDisconnectResponse sends a DISCONNECT_RESPONSE for channelId with status.
+func (m *Connection) sendDisconnectResponse(ctx context.Context, channelId uint8, status driverModel.Status) {
+	if m.messageCodec == nil {
+		return
+	}
+	sendCtx, cancel := utils.WithNamedTimeout(ctx, "disconnect response timeout", m.getRequestTimeout())
+	defer cancel()
+	response := driverModel.NewDisconnectResponse(channelId, status)
+	if err := m.messageCodec.Send(sendCtx, "disconnect_response", response); err != nil {
+		m.log.Debug().Err(err).Uint8("channelId", channelId).Stringer("status", status).Msg("Error sending DisconnectResponse")
 	}
 }
 
@@ -811,6 +942,7 @@ func (m *Connection) Close() error {
 		m.wgMu.Unlock()
 		if state != nil {
 			<-state.done
+			state.wg.Wait()
 			return state.err
 		}
 		return nil
@@ -821,6 +953,36 @@ func (m *Connection) Close() error {
 	inFlightConnect := m.connectState
 	m.wgMu.Unlock()
 
+	return m.finishClose(state, inFlightConnect)
+}
+
+// closeFromWorker marks the connection invalidated and triggers asynchronous teardown from
+// inside an internal m.wg worker (keepalive or tunneling handler) so that stopConnectionStateTimer
+// and m.wg.Wait cannot self-deadlock. The caller must exit immediately after calling this.
+func (m *Connection) closeFromWorker(channelInvalid bool) {
+	if channelInvalid {
+		m.channelInvalid.Store(true)
+	}
+	m.invalidated.Store(true)
+
+	m.wgMu.Lock()
+	if m.closing {
+		m.wgMu.Unlock()
+		return
+	}
+	state := &closeState{done: make(chan struct{})}
+	m.closing = true
+	m.closeState = state
+	inFlightConnect := m.connectState
+	state.wg.Go(func() {
+		if err := m.finishClose(state, inFlightConnect); err != nil {
+			m.log.Debug().Err(err).Msg("Error closing connection after tunnel failure")
+		}
+	})
+	m.wgMu.Unlock()
+}
+
+func (m *Connection) finishClose(state *closeState, inFlightConnect *connectState) error {
 	var closeErr error
 	defer func() {
 		state.err = closeErr
@@ -849,30 +1011,38 @@ func (m *Connection) Close() error {
 	m.stopOperationsContext()
 	m.opWg.Wait()
 
-	// Disconnect from all knx devices we are still connected to.
-	deviceDisconnectCtx, cancelDeviceDisconnect := utils.WithNamedTimeout(context.Background(), "device disconnect close timeout", m.getRequestTimeout())
-	defer cancelDeviceDisconnect()
-	for _, targetAddress := range m.deviceConnectionAddresses() {
-		if m.messageCodec == nil {
+	// Disconnect from all knx devices we are still connected to, unless the gateway tunnel
+	// is already known to be invalid/closed.
+	if skipGatewayDisconnect || m.channelInvalid.Load() {
+		for _, targetAddress := range m.deviceConnectionAddresses() {
 			m.removeDeviceConnection(targetAddress)
-			continue
 		}
-		if deviceDisconnectCtx.Err() != nil {
-			// If we got a timeout here, well just continue the device will just auto disconnect.
-			m.log.Debug().Err(deviceDisconnectCtx.Err()).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Timeout disconnecting from device")
+	} else {
+		deviceDisconnectCtx, cancelDeviceDisconnect := utils.WithNamedTimeout(context.Background(), "device disconnect close timeout", m.getRequestTimeout())
+		defer cancelDeviceDisconnect()
+		for _, targetAddress := range m.deviceConnectionAddresses() {
+			if m.messageCodec == nil || m.channelInvalid.Load() {
+				m.removeDeviceConnection(targetAddress)
+				continue
+			}
+			if deviceDisconnectCtx.Err() != nil {
+				// If we got a timeout here, well just continue the device will just auto disconnect.
+				m.log.Debug().Err(deviceDisconnectCtx.Err()).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Timeout disconnecting from device")
+				m.removeDeviceConnection(targetAddress)
+				continue
+			}
+			if _, err := m.sendDeviceDisconnectionRequest(deviceDisconnectCtx, targetAddress); err != nil {
+				m.log.Debug().Err(err).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Error disconnecting from device")
+			}
 			m.removeDeviceConnection(targetAddress)
-			continue
 		}
-		if _, err := m.sendDeviceDisconnectionRequest(deviceDisconnectCtx, targetAddress); err != nil {
-			m.log.Debug().Err(err).Str("targetAddress", KnxAddressToString(targetAddress)).Msg("Error disconnecting from device")
-		}
-		m.removeDeviceConnection(targetAddress)
 	}
 
 	// Send a disconnect request from the gateway on its own fresh timeout so an unresponsive
-	// device T_Disconnect cannot starve the gateway DISCONNECT.
+	// device T_Disconnect cannot starve the gateway DISCONNECT. Skip when the gateway already
+	// invalidated or disconnected this channel.
 	var err error
-	if m.messageCodec != nil && !skipGatewayDisconnect {
+	if m.messageCodec != nil && !skipGatewayDisconnect && !m.channelInvalid.Load() {
 		gatewayDisconnectCtx, cancelGatewayDisconnect := utils.WithNamedTimeout(context.Background(), "gateway disconnect timeout", m.getRequestTimeout())
 		defer cancelGatewayDisconnect()
 		_, err = m.sendGatewayDisconnectionRequest(gatewayDisconnectCtx)
@@ -915,19 +1085,76 @@ func (m *Connection) Ping(ctx context.Context) error {
 	if m.IsInvalidated() {
 		return errors.New("connection has been invalidated")
 	}
+	if m.messageCodec == nil {
+		return errors.New("no message codec")
+	}
+	opCtx, done, ok := m.enterOperation(ctx)
+	if !ok {
+		return errors.New("connection is closed")
+	}
+	gen := m.sessionGen.Load()
 	// Send the connection state request
-	if _, err := m.sendConnectionStateRequest(ctx); err != nil {
+	connectionStateResponse, err := m.sendConnectionStateRequest(opCtx)
+	done()
+	if err != nil {
 		return errors.Wrap(err, "got an error")
 	}
+	if connectionStateResponse == nil {
+		return errors.New("got empty connection state response")
+	}
+	if status := connectionStateResponse.GetStatus(); status != driverModel.Status_NO_ERROR {
+		m.invalidateSession(gen, status == driverModel.Status_INVALID_CONNECTION_ID)
+		return errors.Errorf("connection state error: %s", status)
+	}
+	m.wgMu.Lock()
+	if m.sessionGen.Load() == gen && !m.closing {
+		m.keepaliveFailures.Store(0)
+	}
+	m.wgMu.Unlock()
 	return nil
 }
 
-func (m *Connection) Invalidate() {
-	if m.invalidated.Swap(true) {
+// invalidateSession invalidates and closes the connection only if it is still on session gen,
+// preventing a late response from a previous session's Ping from tearing down a reconnected one.
+func (m *Connection) invalidateSession(gen uint64, channelInvalid bool) {
+	m.wgMu.Lock()
+	if m.sessionGen.Load() != gen {
+		m.wgMu.Unlock()
 		return
 	}
-	m.log.Debug().Msg("invalidating connection")
-	if err := m.Close(); err != nil {
+	if channelInvalid {
+		m.channelInvalid.Store(true)
+	}
+	first := !m.invalidated.Swap(true)
+	if m.closing {
+		state := m.closeState
+		m.wgMu.Unlock()
+		if state != nil {
+			<-state.done
+			state.wg.Wait()
+		}
+		return
+	}
+	state := &closeState{done: make(chan struct{})}
+	m.closing = true
+	m.closeState = state
+	inFlightConnect := m.connectState
+	m.wgMu.Unlock()
+
+	if first {
+		m.log.Debug().Msg("invalidating connection")
+	}
+	if err := m.finishClose(state, inFlightConnect); err != nil && first {
+		m.log.Warn().Err(err).Msg("error closing invalidated connection")
+	}
+}
+
+func (m *Connection) Invalidate() {
+	first := !m.invalidated.Swap(true)
+	if first {
+		m.log.Debug().Msg("invalidating connection")
+	}
+	if err := m.Close(); err != nil && first {
 		m.log.Warn().Err(err).Msg("error closing invalidated connection")
 	}
 }

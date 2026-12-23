@@ -410,3 +410,110 @@ func Test_Connection_Connect_lateConnectResponseReleasesTheTunnel(t *testing.T) 
 	assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "the late assigned tunnel must be released")
 	assert.Empty(t, gateway.Violations())
 }
+
+// Ping must inspect the Status of ConnectionStateResponse, return an error on non-NO_ERROR
+// (such as INVALID_CONNECTION_ID), invalidate and close the connection, and skip sending
+// DISCONNECT_REQUEST for a channel the gateway no longer knows.
+func Test_Connection_Ping_failsAndInvalidatesOnInvalidConnectionId(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	connection := connectToFakeGateway(t, t.Context(), gateway)
+	transportInstance := connection.messageCodec.(spi.TransportInstanceExposer).GetTransportInstance()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, connection.Ping(ctx))
+
+	gateway.SetHeartbeatStatus(driverModel.Status_INVALID_CONNECTION_ID)
+	err := connection.Ping(ctx)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, driverModel.Status_INVALID_CONNECTION_ID.String())
+	assert.True(t, connection.IsInvalidated())
+	assert.False(t, connection.IsConnected())
+	assert.False(t, connection.messageCodec.IsRunning(), "codec workers must stop after invalidation")
+	assert.False(t, transportInstance.IsConnected(), "UDP socket must be closed after invalidation")
+	assert.Empty(t, gateway.Disconnects(), "must not send DISCONNECT_REQUEST when gateway returned INVALID_CONNECTION_ID")
+	assert.Empty(t, gateway.Violations())
+}
+
+// When the keepalive receives INVALID_CONNECTION_ID over the real UDP codec, it must exit
+// cleanly, close the connection without deadlocking, stop sending heartbeats, and skip
+// DISCONNECT_REQUEST.
+func Test_Connection_keepalive_invalidatesOnInvalidConnectionIdOverUdp(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	connection := connectToFakeGateway(t, t.Context(), gateway)
+	connection.stopConnectionStateTimer()
+	connection.keepaliveInterval = 20 * time.Millisecond
+	gateway.SetHeartbeatStatus(driverModel.Status_INVALID_CONNECTION_ID)
+	connection.startConnectionStateTimer()
+
+	require.Eventually(t, func() bool {
+		return connection.IsInvalidated() && !connection.messageCodec.IsRunning()
+	}, 5*time.Second, 10*time.Millisecond, "keepalive must invalidate and close the connection")
+
+	require.NoError(t, connection.Close())
+	assert.False(t, connection.IsConnected())
+	assert.Empty(t, gateway.Disconnects(), "must not send DISCONNECT_REQUEST for an unknown channel")
+	assert.Empty(t, gateway.Violations())
+}
+
+// A gateway-initiated DISCONNECT_REQUEST for an unknown channel must be answered with
+// INVALID_CONNECTION_ID without closing our tunnel; one for our active channel must be
+// answered with NO_ERROR and tear down the connection cleanly without sending a client
+// DISCONNECT_REQUEST.
+func Test_Connection_incomingDisconnectRequestOverUdp(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	connection := connectToFakeGateway(t, t.Context(), gateway)
+
+	// Wrong channel: client replies INVALID_CONNECTION_ID and stays connected.
+	gateway.SendDisconnectRequest(gateway.channel + 1)
+	require.Eventually(t, func() bool {
+		return len(gateway.DisconnectResponses()) == 1
+	}, 5*time.Second, 10*time.Millisecond, "client must reply to DisconnectRequest for unknown channel")
+	responses := gateway.DisconnectResponses()
+	assert.Equal(t, gateway.channel+1, responses[0].GetCommunicationChannelId())
+	assert.Equal(t, driverModel.Status_INVALID_CONNECTION_ID, responses[0].GetStatus())
+	assert.False(t, connection.IsInvalidated())
+	require.NoError(t, connection.Ping(t.Context()))
+
+	// Matching channel: client replies NO_ERROR, closes cleanly, and sends no client DISCONNECT_REQUEST.
+	gateway.SendDisconnectRequest(gateway.channel)
+	require.Eventually(t, func() bool {
+		return len(gateway.DisconnectResponses()) == 2 && connection.IsInvalidated() && !connection.messageCodec.IsRunning()
+	}, 5*time.Second, 10*time.Millisecond, "client must acknowledge gateway DisconnectRequest and close")
+	responses = gateway.DisconnectResponses()
+	assert.Equal(t, gateway.channel, responses[1].GetCommunicationChannelId())
+	assert.Equal(t, driverModel.Status_NO_ERROR, responses[1].GetStatus())
+
+	require.NoError(t, connection.Close())
+	assert.False(t, connection.IsConnected())
+	assert.Empty(t, gateway.Disconnects(), "must not send client DISCONNECT_REQUEST after gateway initiated disconnect")
+	assert.Empty(t, gateway.Violations())
+}
+
+// Over the real UDP codec, 3 consecutive unanswered heartbeats must cause the keepalive
+// worker to close the connection (sending DISCONNECT_REQUEST per KNXnet/IP Core §5.4) and
+// stop sending further CONNECTIONSTATE_REQUEST frames.
+func Test_Connection_keepalive_closesAfterThreeConsecutiveTimeoutsOverUdp(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	connection := newFakeGatewayConnection(t, gateway)
+	connection.options["request-timeout-ms"] = []string{"50"}
+	connection.keepaliveInterval = 20 * time.Millisecond
+	require.NoError(t, connection.Connect(t.Context()))
+	t.Cleanup(func() {
+		_ = connection.Close()
+		_ = connection.messageCodec.Disconnect()
+	})
+
+	gateway.mu.Lock()
+	gateway.silentHeartbeats = true
+	gateway.mu.Unlock()
+
+	require.Eventually(t, func() bool {
+		return connection.IsInvalidated() && !connection.messageCodec.IsRunning()
+	}, 5*time.Second, 10*time.Millisecond, "keepalive must invalidate and close after 3 consecutive timeouts")
+
+	require.NoError(t, connection.Close())
+	assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "KNXnet/IP Core §5.4 sends DISCONNECT_REQUEST after 3 unanswered heartbeats")
+	assert.GreaterOrEqual(t, gateway.Heartbeats(), maxConsecutiveKeepaliveFailures)
+	assert.Empty(t, gateway.Violations())
+}

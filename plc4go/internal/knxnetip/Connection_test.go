@@ -63,6 +63,10 @@ func (s *stubCodec) GetTransportInstance() transports.TransportInstance {
 	return s.transportInstance
 }
 
+func (s *stubCodec) IsRunning() bool { return false }
+
+func (s *stubCodec) Disconnect() error { return nil }
+
 func (s *stubCodec) SendRequest(_ context.Context, _ string, message spi.Message, acceptsMessage spi.AcceptsMessage, handleMessage spi.HandleMessage, handleError spi.HandleError) error {
 	s.mu.Lock()
 	s.sentRequests = append(s.sentRequests, message)
@@ -654,6 +658,7 @@ type funcCodec struct {
 	spi.MessageCodec
 	transport   transports.TransportInstance
 	connectErr  error
+	send        func(ctx context.Context, info string, msg spi.Message) error
 	sendRequest func(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error
 }
 
@@ -661,6 +666,12 @@ func (c *funcCodec) GetTransportInstance() transports.TransportInstance { return
 func (c *funcCodec) IsRunning() bool                                    { return false }
 func (c *funcCodec) Connect(context.Context) error                      { return c.connectErr }
 func (c *funcCodec) Disconnect() error                                  { return nil }
+func (c *funcCodec) Send(ctx context.Context, info string, msg spi.Message) error {
+	if c.send != nil {
+		return c.send(ctx, info, msg)
+	}
+	return nil
+}
 func (c *funcCodec) SendRequest(ctx context.Context, info string, msg spi.Message, acc spi.AcceptsMessage, hm spi.HandleMessage, he spi.HandleError) error {
 	return c.sendRequest(ctx, info, msg, acc, hm, he)
 }
@@ -1472,5 +1483,684 @@ func Test_Connection_DeviceReadMemory_concurrentMaxApduUpdateIsRaceFree(t *testi
 		require.True(t, ok)
 		assert.Equal(t, uint16(5), conn.getMaxApdu())
 		connection.waitWorkers()
+	})
+}
+
+func Test_Connection_Ping_checksConnectionStateStatusAndClosedState(t *testing.T) {
+	t.Run("NO_ERROR succeeds and resets consecutive keepalive failures", func(t *testing.T) {
+		connection, codec := newStubbedConnection(t, nil, respondWithConnectionState(driverModel.Status_NO_ERROR))
+		connection.keepaliveFailures.Store(2)
+
+		require.NoError(t, connection.Ping(t.Context()))
+		assert.Equal(t, int32(0), connection.keepaliveFailures.Load())
+		assert.False(t, connection.IsInvalidated())
+		require.Len(t, codec.sentRequests, 1)
+	})
+
+	t.Run("INVALID_CONNECTION_ID fails Ping, invalidates, and skips DISCONNECT_REQUEST", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			transportInstance := udp.NewTransportInstance(
+				&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+			var running atomic.Bool
+			running.Store(true)
+			var codecDisconnects atomic.Int32
+			var gatewayDisconnects atomic.Int32
+			var deviceDisconnects atomic.Int32
+			var stateRequests atomic.Int32
+			codec := &lifecycleCodec{
+				funcCodec: &funcCodec{
+					transport: transportInstance,
+					sendRequest: func(_ context.Context, info string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+						switch msg.(type) {
+						case driverModel.ConnectionStateRequest:
+							stateRequests.Add(1)
+							return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_INVALID_CONNECTION_ID))
+						case driverModel.DisconnectRequest:
+							gatewayDisconnects.Add(1)
+							return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+						default:
+							if info == "send_device_disconnection_request" {
+								deviceDisconnects.Add(1)
+							}
+						}
+						return nil
+					},
+				},
+				running:     &running,
+				disconnects: &codecDisconnects,
+			}
+			connection := &Connection{
+				messageCodec:           codec,
+				metadata:               &ConnectionMetadata{},
+				DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+				ClientKnxAddress:       driverModel.NewKnxAddress(1, 1, 250),
+				CommunicationChannelId: 7,
+				log:                    testutils.ProduceTestingLogger(t),
+			}
+			connection.addDeviceConnection(&KnxDeviceConnection{address: driverModel.NewKnxAddress(1, 1, 5)})
+
+			err := connection.Ping(t.Context())
+			require.Error(t, err)
+			assert.ErrorContains(t, err, driverModel.Status_INVALID_CONNECTION_ID.String())
+			assert.True(t, connection.IsInvalidated())
+			assert.False(t, running.Load(), "codec must be disconnected")
+			assert.Equal(t, int32(1), codecDisconnects.Load())
+			assert.Equal(t, int32(0), gatewayDisconnects.Load(), "must not send DISCONNECT_REQUEST for an unknown channel")
+			assert.Equal(t, int32(0), deviceDisconnects.Load(), "must not send device T_Disconnect on an unknown channel")
+			assert.Empty(t, connection.deviceConnectionAddresses())
+
+			// Subsequent Ping and IsConnected must fail immediately without sending another request.
+			require.Error(t, connection.Ping(t.Context()))
+			assert.False(t, connection.IsConnected())
+			assert.Equal(t, int32(1), stateRequests.Load())
+		})
+	})
+
+	t.Run("non-NO_ERROR status like DATA_CONNECTION fails Ping and closes with DISCONNECT_REQUEST", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			transportInstance := udp.NewTransportInstance(
+				&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+			var running atomic.Bool
+			running.Store(true)
+			var codecDisconnects atomic.Int32
+			var gatewayDisconnects atomic.Int32
+			codec := &lifecycleCodec{
+				funcCodec: &funcCodec{
+					transport: transportInstance,
+					sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+						switch msg.(type) {
+						case driverModel.ConnectionStateRequest:
+							return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_DATA_CONNECTION))
+						case driverModel.DisconnectRequest:
+							gatewayDisconnects.Add(1)
+							return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+						}
+						return nil
+					},
+				},
+				running:     &running,
+				disconnects: &codecDisconnects,
+			}
+			connection := &Connection{
+				messageCodec:           codec,
+				metadata:               &ConnectionMetadata{},
+				DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+				CommunicationChannelId: 7,
+				log:                    testutils.ProduceTestingLogger(t),
+			}
+
+			err := connection.Ping(t.Context())
+			require.Error(t, err)
+			assert.ErrorContains(t, err, driverModel.Status_DATA_CONNECTION.String())
+			assert.True(t, connection.IsInvalidated())
+			assert.False(t, running.Load())
+			assert.Equal(t, int32(1), gatewayDisconnects.Load())
+		})
+	})
+
+	t.Run("Ping fails immediately after Close without sending a request", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			transportInstance := udp.NewTransportInstance(
+				&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+			var stateRequests atomic.Int32
+			codec := &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.ConnectionStateRequest:
+						stateRequests.Add(1)
+						return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_NO_ERROR))
+					case driverModel.DisconnectRequest:
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			}
+			connection := &Connection{
+				messageCodec:           codec,
+				metadata:               &ConnectionMetadata{},
+				DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+				CommunicationChannelId: 7,
+				log:                    testutils.ProduceTestingLogger(t),
+			}
+
+			require.NoError(t, connection.Close())
+			require.Error(t, connection.Ping(t.Context()))
+			assert.False(t, connection.IsConnected())
+			assert.Equal(t, int32(0), stateRequests.Load())
+		})
+	})
+}
+
+func Test_Connection_keepalive_stopsAndInvalidatesOnNonOkStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		status                 driverModel.Status
+		wantGatewayDisconnects int32
+	}{
+		{
+			name:                   "INVALID_CONNECTION_ID skips gateway DISCONNECT_REQUEST",
+			status:                 driverModel.Status_INVALID_CONNECTION_ID,
+			wantGatewayDisconnects: 0,
+		},
+		{
+			name:                   "DATA_CONNECTION sends gateway DISCONNECT_REQUEST",
+			status:                 driverModel.Status_DATA_CONNECTION,
+			wantGatewayDisconnects: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				transportInstance := udp.NewTransportInstance(
+					&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+				var running atomic.Bool
+				running.Store(true)
+				var codecDisconnects atomic.Int32
+				var stateRequests atomic.Int32
+				var gatewayDisconnects atomic.Int32
+				codec := &lifecycleCodec{
+					funcCodec: &funcCodec{
+						transport: transportInstance,
+						sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+							switch msg.(type) {
+							case driverModel.ConnectionStateRequest:
+								stateRequests.Add(1)
+								return hm(driverModel.NewConnectionStateResponse(7, tc.status))
+							case driverModel.DisconnectRequest:
+								gatewayDisconnects.Add(1)
+								return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+							}
+							return nil
+						},
+					},
+					running:     &running,
+					disconnects: &codecDisconnects,
+				}
+				connection := &Connection{
+					messageCodec:           codec,
+					metadata:               &ConnectionMetadata{},
+					DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+					CommunicationChannelId: 7,
+					keepaliveInterval:      time.Second,
+					log:                    testutils.ProduceTestingLogger(t),
+				}
+				connection.startConnectionStateTimer()
+
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				assert.True(t, connection.IsInvalidated())
+				assert.False(t, running.Load(), "codec must be disconnected")
+				assert.Equal(t, int32(1), codecDisconnects.Load())
+				assert.Equal(t, tc.wantGatewayDisconnects, gatewayDisconnects.Load())
+				assert.Equal(t, int32(1), stateRequests.Load())
+
+				// Keepalive must have stopped ticking; advancing time must not send more heartbeats.
+				time.Sleep(5 * time.Minute)
+				synctest.Wait()
+				assert.Equal(t, int32(1), stateRequests.Load())
+
+				// Subsequent Close() must be an idempotent no-op and must not deadlock.
+				require.NoError(t, connection.Close())
+				assert.Equal(t, tc.wantGatewayDisconnects, gatewayDisconnects.Load())
+			})
+		})
+	}
+}
+
+func Test_Connection_keepalive_stopsAfterThreeConsecutiveFailuresAndResetsOnSuccess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		var running atomic.Bool
+		running.Store(true)
+		var codecDisconnects atomic.Int32
+		var stateRequests atomic.Int32
+		var gatewayDisconnects atomic.Int32
+		// Sequence: fail #1, fail #2, NO_ERROR (resets counter), fail #1, fail #2, fail #3 -> close.
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.ConnectionStateRequest:
+						n := stateRequests.Add(1)
+						if n == 3 {
+							return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_NO_ERROR))
+						}
+						return nil // unanswered: times out at request-timeout-ms
+					case driverModel.DisconnectRequest:
+						gatewayDisconnects.Add(1)
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &codecDisconnects,
+		}
+		connection := &Connection{
+			messageCodec:           codec,
+			options:                map[string][]string{"request-timeout-ms": {"100"}},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			CommunicationChannelId: 7,
+			keepaliveInterval:      time.Second,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+		connection.startConnectionStateTimer()
+
+		// Tick 1 at t=1.0s: attempt 1 times out (1.1s), immediate retry 2 times out (1.2s),
+		// immediate retry 3 succeeds with Status_NO_ERROR and resets the failure counter.
+		time.Sleep(1300 * time.Millisecond)
+		synctest.Wait()
+		assert.Equal(t, int32(3), stateRequests.Load())
+		assert.Equal(t, int32(0), connection.keepaliveFailures.Load())
+		assert.False(t, connection.IsInvalidated())
+		assert.True(t, running.Load())
+
+		// Tick 2 at t=2.0s: 3 consecutive timeouts (2.1s, 2.2s, 2.3s) close the connection.
+		time.Sleep(1200 * time.Millisecond)
+		synctest.Wait()
+		assert.Equal(t, int32(6), stateRequests.Load())
+		assert.True(t, connection.IsInvalidated())
+		assert.False(t, running.Load(), "codec must be disconnected after 3 consecutive keepalive timeouts")
+		assert.Equal(t, int32(1), codecDisconnects.Load())
+		assert.Equal(t, int32(1), gatewayDisconnects.Load(), "KNXnet/IP Core §5.4 sends DISCONNECT_REQUEST after 3 unanswered heartbeats")
+
+		// No further heartbeats after close.
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		assert.Equal(t, int32(6), stateRequests.Load())
+		require.NoError(t, connection.Close())
+	})
+}
+
+func Test_Connection_incomingDisconnectRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		searchResp := driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+				driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+			driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+		)
+		connResp := driverModel.NewConnectionResponse(7, driverModel.Status_NO_ERROR,
+			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250)),
+		)
+		var running atomic.Bool
+		var codecDisconnects atomic.Int32
+		var clientDisconnectRequests atomic.Int32
+		var sentMu sync.Mutex
+		var sentResponses []driverModel.DisconnectResponse
+		incoming := make(chan spi.Message, 4)
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				send: func(_ context.Context, _ string, msg spi.Message) error {
+					if resp, ok := msg.(driverModel.DisconnectResponse); ok {
+						sentMu.Lock()
+						sentResponses = append(sentResponses, resp)
+						sentMu.Unlock()
+					}
+					return nil
+				},
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						return hm(connResp)
+					case driverModel.ConnectionStateRequest:
+						return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_NO_ERROR))
+					case driverModel.DisconnectRequest:
+						clientDisconnectRequests.Add(1)
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &codecDisconnects,
+			incoming:    incoming,
+		}
+		connection := &Connection{
+			messageCodec:      codec,
+			metadata:          &ConnectionMetadata{},
+			DeviceConnections: map[uint16]*KnxDeviceConnection{},
+			keepaliveInterval: time.Minute,
+			log:               testutils.ProduceTestingLogger(t),
+		}
+		require.NoError(t, connection.Connect(t.Context()))
+		require.True(t, running.Load())
+
+		// A DisconnectRequest for another channel must receive INVALID_CONNECTION_ID and leave our tunnel alive.
+		incoming <- driverModel.NewDisconnectRequest(99, newTestHPAIControlEndpoint())
+		synctest.Wait()
+		sentMu.Lock()
+		require.Len(t, sentResponses, 1)
+		assert.Equal(t, uint8(99), sentResponses[0].GetCommunicationChannelId())
+		assert.Equal(t, driverModel.Status_INVALID_CONNECTION_ID, sentResponses[0].GetStatus())
+		sentMu.Unlock()
+		assert.False(t, connection.IsInvalidated())
+		assert.True(t, running.Load())
+		require.NoError(t, connection.Ping(t.Context()))
+
+		// A DisconnectRequest for our channel must receive NO_ERROR and tear down the connection cleanly
+		// without sending a client DISCONNECT_REQUEST.
+		incoming <- driverModel.NewDisconnectRequest(7, newTestHPAIControlEndpoint())
+		synctest.Wait()
+
+		sentMu.Lock()
+		require.Len(t, sentResponses, 2)
+		assert.Equal(t, uint8(7), sentResponses[1].GetCommunicationChannelId())
+		assert.Equal(t, driverModel.Status_NO_ERROR, sentResponses[1].GetStatus())
+		sentMu.Unlock()
+		assert.True(t, connection.IsInvalidated())
+		assert.False(t, running.Load(), "codec must be disconnected after gateway DisconnectRequest")
+		assert.Equal(t, int32(1), codecDisconnects.Load())
+		assert.Equal(t, int32(0), clientDisconnectRequests.Load(), "must not send client DISCONNECT_REQUEST after gateway disconnect")
+
+		// Subsequent Close() and Ping() must be safe and idempotent.
+		require.NoError(t, connection.Close())
+		require.Error(t, connection.Ping(t.Context()))
+		assert.Equal(t, int32(0), clientDisconnectRequests.Load())
+	})
+}
+
+func Test_Connection_Close_concurrentWithKeepaliveAndDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		searchResp := driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+				driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+			driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+		)
+		connResp := driverModel.NewConnectionResponse(7, driverModel.Status_NO_ERROR,
+			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250)),
+		)
+		var running atomic.Bool
+		var codecDisconnects atomic.Int32
+		var clientDisconnectRequests atomic.Int32
+		incoming := make(chan spi.Message, 4)
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						return hm(connResp)
+					case driverModel.ConnectionStateRequest:
+						return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_INVALID_CONNECTION_ID))
+					case driverModel.DisconnectRequest:
+						clientDisconnectRequests.Add(1)
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &codecDisconnects,
+			incoming:    incoming,
+		}
+		connection := &Connection{
+			messageCodec:      codec,
+			metadata:          &ConnectionMetadata{},
+			DeviceConnections: map[uint16]*KnxDeviceConnection{},
+			keepaliveInterval: 10 * time.Millisecond,
+			log:               testutils.ProduceTestingLogger(t),
+		}
+		require.NoError(t, connection.Connect(t.Context()))
+
+		// Race incoming gateway DisconnectRequest, failing keepalive, and multiple user Close() calls.
+		var wg sync.WaitGroup
+		wg.Go(func() { incoming <- driverModel.NewDisconnectRequest(7, newTestHPAIControlEndpoint()) })
+		for range 4 {
+			wg.Go(func() { _ = connection.Close() })
+		}
+		time.Sleep(50 * time.Millisecond)
+		wg.Wait()
+
+		require.NoError(t, connection.Close())
+		assert.False(t, running.Load())
+		assert.Equal(t, int32(1), codecDisconnects.Load(), "codec must be disconnected exactly once")
+		assert.LessOrEqual(t, clientDisconnectRequests.Load(), int32(1), "at most one client DISCONNECT_REQUEST may be sent")
+		require.Error(t, connection.Ping(t.Context()))
+	})
+}
+
+// Reconnecting via Connect() after a worker-triggered close (e.g., keepalive received
+// INVALID_CONNECTION_ID) must wait for the previous close goroutine to exit and reset
+// invalidated, channelInvalid, and keepaliveFailures so the new session behaves cleanly.
+func Test_Connection_Connect_resetsChannelInvalidAndKeepaliveStateAfterWorkerClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		searchResp := driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+				driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+			driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+		)
+		var session atomic.Int32
+		var running atomic.Bool
+		var codecDisconnects atomic.Int32
+		var clientDisconnectRequests atomic.Int32
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						ch := uint8(7 + session.Add(1))
+						return hm(driverModel.NewConnectionResponse(ch, driverModel.Status_NO_ERROR,
+							driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+							driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250))))
+					case driverModel.ConnectionStateRequest:
+						if session.Load() == 1 {
+							return hm(driverModel.NewConnectionStateResponse(8, driverModel.Status_INVALID_CONNECTION_ID))
+						}
+						return hm(driverModel.NewConnectionStateResponse(9, driverModel.Status_NO_ERROR))
+					case driverModel.DisconnectRequest:
+						clientDisconnectRequests.Add(1)
+						return hm(driverModel.NewDisconnectResponse(9, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &codecDisconnects,
+			incoming:    make(chan spi.Message, 1),
+		}
+		connection := &Connection{
+			messageCodec:      codec,
+			metadata:          &ConnectionMetadata{},
+			DeviceConnections: map[uint16]*KnxDeviceConnection{},
+			keepaliveInterval: time.Second,
+			log:               testutils.ProduceTestingLogger(t),
+		}
+
+		// Session 1: keepalive receives INVALID_CONNECTION_ID and tears down without DISCONNECT_REQUEST.
+		require.NoError(t, connection.Connect(t.Context()))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.True(t, connection.IsInvalidated())
+		assert.True(t, connection.channelInvalid.Load())
+		assert.False(t, running.Load())
+		assert.Equal(t, int32(0), clientDisconnectRequests.Load())
+
+		// Session 2: Connect() waits for session 1's close goroutine and resets state.
+		require.NoError(t, connection.Connect(t.Context()))
+		assert.False(t, connection.IsInvalidated())
+		assert.False(t, connection.channelInvalid.Load())
+		assert.Equal(t, int32(0), connection.keepaliveFailures.Load())
+		require.NoError(t, connection.Ping(t.Context()))
+
+		// Closing session 2 cleanly must send DISCONNECT_REQUEST (proving channelInvalid was reset).
+		require.NoError(t, connection.Close())
+		assert.Equal(t, int32(1), clientDisconnectRequests.Load())
+	})
+}
+
+// A stale DisconnectRequest left buffered in defaultIncomingMessageChannel from a previous
+// session must be drained before opening a new tunnel so it cannot tear down a reconnected
+// session that reuses the same communication channel ID.
+func Test_Connection_Connect_drainsStaleDisconnectRequestFromPreviousSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		searchResp := driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+				driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+			driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+		)
+		connResp := driverModel.NewConnectionResponse(7, driverModel.Status_NO_ERROR,
+			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250)),
+		)
+		var running atomic.Bool
+		var codecDisconnects atomic.Int32
+		var clientDisconnectRequests atomic.Int32
+		incoming := make(chan spi.Message, 2)
+		// Buffer a stale DisconnectRequest for channel 7 left over before Connect().
+		incoming <- driverModel.NewDisconnectRequest(7, newTestHPAIControlEndpoint())
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						return hm(connResp)
+					case driverModel.ConnectionStateRequest:
+						return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_NO_ERROR))
+					case driverModel.DisconnectRequest:
+						clientDisconnectRequests.Add(1)
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &codecDisconnects,
+			incoming:    incoming,
+		}
+		connection := &Connection{
+			messageCodec:      codec,
+			metadata:          &ConnectionMetadata{},
+			DeviceConnections: map[uint16]*KnxDeviceConnection{},
+			keepaliveInterval: time.Minute,
+			log:               testutils.ProduceTestingLogger(t),
+		}
+
+		require.NoError(t, connection.Connect(t.Context()))
+		synctest.Wait()
+
+		assert.False(t, connection.IsInvalidated(), "stale DisconnectRequest must be drained and not kill the new session")
+		assert.True(t, running.Load())
+		require.NoError(t, connection.Ping(t.Context()))
+
+		require.NoError(t, connection.Close())
+		assert.Equal(t, int32(1), clientDisconnectRequests.Load())
+	})
+}
+
+// sendConnectionStateRequest must ignore ConnectionStateResponse frames for other channels
+// so a delayed error response from a previous channel cannot invalidate the active tunnel.
+func Test_Connection_sendConnectionStateRequest_filtersByCommunicationChannelId(t *testing.T) {
+	connection, codec := newStubbedConnection(t, nil, func(_ spi.Message, _ spi.HandleMessage, handleError spi.HandleError) error {
+		return handleError(errors.New("done"))
+	})
+	connection.CommunicationChannelId = 7
+
+	_, _ = connection.sendConnectionStateRequest(t.Context())
+	require.Len(t, codec.accepts, 1)
+	accepts := codec.accepts[0]
+
+	assert.True(t, accepts(driverModel.NewConnectionStateResponse(7, driverModel.Status_NO_ERROR)))
+	assert.True(t, accepts(driverModel.NewConnectionStateResponse(7, driverModel.Status_INVALID_CONNECTION_ID)))
+	assert.True(t, accepts(driverModel.NewConnectionStateResponse(0, driverModel.Status_INVALID_CONNECTION_ID)))
+	assert.False(t, accepts(driverModel.NewConnectionStateResponse(6, driverModel.Status_INVALID_CONNECTION_ID)))
+	assert.False(t, accepts(driverModel.NewConnectionStateResponse(6, driverModel.Status_NO_ERROR)))
+	assert.False(t, accepts(driverModel.NewConnectionStateResponse(0, driverModel.Status_NO_ERROR)))
+}
+
+// A Ping from an older session that completes after Close() and a subsequent Connect() must
+// not invalidate the new session or reset its keepalive state.
+func Test_Connection_Ping_staleSessionCannotInvalidateReconnectedSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		searchResp := driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
+				driverModel.NewKnxAddress(1, 1, 0), driverModel.NewProjectInstallationIdentifier(0, 0), []byte{1, 2, 3, 4, 5, 6},
+				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{1, 2, 3, 4, 5, 6}), []byte("gw")),
+			driverModel.NewDIBSuppSvcFamilies(2, []driverModel.ServiceId{driverModel.NewKnxNetIpTunneling(1)}),
+		)
+		connResp := driverModel.NewConnectionResponse(7, driverModel.Status_NO_ERROR,
+			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}), 3671),
+			driverModel.NewConnectionResponseDataBlockTunnelConnection(driverModel.NewKnxAddress(1, 1, 250)),
+		)
+		var running atomic.Bool
+		var codecDisconnects atomic.Int32
+		codec := &lifecycleCodec{
+			funcCodec: &funcCodec{
+				transport: transportInstance,
+				sendRequest: func(_ context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+					switch msg.(type) {
+					case driverModel.SearchRequest:
+						return hm(searchResp)
+					case driverModel.ConnectionRequest:
+						return hm(connResp)
+					case driverModel.ConnectionStateRequest:
+						return hm(driverModel.NewConnectionStateResponse(7, driverModel.Status_NO_ERROR))
+					case driverModel.DisconnectRequest:
+						return hm(driverModel.NewDisconnectResponse(7, driverModel.Status_NO_ERROR))
+					}
+					return nil
+				},
+			},
+			running:     &running,
+			disconnects: &codecDisconnects,
+			incoming:    make(chan spi.Message, 1),
+		}
+		connection := &Connection{
+			messageCodec:      codec,
+			metadata:          &ConnectionMetadata{},
+			DeviceConnections: map[uint16]*KnxDeviceConnection{},
+			keepaliveInterval: time.Minute,
+			log:               testutils.ProduceTestingLogger(t),
+		}
+
+		require.NoError(t, connection.Connect(t.Context()))
+		oldGen := connection.sessionGen.Load()
+		require.NoError(t, connection.Close())
+		require.NoError(t, connection.Connect(t.Context()))
+		require.NotEqual(t, oldGen, connection.sessionGen.Load())
+
+		// Calling invalidateSession with the old generation must be a complete no-op on Session 2.
+		connection.invalidateSession(oldGen, true)
+		assert.False(t, connection.IsInvalidated())
+		assert.False(t, connection.channelInvalid.Load())
+		assert.True(t, running.Load())
+		require.NoError(t, connection.Ping(t.Context()))
+
+		require.NoError(t, connection.Close())
 	})
 }
