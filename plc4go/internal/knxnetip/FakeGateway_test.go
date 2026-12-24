@@ -59,6 +59,24 @@ type fakeKnxDevice struct {
 	pending   bool
 }
 
+type recordedHPAI struct {
+	protocol driverModel.HostProtocolCode
+	ip       [4]byte
+	port     uint16
+}
+
+func recordHPAI(protocol driverModel.HostProtocolCode, ip driverModel.IPAddress, port uint16) recordedHPAI {
+	var addr [4]byte
+	if ip != nil && len(ip.GetAddr()) >= 4 {
+		copy(addr[:], ip.GetAddr()[:4])
+	}
+	return recordedHPAI{protocol: protocol, ip: addr, port: port}
+}
+
+func (h recordedHPAI) isZero() bool {
+	return h.ip == [4]byte{} && h.port == 0
+}
+
 // fakeKnxGateway is a KNXnet/IP tunnelling interface on loopback with a TP1 line behind it. It
 // is strict where a real interface or device is: every frame the client should not have sent is
 // recorded as a violation, and a TUNNELING_REQUEST the client does not acknowledge within a
@@ -76,16 +94,28 @@ type fakeKnxGateway struct {
 	groupValues map[uint16][]byte // group address -> GroupValue_Response payload (first byte, data)
 	violations  []string
 	heartbeats  int
+	// routeByHPAI makes the gateway route replies per KNX Standard 3/8/2 §5.2.3:
+	// to the UDP source endpoint when the client's HPAI is 0.0.0.0:0, and to the HPAI's
+	// advertised IP:port otherwise.
+	routeByHPAI bool
+	// natResponseHPAI makes the gateway place 0.0.0.0:0 in its SearchResponse and
+	// ConnectionResponse HPAI endpoints (as gateways in NAT mode may do).
+	natResponseHPAI bool
 	// silentHeartbeats makes the gateway leave CONNECTIONSTATE_REQUESTs unanswered.
 	silentHeartbeats bool
 	// heartbeatStatus is the Status returned in CONNECTIONSTATE_RESPONSE (defaults to Status_NO_ERROR).
 	heartbeatStatus driverModel.Status
 	// holdConnectResponse, when set, holds the CONNECT_RESPONSE back until it is closed.
-	holdConnectResponse chan struct{}
-	connectRequests     int
-	disconnects         []uint8                          // the channel of every DISCONNECT_REQUEST
-	disconnectResponses []driverModel.DisconnectResponse // every DISCONNECT_RESPONSE from the client
-	requests            []driverModel.LDataExtended      // every L_Data.req of the client
+	holdConnectResponse  chan struct{}
+	connectRequests      int
+	disconnects          []uint8                          // the channel of every DISCONNECT_REQUEST
+	disconnectResponses  []driverModel.DisconnectResponse // every DISCONNECT_RESPONSE from the client
+	requests             []driverModel.LDataExtended      // every L_Data.req of the client
+	searchHPAIs          []recordedHPAI
+	connectControlHPAIs  []recordedHPAI
+	connectDataHPAIs     []recordedHPAI
+	connectionStateHPAIs []recordedHPAI
+	disconnectHPAIs      []recordedHPAI
 
 	outbox chan driverModel.CEMI
 	acks   chan uint8
@@ -205,14 +235,31 @@ func (g *fakeKnxGateway) receive() {
 	}
 }
 
+func (g *fakeKnxGateway) replyTarget(hpai recordedHPAI, from *net.UDPAddr) *net.UDPAddr {
+	if !g.routeByHPAI || hpai.isZero() {
+		return from
+	}
+	return &net.UDPAddr{IP: net.IP(hpai.ip[:]), Port: int(hpai.port)}
+}
+
+func (g *fakeKnxGateway) responseEndpoint() (driverModel.IPAddress, uint16) {
+	if g.natResponseHPAI {
+		return driverModel.NewIPAddress([]byte{0, 0, 0, 0}), 0
+	}
+	return driverModel.NewIPAddress([]byte{127, 0, 0, 1}), uint16(g.conn.LocalAddr().(*net.UDPAddr).Port)
+}
+
 func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.UDPAddr) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	switch m := message.(type) {
 	case driverModel.SearchRequest:
-		g.send(from, driverModel.NewSearchResponse(
-			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP,
-				driverModel.NewIPAddress([]byte{127, 0, 0, 1}), uint16(g.conn.LocalAddr().(*net.UDPAddr).Port)),
+		ep := m.GetHpaiIDiscoveryEndpoint()
+		hpai := recordHPAI(ep.GetHostProtocolCode(), ep.GetIpAddress(), ep.GetIpPort())
+		g.searchHPAIs = append(g.searchHPAIs, hpai)
+		respIP, respPort := g.responseEndpoint()
+		g.send(g.replyTarget(hpai, from), driverModel.NewSearchResponse(
+			driverModel.NewHPAIControlEndpoint(driverModel.HostProtocolCode_IPV4_UDP, respIP, respPort),
 			driverModel.NewDIBDeviceInfo(54, driverModel.KnxMedium_MEDIUM_TP1, driverModel.NewDeviceStatus(false),
 				fakeGatewayAddress, driverModel.NewProjectInstallationIdentifier(0, 0), []byte{0, 0xfa, 0, 0, 0x11, 0},
 				driverModel.NewIPAddress([]byte{224, 0, 23, 12}), driverModel.NewMACAddress([]byte{2, 0, 0, 0, 0x11, 0}),
@@ -220,32 +267,45 @@ func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.U
 			driverModel.NewDIBSuppSvcFamilies(2, g.serviceIds),
 		))
 	case driverModel.ConnectionRequest:
-		g.client, g.recvSeq = from, 0
+		ctrlEP := m.GetHpaiDiscoveryEndpoint()
+		dataEP := m.GetHpaiDataEndpoint()
+		ctrlHPAI := recordHPAI(ctrlEP.GetHostProtocolCode(), ctrlEP.GetIpAddress(), ctrlEP.GetIpPort())
+		dataHPAI := recordHPAI(dataEP.GetHostProtocolCode(), dataEP.GetIpAddress(), dataEP.GetIpPort())
+		g.connectControlHPAIs = append(g.connectControlHPAIs, ctrlHPAI)
+		g.connectDataHPAIs = append(g.connectDataHPAIs, dataHPAI)
+		g.client, g.recvSeq = g.replyTarget(dataHPAI, from), 0
 		g.connectRequests++
+		respIP, respPort := g.responseEndpoint()
 		response := driverModel.NewConnectionResponse(g.channel, driverModel.Status_NO_ERROR,
-			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress([]byte{127, 0, 0, 1}),
-				uint16(g.conn.LocalAddr().(*net.UDPAddr).Port)),
+			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, respIP, respPort),
 			driverModel.NewConnectionResponseDataBlockTunnelConnection(fakeTunnelAddress))
+		target := g.replyTarget(ctrlHPAI, from)
 		if hold := g.holdConnectResponse; hold != nil {
 			g.wg.Go(func() {
 				select {
 				case <-hold:
-					g.send(from, response)
+					g.send(target, response)
 				case <-g.done:
 				}
 			})
 			return
 		}
-		g.send(from, response)
+		g.send(target, response)
 	case driverModel.ConnectionStateRequest:
+		ep := m.GetHpaiControlEndpoint()
+		hpai := recordHPAI(ep.GetHostProtocolCode(), ep.GetIpAddress(), ep.GetIpPort())
+		g.connectionStateHPAIs = append(g.connectionStateHPAIs, hpai)
 		g.heartbeats++
 		if g.silentHeartbeats {
 			return
 		}
-		g.send(from, driverModel.NewConnectionStateResponse(m.GetCommunicationChannelId(), g.heartbeatStatus))
+		g.send(g.replyTarget(hpai, from), driverModel.NewConnectionStateResponse(m.GetCommunicationChannelId(), g.heartbeatStatus))
 	case driverModel.DisconnectRequest:
+		ep := m.GetHpaiControlEndpoint()
+		hpai := recordHPAI(ep.GetHostProtocolCode(), ep.GetIpAddress(), ep.GetIpPort())
+		g.disconnectHPAIs = append(g.disconnectHPAIs, hpai)
 		g.disconnects = append(g.disconnects, m.GetCommunicationChannelId())
-		g.send(from, driverModel.NewDisconnectResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
+		g.send(g.replyTarget(hpai, from), driverModel.NewDisconnectResponse(m.GetCommunicationChannelId(), driverModel.Status_NO_ERROR))
 	case driverModel.DisconnectResponse:
 		g.disconnectResponses = append(g.disconnectResponses, m)
 	case driverModel.TunnelingResponse:
@@ -464,6 +524,22 @@ func (g *fakeKnxGateway) SetHeartbeatStatus(status driverModel.Status) {
 	g.heartbeatStatus = status
 }
 
+// SetRouteByHPAI configures whether the gateway routes replies per KNX Standard 3/8/2 §5.2.3
+// (UDP source endpoint when HPAI is 0.0.0.0:0, otherwise the HPAI IP:port).
+func (g *fakeKnxGateway) SetRouteByHPAI(enabled bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.routeByHPAI = enabled
+}
+
+// SetNatResponseHPAI configures whether SearchResponse and ConnectionResponse embed 0.0.0.0:0
+// in their HPAI endpoints.
+func (g *fakeKnxGateway) SetNatResponseHPAI(enabled bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.natResponseHPAI = enabled
+}
+
 // SendDisconnectRequest sends a gateway-initiated DISCONNECT_REQUEST for channelId to the client.
 func (g *fakeKnxGateway) SendDisconnectRequest(channelId uint8) {
 	g.mu.Lock()
@@ -498,16 +574,32 @@ func connectToFakeGateway(t *testing.T, ctx context.Context, g *fakeKnxGateway) 
 	return connection
 }
 
+// RecordedHPAIs returns snapshots of all client HPAIs received by the gateway.
+func (g *fakeKnxGateway) RecordedHPAIs() (search, connectControl, connectData, connectionState, disconnect []recordedHPAI) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]recordedHPAI(nil), g.searchHPAIs...),
+		append([]recordedHPAI(nil), g.connectControlHPAIs...),
+		append([]recordedHPAI(nil), g.connectDataHPAIs...),
+		append([]recordedHPAI(nil), g.connectionStateHPAIs...),
+		append([]recordedHPAI(nil), g.disconnectHPAIs...)
+}
+
 // newFakeGatewayConnection creates a plc4go connection to the gateway over the real udp
 // transport, without connecting it.
 func newFakeGatewayConnection(t *testing.T, g *fakeKnxGateway) *Connection {
+	t.Helper()
+	return newFakeGatewayConnectionToURL(t, g.url(), map[string][]string{})
+}
+
+func newFakeGatewayConnectionToURL(t *testing.T, remoteURL url.URL, connOptions map[string][]string) *Connection {
 	t.Helper()
 	// The frames the codec logs at trace level slow it down so much, under the race detector,
 	// that the gateway would miss its ACKs. Deliberately not EnrichOptionsWithOptionsForTesting:
 	// its worker pool stops after the test and shows up in the goroutine counts of the
 	// discoverer tests.
 	_options := []options.WithOption{options.WithCustomLogger(testutils.ProduceTestingLogger(t).Level(zerolog.DebugLevel))}
-	transportInstance, err := udp.NewTransport(_options...).CreateTransportInstance(g.url(), map[string][]string{}, _options...)
+	transportInstance, err := udp.NewTransport(_options...).CreateTransportInstance(remoteURL, connOptions, _options...)
 	require.NoError(t, err)
-	return NewConnection(transportInstance, map[string][]string{}, NewTagHandler(), _options...)
+	return NewConnection(transportInstance, connOptions, NewTagHandler(), _options...)
 }

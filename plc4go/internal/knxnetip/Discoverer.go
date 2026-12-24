@@ -26,6 +26,8 @@ import (
 	"net"
 	"net/url"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +67,9 @@ type Discoverer struct {
 	// discoveryWindow is how long a scan waits for SearchResponses (discoveryWindow by
 	// default, shorter in the tests).
 	discoveryWindow time.Duration
+
+	// discoveryAddress overrides knxMulticastDiscoveryAddress when non-nil (tests only).
+	discoveryAddress *net.UDPAddr
 
 	log      zerolog.Logger
 	_options []options.WithOption // Used to pass them downstream
@@ -110,6 +115,12 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 		}
 	} else {
 		interfaces = allInterfaces
+	}
+
+	natMode := d.parseNatMode(discoveryOptions)
+	destination := d.discoveryAddress
+	if destination == nil {
+		destination = knxMulticastDiscoveryAddress
 	}
 
 	// Every scan runs on a context derived from the caller's context which is
@@ -173,7 +184,7 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 							Msg("panic-ed")
 					}
 				}()
-				d.scanAddress(scanCtx, knxMulticastDiscoveryAddress, ipv4Addr, callback)
+				d.scanAddress(scanCtx, destination, ipv4Addr, natMode, callback)
 			})
 		}
 	}
@@ -192,14 +203,46 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 	return nil
 }
 
+// parseNatMode evaluates the protocol-specific "nat-mode" discovery option
+// (KNX Standard 3/8/2 §5.2.3). Defaults to false on missing or invalid values.
+// Note that standard multicast discovery does not cross NAT routers; NAT mode on
+// discovery is useful when SearchRequests reach a gateway via a relay or routed
+// setup where the client's local IP:port is not reachable by the gateway.
+func (d *Discoverer) parseNatMode(discoveryOptions []options.WithDiscoveryOption) bool {
+	natMode := false
+	for _, opt := range options.FilterDiscoveryOptionProtocolSpecific(discoveryOptions) {
+		if opt.GetKey() != "nat-mode" {
+			continue
+		}
+		switch v := opt.GetValue().(type) {
+		case bool:
+			natMode = v
+		case string:
+			parsed, err := strconv.ParseBool(strings.TrimSpace(v))
+			if err != nil {
+				d.log.Warn().Str("nat-mode", v).Msg("Invalid value for nat-mode discovery option, falling back to false")
+				natMode = false
+			} else {
+				natMode = parsed
+			}
+		default:
+			d.log.Warn().Interface("nat-mode", v).Msg("Invalid value for nat-mode discovery option, falling back to false")
+			natMode = false
+		}
+	}
+	return natMode
+}
+
 // scanAddress opens one udp socket bound to the given local ipv4 address, sends a
 // SearchRequest to the given destination (the KNXnet/IP discovery multicast address) and
 // reports every SearchResponse it receives within the discovery window to callback.
+// When natMode is true (KNX Standard 3/8/2 §5.2.3), the SearchRequest advertises 0.0.0.0:0
+// so gateways reply to the UDP source endpoint.
 //
 // The socket is not connected: a gateway answers from its own unicast address to the endpoint
 // the request names, and a socket connected to the multicast address would drop all of that.
 // Every resource it acquires is released again before it returns, on all paths.
-func (d *Discoverer) scanAddress(ctx context.Context, destination *net.UDPAddr, ipv4Addr net.IP, callback func(event apiModel.PlcDiscoveryItem)) {
+func (d *Discoverer) scanAddress(ctx context.Context, destination *net.UDPAddr, ipv4Addr net.IP, natMode bool, callback func(event apiModel.PlcDiscoveryItem)) {
 	if err := ctx.Err(); err != nil {
 		d.log.Debug().Err(err).Msg("done")
 		return
@@ -226,9 +269,16 @@ func (d *Discoverer) scanAddress(ctx context.Context, destination *net.UDPAddr, 
 	}
 	d.log.Debug().Stringer("localAddress", localAddress).Stringer("destination", destination).Msg("Scanning")
 
-	// The request names the socket it is sent from: that is where the gateways answer.
+	// In NAT mode the request names 0.0.0.0:0 so gateways answer to the UDP source endpoint;
+	// otherwise it names the socket it is sent from.
+	endpointIP := localAddress.IP.To4()
+	endpointPort := uint16(localAddress.Port)
+	if natMode {
+		endpointIP = []byte{0, 0, 0, 0}
+		endpointPort = 0
+	}
 	searchRequestMessage := driverModel.NewSearchRequest(driverModel.NewHPAIDiscoveryEndpoint(
-		driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress(localAddress.IP.To4()), uint16(localAddress.Port)))
+		driverModel.HostProtocolCode_IPV4_UDP, driverModel.NewIPAddress(endpointIP), endpointPort))
 	data, err := searchRequestMessage.Serialize()
 	if err != nil {
 		d.log.Error().Err(err).Msg("error serializing the search request")
@@ -272,7 +322,7 @@ func (d *Discoverer) scanAddress(ctx context.Context, destination *net.UDPAddr, 
 			d.log.Debug().Err(err).Stringer("source", source).Msg("unparseable datagram")
 			continue
 		}
-		discoveryItem, ok := d.discoveryItemFromMessage(message, source)
+		discoveryItem, ok := d.discoveryItemFromMessage(message, source, natMode)
 		if !ok {
 			continue
 		}
@@ -305,7 +355,7 @@ func interfaceOf(address net.IP) *net.Interface {
 // returns false for anything which isn't a usable SearchResponse. A gateway names
 // the control endpoint to connect to; one behind NAT names 0.0.0.0:0, which means
 // the address the response came from.
-func (d *Discoverer) discoveryItemFromMessage(message spi.Message, source *net.UDPAddr) (apiModel.PlcDiscoveryItem, bool) {
+func (d *Discoverer) discoveryItemFromMessage(message spi.Message, source *net.UDPAddr, natMode bool) (apiModel.PlcDiscoveryItem, bool) {
 	if message == nil {
 		return nil, false
 	}
@@ -339,11 +389,18 @@ func (d *Discoverer) discoveryItemFromMessage(message spi.Message, source *net.U
 		return nil, false
 	}
 	deviceName := string(bytes.Trim(deviceInfo.GetDeviceFriendlyName(), "\x00"))
+	// Propagate nat-mode=true on discovered items when the scan itself ran in NAT mode,
+	// because a client behind SNAT must also connect in NAT mode even when the gateway
+	// advertises its own reachable control endpoint.
+	var itemOptions map[string][]string
+	if natMode {
+		itemOptions = map[string][]string{"nat-mode": {"true"}}
+	}
 	return spiModel.NewDefaultPlcDiscoveryItem(
 		"knxnet-ip",
 		"udp",
 		*remoteUrl,
-		nil,
+		itemOptions,
 		deviceName,
 		nil,
 	), true

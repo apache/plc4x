@@ -43,14 +43,13 @@ import (
 ///////////////////////////////////////////////////////////////////////////////////////////////////////
 
 func (m *Connection) sendGatewaySearchRequest(ctx context.Context) (driverModel.SearchResponse, error) {
-	localAddress, err := m.getLocalAddress()
+	localAddr, localPort, err := m.clientEndpoint()
 	if err != nil {
-		return nil, errors.Wrap(err, "error getting local address")
+		return nil, err
 	}
 
-	localAddr := driverModel.NewIPAddress(localAddress.IP)
 	discoveryEndpoint := driverModel.NewHPAIDiscoveryEndpoint(
-		driverModel.HostProtocolCode_IPV4_UDP, localAddr, uint16(localAddress.Port),
+		driverModel.HostProtocolCode_IPV4_UDP, localAddr, localPort,
 	)
 	searchRequest := driverModel.NewSearchRequest(discoveryEndpoint)
 
@@ -98,15 +97,14 @@ func (m *Connection) sendGatewayConnectionRequest(ctx context.Context) (driverMo
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err, "not sending the connection request as the context is done")
 	}
-	localAddress, err := m.getLocalAddress()
+	localAddr, localPort, err := m.clientEndpoint()
 	if err != nil {
-		return nil, errors.Wrap(err, "error getting local address")
+		return nil, err
 	}
 
-	localAddr := driverModel.NewIPAddress(localAddress.IP[len(localAddress.IP)-4:])
 	connectionRequest := driverModel.NewConnectionRequest(
-		driverModel.NewHPAIDiscoveryEndpoint(driverModel.HostProtocolCode_IPV4_UDP, localAddr, uint16(localAddress.Port)),
-		driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, localAddr, uint16(localAddress.Port)),
+		driverModel.NewHPAIDiscoveryEndpoint(driverModel.HostProtocolCode_IPV4_UDP, localAddr, localPort),
+		driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, localAddr, localPort),
 		driverModel.NewConnectionRequestInformationTunnelConnection(m.getTunnelConnectionType()),
 	)
 
@@ -195,18 +193,17 @@ func (m *Connection) releaseTunnel(response driverModel.ConnectionResponse) {
 }
 
 func (m *Connection) sendGatewayDisconnectionRequest(ctx context.Context) (driverModel.DisconnectResponse, error) {
-	localAddress, err := m.getLocalAddress()
+	localAddr, localPort, err := m.clientEndpoint()
 	if err != nil {
-		return nil, errors.Wrap(err, "error getting local address")
+		return nil, err
 	}
 
-	localAddr := driverModel.NewIPAddress(localAddress.IP[len(localAddress.IP)-4:])
 	disconnectRequest := driverModel.NewDisconnectRequest(
 		m.CommunicationChannelId,
 		driverModel.NewHPAIControlEndpoint(
 			driverModel.HostProtocolCode_IPV4_UDP,
 			localAddr,
-			uint16(localAddress.Port),
+			localPort,
 		),
 	)
 
@@ -242,17 +239,16 @@ func (m *Connection) sendGatewayDisconnectionRequest(ctx context.Context) (drive
 }
 
 func (m *Connection) sendConnectionStateRequest(ctx context.Context) (driverModel.ConnectionStateResponse, error) {
-	localAddress, err := m.getLocalAddress()
+	localAddr, localPort, err := m.clientEndpoint()
 	if err != nil {
-		return nil, errors.Wrap(err, "error getting local address")
+		return nil, err
 	}
 
-	localAddr := driverModel.NewIPAddress(localAddress.IP[len(localAddress.IP)-4:])
 	connectionStateRequest := driverModel.NewConnectionStateRequest(
 		m.CommunicationChannelId,
 		driverModel.NewHPAIControlEndpoint(
 			driverModel.HostProtocolCode_IPV4_UDP,
-			localAddr, uint16(localAddress.Port)))
+			localAddr, localPort))
 
 	result := make(chan driverModel.ConnectionStateResponse, 1)
 	errorResult := make(chan error, 1)

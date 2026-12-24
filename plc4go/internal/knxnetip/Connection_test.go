@@ -263,6 +263,76 @@ func Test_Connection_getRequestTimeout(t *testing.T) {
 	}
 }
 
+func Test_Connection_getNatMode(t *testing.T) {
+	tests := []struct {
+		name    string
+		options map[string][]string
+		want    bool
+	}{
+		{"no option", nil, false},
+		{"empty option", map[string][]string{"nat-mode": {}}, false},
+		{"true", map[string][]string{"nat-mode": {"true"}}, true},
+		{"uppercase true", map[string][]string{"nat-mode": {"TRUE"}}, true},
+		{"numeric 1", map[string][]string{"nat-mode": {"1"}}, true},
+		{"trimmed true", map[string][]string{"nat-mode": {" true "}}, true},
+		{"false", map[string][]string{"nat-mode": {"false"}}, false},
+		{"numeric 0", map[string][]string{"nat-mode": {"0"}}, false},
+		{"empty string falls back", map[string][]string{"nat-mode": {""}}, false},
+		{"garbage falls back", map[string][]string{"nat-mode": {"maybe"}}, false},
+		{"repeated last false wins", map[string][]string{"nat-mode": {"true", "false"}}, false},
+		{"repeated last true wins", map[string][]string{"nat-mode": {"false", "true"}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			connection, _ := newStubbedConnection(t, tt.options, nil)
+			assert.Equal(t, tt.want, connection.getNatMode())
+		})
+	}
+}
+
+func Test_Connection_clientEndpoint(t *testing.T) {
+	t.Run("nat-mode true returns 0.0.0.0:0", func(t *testing.T) {
+		connection, _ := newStubbedConnection(t, map[string][]string{"nat-mode": {"true"}}, nil)
+		ip, port, err := connection.clientEndpoint()
+		require.NoError(t, err)
+		assert.Equal(t, []byte{0, 0, 0, 0}, ip.GetAddr())
+		assert.Equal(t, uint16(0), port)
+	})
+
+	t.Run("nat-mode false normalizes IPv4-mapped local address to 4 bytes", func(t *testing.T) {
+		ti := udp.NewTransportInstance(&net.UDPAddr{IP: net.IPv4(192, 168, 250, 88), Port: 54321}, nil, false, nil)
+		connection := NewConnection(ti, map[string][]string{"nat-mode": {"false"}}, NewTagHandler())
+		ip, port, err := connection.clientEndpoint()
+		require.NoError(t, err)
+		assert.Equal(t, []byte{192, 168, 250, 88}, ip.GetAddr())
+		assert.Equal(t, uint16(54321), port)
+	})
+
+	t.Run("nat-mode false rejects nil local address", func(t *testing.T) {
+		ti := udp.NewTransportInstance(nil, nil, false, nil)
+		connection := NewConnection(ti, nil, NewTagHandler())
+		_, _, err := connection.clientEndpoint()
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "error getting local address")
+	})
+
+	t.Run("nat-mode false rejects non-IPv4 local address", func(t *testing.T) {
+		ti := udp.NewTransportInstance(&net.UDPAddr{IP: net.ParseIP("2001:db8::1"), Port: 3671}, nil, false, nil)
+		connection := NewConnection(ti, nil, NewTagHandler())
+		_, _, err := connection.clientEndpoint()
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "not an IPv4 address")
+	})
+
+	t.Run("nat-mode false rejects out-of-range port", func(t *testing.T) {
+		ti := udp.NewTransportInstance(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 70000}, nil, false, nil)
+		connection := NewConnection(ti, nil, NewTagHandler())
+		_, _, err := connection.clientEndpoint()
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "port 70000 out of range")
+	})
+}
+
 // Test_ConnectionMetadata_GetConnectionAttributes guards against the copy-paste
 // bug which rendered the multicast- and mac-address from the serial number.
 func Test_ConnectionMetadata_GetConnectionAttributes(t *testing.T) {

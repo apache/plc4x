@@ -297,6 +297,49 @@ func (m *Connection) getRequestTimeout() time.Duration {
 	return defaultRequestTimeout
 }
 
+// getNatMode evaluates the "nat-mode" connection option (KNX Standard 3/8/2 §5.2.3).
+// When enabled, client HPAI endpoints carry 0.0.0.0:0 so the gateway routes replies
+// to the UDP source endpoint of incoming datagrams rather than the client's local
+// address behind NAT. When specified multiple times, the last value wins.
+func (m *Connection) getNatMode() bool {
+	if val, ok := m.options["nat-mode"]; ok && len(val) > 0 {
+		raw := val[len(val)-1]
+		natMode, err := strconv.ParseBool(strings.TrimSpace(raw))
+		if err == nil {
+			return natMode
+		}
+		if m.natModeWarned.CompareAndSwap(false, true) {
+			m.log.Warn().Str("nat-mode", raw).Msg("Invalid value for nat-mode, falling back to false")
+		}
+	}
+	return false
+}
+
+// clientEndpoint returns the IPv4 address and UDP port to embed in client HPAI fields
+// (SEARCH_REQUEST, CONNECT_REQUEST, CONNECTIONSTATE_REQUEST, DISCONNECT_REQUEST).
+// In NAT mode (KNX Standard 3/8/2 §5.2.3) this is 0.0.0.0:0; otherwise it is the
+// UDP transport's local IPv4 address and port.
+func (m *Connection) clientEndpoint() (driverModel.IPAddress, uint16, error) {
+	if m.getNatMode() {
+		return driverModel.NewIPAddress([]byte{0, 0, 0, 0}), 0, nil
+	}
+	localAddress, err := m.getLocalAddress()
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "error getting local address")
+	}
+	if localAddress == nil {
+		return nil, 0, errors.New("error getting local address: local address is nil")
+	}
+	ipv4 := localAddress.IP.To4()
+	if ipv4 == nil {
+		return nil, 0, errors.Errorf("error getting local address: %v is not an IPv4 address", localAddress.IP)
+	}
+	if localAddress.Port < 0 || localAddress.Port > math.MaxUint16 {
+		return nil, 0, errors.Errorf("error getting local address: port %d out of range", localAddress.Port)
+	}
+	return driverModel.NewIPAddress(slices.Clone(ipv4)), uint16(localAddress.Port), nil
+}
+
 func (m *Connection) addSubscriber(subscriber *Subscriber) {
 	m.subscribersMutex.Lock()
 	defer m.subscribersMutex.Unlock()

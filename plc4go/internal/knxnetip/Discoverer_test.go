@@ -24,6 +24,7 @@ import (
 	"net"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -259,7 +260,7 @@ func TestDiscovererDiscoveryItemFromMessage(t *testing.T) {
 			t.Cleanup(func() {
 				require.NoError(t, d.Close())
 			})
-			got, ok := d.discoveryItemFromMessage(tt.message, nil)
+			got, ok := d.discoveryItemFromMessage(tt.message, nil, false)
 			require.Equal(t, tt.wantOk, ok)
 			if !tt.wantOk {
 				assert.Nil(t, got)
@@ -319,7 +320,7 @@ func TestDiscoverer_scanAddress_receivesUnicastResponses(t *testing.T) {
 	d.discoveryWindow = 500 * time.Millisecond
 	t.Cleanup(func() { require.NoError(t, d.Close()) })
 	found := map[string]string{}
-	d.scanAddress(t.Context(), group.LocalAddr().(*net.UDPAddr), net.IPv4(127, 0, 0, 1), func(item apiModel.PlcDiscoveryItem) {
+	d.scanAddress(t.Context(), group.LocalAddr().(*net.UDPAddr), net.IPv4(127, 0, 0, 1), false, func(item apiModel.PlcDiscoveryItem) {
 		found[item.GetName()] = item.GetTransportUrl().Host
 	})
 
@@ -336,4 +337,216 @@ func TestDiscoverer_scanAddress_receivesUnicastResponses(t *testing.T) {
 		"Gateway A": "127.0.0.1:3671",
 		"Gateway B": gateway.LocalAddr().String(),
 	}, found)
+}
+
+func TestDiscoverer_parseNatMode(t *testing.T) {
+	tests := []struct {
+		name string
+		opts []options.WithDiscoveryOption
+		want bool
+	}{
+		{"default false", nil, false},
+		{"unrelated option", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("other", true)}, false},
+		{"bool true", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", true)}, true},
+		{"bool false", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", false)}, false},
+		{"string true", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", "true")}, true},
+		{"string trimmed 1", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", " 1 ")}, true},
+		{"string false", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", "false")}, false},
+		{"invalid string falls back", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", "maybe")}, false},
+		{"invalid type falls back", []options.WithDiscoveryOption{options.WithDiscoveryOptionProtocolSpecific("nat-mode", 42)}, false},
+		{"last option wins", []options.WithDiscoveryOption{
+			options.WithDiscoveryOptionProtocolSpecific("nat-mode", true),
+			options.WithDiscoveryOptionProtocolSpecific("nat-mode", false),
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := testDiscoverer(t)
+			t.Cleanup(func() { require.NoError(t, d.Close()) })
+			assert.Equal(t, tt.want, d.parseNatMode(tt.opts))
+		})
+	}
+}
+
+// In NAT mode (KNX Standard 3/8/2 §5.2.3), Discoverer sends 0.0.0.0:0 in its SEARCH_REQUEST
+// HPAI so gateways reply to the UDP source endpoint, and attaches nat-mode=true to discovered items.
+func TestDiscoverer_scanAddress_natMode(t *testing.T) {
+	group, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = group.Close() })
+	gateway, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = gateway.Close() })
+
+	type capturedRequest struct {
+		protocol driverModel.HostProtocolCode
+		endpoint string
+		err      string
+	}
+	requestCh := make(chan capturedRequest, 1)
+	var responderWg sync.WaitGroup
+	t.Cleanup(func() {
+		_ = group.Close()
+		_ = gateway.Close()
+		responderWg.Wait()
+	})
+	responderWg.Go(func() {
+		buf := make([]byte, 1500)
+		n, from, err := group.ReadFromUDP(buf)
+		if err != nil {
+			return
+		}
+		request, err := driverModel.KnxNetIpMessageParse[driverModel.SearchRequest](context.Background(), buf[:n])
+		if err != nil {
+			requestCh <- capturedRequest{err: "unparseable: " + err.Error()}
+			return
+		}
+		endpoint := request.GetHpaiIDiscoveryEndpoint()
+		addr := endpoint.GetIpAddress().GetAddr()
+		requestCh <- capturedRequest{
+			protocol: endpoint.GetHostProtocolCode(),
+			endpoint: (&net.UDPAddr{IP: net.IP(addr), Port: int(endpoint.GetIpPort())}).String(),
+		}
+		// Per KNX 3/8/2 §5.2.3: when HPAI is 0.0.0.0:0, reply to UDP source endpoint `from`.
+		to := from
+		if !net.IP(addr).IsUnspecified() || endpoint.GetIpPort() != 0 {
+			to = &net.UDPAddr{IP: net.IP(addr), Port: int(endpoint.GetIpPort())}
+		}
+		for _, response := range []driverModel.SearchResponse{
+			buildTestSearchResponse("Gateway A", []byte{127, 0, 0, 1}, 3671),
+			buildTestSearchResponse("Gateway B", []byte{0, 0, 0, 0}, 0),
+		} {
+			data, err := response.Serialize()
+			if err == nil {
+				_, _ = gateway.WriteToUDP(data, to)
+			}
+		}
+	})
+
+	d := testDiscoverer(t)
+	d.discoveryWindow = 500 * time.Millisecond
+	t.Cleanup(func() { require.NoError(t, d.Close()) })
+	found := map[string]apiModel.PlcDiscoveryItem{}
+	d.scanAddress(t.Context(), group.LocalAddr().(*net.UDPAddr), net.IPv4(127, 0, 0, 1), true, func(item apiModel.PlcDiscoveryItem) {
+		found[item.GetName()] = item
+	})
+
+	select {
+	case req := <-requestCh:
+		require.Empty(t, req.err)
+		assert.Equal(t, driverModel.HostProtocolCode_IPV4_UDP, req.protocol)
+		assert.Equal(t, "0.0.0.0:0", req.endpoint)
+	default:
+		t.Fatal("no SEARCH_REQUEST arrived")
+	}
+	require.Contains(t, found, "Gateway A")
+	require.Contains(t, found, "Gateway B")
+	assert.Equal(t, "127.0.0.1:3671", found["Gateway A"].GetTransportUrl().Host)
+	assert.Equal(t, gateway.LocalAddr().String(), found["Gateway B"].GetTransportUrl().Host)
+	assert.Equal(t, map[string][]string{"nat-mode": {"true"}}, found["Gateway A"].GetOptions())
+	assert.Equal(t, map[string][]string{"nat-mode": {"true"}}, found["Gateway B"].GetOptions())
+}
+
+// TestDiscoverer_Discover_propagatesNatMode exercises the full Discover() -> scanAddress() wiring
+// with WithDiscoveryOptionProtocolSpecific("nat-mode", true).
+func TestDiscoverer_Discover_propagatesNatMode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("this test does real network i/o")
+	}
+	interfaces, err := net.Interfaces()
+	require.NoError(t, err)
+	var chosenIf string
+	var chosenIP net.IP
+	for _, netInterface := range interfaces {
+		addrs, err := netInterface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch typed := addr.(type) {
+			case *net.IPNet:
+				ip = typed.IP.To4()
+			case *net.IPAddr:
+				ip = typed.IP.To4()
+			}
+			if ip != nil && !ip.IsLoopback() {
+				chosenIf = netInterface.Name
+				chosenIP = ip
+				break
+			}
+		}
+		if chosenIP != nil {
+			break
+		}
+	}
+	if chosenIP == nil {
+		t.Skip("no non-loopback ipv4 interface to scan on")
+	}
+
+	responder, err := net.ListenUDP("udp4", &net.UDPAddr{IP: chosenIP})
+	require.NoError(t, err)
+	receivedZeroHPAI := make(chan bool, 1)
+	var responderWg sync.WaitGroup
+	t.Cleanup(func() {
+		_ = responder.Close()
+		responderWg.Wait()
+	})
+	responderWg.Go(func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := responder.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			req, err := driverModel.KnxNetIpMessageParse[driverModel.SearchRequest](context.Background(), buf[:n])
+			if err != nil {
+				continue
+			}
+			ep := req.GetHpaiIDiscoveryEndpoint()
+			isZero := ep.GetHostProtocolCode() == driverModel.HostProtocolCode_IPV4_UDP &&
+				net.IP(ep.GetIpAddress().GetAddr()).IsUnspecified() &&
+				ep.GetIpPort() == 0
+			select {
+			case receivedZeroHPAI <- isZero:
+			default:
+			}
+			if !isZero {
+				continue
+			}
+			resp := buildTestSearchResponse("NAT Gateway", []byte{0, 0, 0, 0}, 0)
+			if data, err := resp.Serialize(); err == nil {
+				_, _ = responder.WriteToUDP(data, from)
+			}
+		}
+	})
+
+	d := testDiscoverer(t)
+	d.discoveryWindow = 500 * time.Millisecond
+	d.discoveryAddress = responder.LocalAddr().(*net.UDPAddr)
+	t.Cleanup(func() { requireCloseWithin(t, d, closeTimeout) })
+
+	itemCh := make(chan apiModel.PlcDiscoveryItem, 4)
+	require.NoError(t, d.Discover(
+		t.Context(),
+		func(item apiModel.PlcDiscoveryItem) { itemCh <- item },
+		options.WithDiscoveryOptionDeviceName(chosenIf),
+		options.WithDiscoveryOptionProtocolSpecific("nat-mode", true),
+	))
+
+	select {
+	case isZero := <-receivedZeroHPAI:
+		assert.True(t, isZero, "Discover with nat-mode=true must send 0.0.0.0:0 HPAI")
+	case <-time.After(5 * time.Second):
+		t.Fatal("no SEARCH_REQUEST received from Discover")
+	}
+
+	select {
+	case item := <-itemCh:
+		assert.Equal(t, "NAT Gateway", item.GetName())
+		assert.Equal(t, responder.LocalAddr().String(), item.GetTransportUrl().Host)
+		assert.Equal(t, map[string][]string{"nat-mode": {"true"}}, item.GetOptions())
+	case <-time.After(5 * time.Second):
+		t.Fatal("no SearchResponse callback received from Discover")
+	}
 }

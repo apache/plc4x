@@ -22,7 +22,10 @@ package knxnetip
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -516,4 +519,188 @@ func Test_Connection_keepalive_closesAfterThreeConsecutiveTimeoutsOverUdp(t *tes
 	assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "KNXnet/IP Core §5.4 sends DISCONNECT_REQUEST after 3 unanswered heartbeats")
 	assert.GreaterOrEqual(t, gateway.Heartbeats(), maxConsecutiveKeepaliveFailures)
 	assert.Empty(t, gateway.Violations())
+}
+
+// startTestSNATRelay relays UDP datagrams between a client and target using separate client-facing
+// and target-facing UDP sockets, so target always observes the relay's outbound socket address
+// instead of the client's local IP:port (just like SNAT).
+func startTestSNATRelay(t *testing.T, target *net.UDPAddr) url.URL {
+	t.Helper()
+	clientSide, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	gatewaySide, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+
+	var (
+		mu         sync.Mutex
+		clientAddr *net.UDPAddr
+		wg         sync.WaitGroup
+	)
+	wg.Go(func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := clientSide.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			clientAddr = from
+			mu.Unlock()
+			_, _ = gatewaySide.WriteToUDP(buf[:n], target)
+		}
+	})
+	wg.Go(func() {
+		buf := make([]byte, 1500)
+		for {
+			n, _, err := gatewaySide.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			dst := clientAddr
+			mu.Unlock()
+			if dst != nil {
+				_, _ = clientSide.WriteToUDP(buf[:n], dst)
+			}
+		}
+	})
+	t.Cleanup(func() {
+		_ = clientSide.Close()
+		_ = gatewaySide.Close()
+		wg.Wait()
+	})
+	return url.URL{Scheme: "udp", Host: clientSide.LocalAddr().String()}
+}
+
+// With nat-mode unset or false, the client preserves the existing KNXnet/IP behaviour of
+// embedding its UDP socket's local IPv4 address and port in every HPAI.
+func Test_Connection_natMode_falseSendsLocalHPAI(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options map[string][]string
+	}{
+		{"default unset", map[string][]string{}},
+		{"explicit false", map[string][]string{"nat-mode": {"false"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gateway := newFakeKnxGateway(t)
+			gateway.SetRouteByHPAI(true)
+			connection := newFakeGatewayConnectionToURL(t, gateway.url(), tc.options)
+			require.NoError(t, connection.Connect(t.Context()))
+			t.Cleanup(func() {
+				_ = connection.Close()
+				_ = connection.messageCodec.Disconnect()
+			})
+
+			localAddr, err := connection.getLocalAddress()
+			require.NoError(t, err)
+			var wantIP [4]byte
+			copy(wantIP[:], localAddr.IP.To4())
+			wantHPAI := recordedHPAI{
+				protocol: driverModel.HostProtocolCode_IPV4_UDP,
+				ip:       wantIP,
+				port:     uint16(localAddr.Port),
+			}
+
+			require.NoError(t, connection.Ping(t.Context()))
+			require.NoError(t, connection.Close())
+
+			search, ctrl, data, state, disc := gateway.RecordedHPAIs()
+			require.Len(t, search, 1)
+			require.Len(t, ctrl, 1)
+			require.Len(t, data, 1)
+			require.GreaterOrEqual(t, len(state), 1)
+			require.Len(t, disc, 1)
+			assert.Equal(t, wantHPAI, search[0])
+			assert.Equal(t, wantHPAI, ctrl[0])
+			assert.Equal(t, wantHPAI, data[0])
+			assert.Equal(t, wantHPAI, state[0])
+			assert.Equal(t, wantHPAI, disc[0])
+			assert.Empty(t, gateway.Violations())
+		})
+	}
+}
+
+// With nat-mode=true (KNX Standard 3/8/2 §5.2.3), every client request carries 0.0.0.0:0 in its
+// HPAI endpoints so a gateway behind SNAT routes all replies and tunnel indications back to the
+// UDP source endpoint, even when the gateway itself replies with 0.0.0.0:0 HPAIs.
+func Test_Connection_natMode_trueSendsZeroHPAIAndWorksThroughSNAT(t *testing.T) {
+	t.Run("nat-mode false fails through SNAT when gateway routes by HPAI", func(t *testing.T) {
+		gateway := newFakeKnxGateway(t)
+		gateway.SetRouteByHPAI(true)
+		snatURL := startTestSNATRelay(t, gateway.conn.LocalAddr().(*net.UDPAddr))
+
+		connection := newFakeGatewayConnectionToURL(t, snatURL, map[string][]string{
+			"nat-mode":           {"false"},
+			"request-timeout-ms": {"100"},
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+		defer cancel()
+		err := connection.Connect(ctx)
+		require.Error(t, err, "non-NAT client behind SNAT must not receive replies routed to its private HPAI")
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		search, _, _, _, _ := gateway.RecordedHPAIs()
+		require.Len(t, search, 1, "SEARCH_REQUEST must have reached the gateway through SNAT")
+		assert.False(t, search[0].isZero(), "non-NAT client must have sent a non-zero local HPAI")
+		_ = connection.Close()
+	})
+
+	t.Run("nat-mode true completes full lifecycle through SNAT", func(t *testing.T) {
+		gateway := newFakeKnxGateway(t)
+		gateway.SetRouteByHPAI(true)
+		gateway.SetNatResponseHPAI(true)
+		gateway.SetGroupValue([]byte{0x09, 0x01}, []byte{0x01})
+		snatURL := startTestSNATRelay(t, gateway.conn.LocalAddr().(*net.UDPAddr))
+
+		connection := newFakeGatewayConnectionToURL(t, snatURL, map[string][]string{
+			"nat-mode": {"true"},
+		})
+		require.NoError(t, connection.Connect(t.Context()))
+		t.Cleanup(func() {
+			_ = connection.Close()
+			_ = connection.messageCodec.Disconnect()
+		})
+
+		// Heartbeat / CONNECTIONSTATE_REQUEST works through SNAT.
+		require.NoError(t, connection.Ping(t.Context()))
+
+		// Group value read works through SNAT.
+		readReq, err := connection.ReadRequestBuilder().AddTagAddress("g", "1/1/1:BOOL").Build()
+		require.NoError(t, err)
+		readRes := <-readReq.Execute(t.Context())
+		require.NoError(t, readRes.GetErr())
+		assert.Equal(t, true, readRes.GetResponse().GetValue("g").GetBool())
+
+		// Incoming gateway TUNNELING_REQUEST is delivered through SNAT and acknowledged.
+		gateway.SendGroupValueWrite(driverModel.NewKnxAddress(1, 1, 5), []byte{0x09, 0x02}, 1, nil)
+		require.Eventually(t, func() bool {
+			connection.valueCacheMutex.RLock()
+			defer connection.valueCacheMutex.RUnlock()
+			_, ok := connection.valueCache[0x0902]
+			return ok
+		}, 5*time.Second, 10*time.Millisecond)
+
+		// Clean disconnect through SNAT.
+		require.NoError(t, connection.Close())
+
+		wantZero := recordedHPAI{
+			protocol: driverModel.HostProtocolCode_IPV4_UDP,
+			ip:       [4]byte{0, 0, 0, 0},
+			port:     0,
+		}
+		search, ctrl, data, state, disc := gateway.RecordedHPAIs()
+		require.Len(t, search, 1)
+		require.Len(t, ctrl, 1)
+		require.Len(t, data, 1)
+		require.GreaterOrEqual(t, len(state), 1)
+		require.Len(t, disc, 1)
+		assert.Equal(t, wantZero, search[0])
+		assert.Equal(t, wantZero, ctrl[0])
+		assert.Equal(t, wantZero, data[0])
+		for _, s := range state {
+			assert.Equal(t, wantZero, s)
+		}
+		assert.Equal(t, wantZero, disc[0])
+		assert.Empty(t, gateway.Violations())
+	})
 }

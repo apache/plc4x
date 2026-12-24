@@ -245,6 +245,7 @@ type Connection struct {
 	channelInvalid    atomic.Bool
 	keepaliveFailures atomic.Int32
 	sessionGen        atomic.Uint64
+	natModeWarned     atomic.Bool
 }
 
 var (
