@@ -17,3 +17,246 @@
 
 = Getting Started with C
 
+This guide walks you through getting started with the *C* implementation of Apache PLC4X, called *PLC4C*:
+
+* Building and running the example programs
+* Writing your own application: the full lifecycle from creating the system to reading data and shutting down
+
+PLC4C is a C11 library.
+It currently provides drivers for the *modbus*, *s7*, *simulated* and *plc4x* protocols (see the xref:protocols/index.adoc[protocol documentation] for supported addresses and transports per driver).
+
+== How PLC4C works: you own the event loop
+
+Unlike the other PLC4X implementations, PLC4C does not create its own threads.
+All I/O and state processing happens inside calls to `plc4c_system_loop()`.
+Your program runs a main loop, calls `plc4c_system_loop()` in it, and checks the state of connections and requests between calls.
+
+This means all operations are *asynchronous*:
+
+* `plc4c_system_connect()` only *requests* a connection. You find out whether it was established by checking `plc4c_connection_get_connected()` in your loop.
+* `plc4c_read_request_execute()` only *sends* the request. You poll the execution with `plc4c_read_request_execution_check_finished_*()` until it finishes.
+
+The examples and the program below use a small state machine (`CONNECTING` → `CONNECTED` → `READ_SENT` → …) to keep track of where they are in this process.
+
+== Prerequisites
+
+* Java 21 (the build uses Maven; the examples build via CMake)
+* A C11 compiler (GCC, Clang or MSVC)
+* libpcap for the serial transport: `libpcap-dev` on Linux (Debian/Ubuntu) or `brew install libpcap` on macOS
+* No CMake installation needed — the Maven build downloads its own CMake into `plc4c/target/`
+
+== Quick start: the examples
+
+The example programs live in the https://github.com/apache/plc4x-extras/tree/develop/plc4c/examples[plc4x-extras repository]:
+
+* `hello-subscriptions` — subscribes to a cyclic item of the *simulated* driver over the *dummy* transport. Runs without any hardware.
+* `hello-world-modbus` — reads a range of data types from a Modbus-TCP device (connects to `modbus-tcp://192.168.23.30:502`).
+* `hello-world-s7` — reads from an S7 device (connects to `s7:tcp://192.168.23.30:102`, you can pass a different connection string as the first command-line argument); a loopback variant is included as well.
+
+To build all of them, clone the repository and run:
+
+[source,bash]
+----
+git clone https://github.com/apache/plc4x-extras.git
+cd plc4x-extras
+./mvnw -P with-c install
+----
+
+Maven downloads the current PLC4C release, unpacks it and compiles it together with the examples via CMake.
+The example binaries end up in `plc4c/target/build/examples/`, one directory per example:
+
+[source,bash]
+----
+# Runs without any hardware (simulated driver + dummy transport)
+./plc4c/target/build/examples/hello-subscriptions/plc4c-examples-hello-subscriptions
+
+# Needs a Modbus-TCP device (edit the connection string in the source if yours differs)
+./plc4c/target/build/examples/hello-world-modbus/plc4c-examples-hello-world-modbus
+
+# Needs an S7 device, or pass your own connection string
+./plc4c/target/build/examples/hello-world-s7/plc4c-examples-hello-world-s7 s7:tcp://192.168.1.10:102
+----
+
+NOTE: Don't have a Modbus device at hand? See the xref:getting-started/virtual-modbus.adoc[Virtual Modbus PLC] page for how to set up a virtual Modbus slave to try this out against.
+
+== Writing your own application
+
+The program below is the minimal complete PLC4C application.
+It connects to a Modbus-TCP device, reads three tags of different data types, prints the values and shuts down cleanly.
+It follows the same structure as the `hello-world-modbus` example from the quick start.
+
+The numbered steps in the comments are the full PLC4C lifecycle:
+
+. *Create the system* — `plc4c_system_create()` allocates the central `plc4c_system` and its inner data structures.
+. *Register drivers and transports* — only what your program needs. Each protocol driver and transport is registered explicitly (unlike, e.g., PLC4J which discovers them).
+. *Initialize the system* — `plc4c_system_init()` loads the registered drivers and transports.
+. *Connect* — requests the connection asynchronously; the state machine below picks up the result.
+. *Main loop* — call `plc4c_system_loop()` regularly, this is where all I/O happens. Create and execute the read request once connected, then poll until the response is in.
+. *Clean up* — destroy the read request objects, disconnect, remove the connection from the system, then shut the system down and destroy it.
+
+[source,c]
+----
+#include <plc4c/driver_modbus.h>
+#include <plc4c/plc4c.h>
+#include <plc4c/spi/types_private.h>
+#include <plc4c/transport_tcp.h>
+#include <stdio.h>
+#include <string.h>
+
+int main() {
+  bool loop = true;
+  plc4c_system *system = NULL;
+  plc4c_connection *connection = NULL;
+  plc4c_read_request *read_request = NULL;
+  plc4c_read_request_execution *execution = NULL;
+
+  enum { CONNECTING, CONNECTED, READ_SENT, READ_DONE, DISCONNECTING, DISCONNECTED }
+      state = CONNECTING;
+
+  // 1. Create the system (initializes inner data structures)
+  if (plc4c_system_create(&system) != OK) {
+    printf("FAILED to create system\n");
+    return -1;
+  }
+
+  // 2. Register the drivers and transports your program needs
+  if (plc4c_system_add_driver(system, plc4c_driver_modbus_create()) != OK ||
+      plc4c_system_add_transport(system, plc4c_transport_tcp_create()) != OK) {
+    printf("FAILED to register driver/transport\n");
+    return -1;
+  }
+
+  // 3. Initialize the system (loads drivers and transports)
+  if (plc4c_system_init(system) != OK) {
+    printf("FAILED to initialize system\n");
+    return -1;
+  }
+
+  // 4. Request a connection. This is async: the connection is not
+  //    established yet, you'll notice in the loop below.
+  if (plc4c_system_connect(system, "modbus-tcp://192.168.23.30:502",
+                           &connection) != OK) {
+    printf("FAILED to connect\n");
+    return -1;
+  }
+
+  // 5. Main program loop. Call plc4c_system_loop() regularly:
+  //    this is where ALL I/O and state processing happens.
+  while (loop) {
+    if (plc4c_system_loop(system) != OK) {
+      printf("ERROR in the system loop\n");
+      break;
+    }
+
+    switch (state) {
+      case CONNECTING: {
+        if (plc4c_connection_get_connected(connection)) {
+          printf("Connected\n");
+          state = CONNECTED;
+        } else if (plc4c_connection_has_error(connection)) {
+          printf("FAILED to connect\n");
+          return -1;
+        }
+        break;
+      }
+      case CONNECTED: {
+        // Create a read request and add the tags you want to read
+        if (plc4c_connection_create_read_request(connection, &read_request) !=
+            OK) {
+          printf("FAILED to create read request\n");
+          return -1;
+        }
+        plc4c_read_request_add_tag_address(read_request, "BOOL",
+                                           "holding-register:1:BOOL");
+        plc4c_read_request_add_tag_address(read_request, "INT",
+                                           "holding-register:12:INT");
+        plc4c_read_request_add_tag_address(read_request, "REAL",
+                                           "holding-register:26:REAL");
+
+        // Execute the read request (also async)
+        if (plc4c_read_request_execute(read_request, &execution) != OK) {
+          printf("FAILED to execute read request\n");
+          return -1;
+        }
+        state = READ_SENT;
+        break;
+      }
+      case READ_SENT: {
+        if (plc4c_read_request_execution_check_finished_successfully(execution)) {
+          state = READ_DONE;
+        } else if (plc4c_read_request_execution_check_finished_with_error(execution)) {
+          printf("FAILED to read\n");
+          return -1;
+        }
+        break;
+      }
+      case READ_DONE: {
+        // Get the response and iterate over all returned values
+        plc4c_read_response *response =
+            plc4c_read_request_execution_get_response(execution);
+        if (response == NULL) {
+          printf("FAILED (no response)\n");
+          return -1;
+        }
+
+        plc4c_list_element *cur = plc4c_utils_list_tail(response->items);
+        while (cur != NULL) {
+          plc4c_response_value_item *item = cur->value;
+          printf("Value %s (%s): ", item->item->name,
+                 plc4c_response_code_to_message(item->response_code));
+          plc4c_data_printf(item->value);
+          printf("\n");
+          cur = cur->next;
+        }
+
+        // Clean up the read request objects
+        plc4c_read_response_destroy(response);
+        plc4c_read_request_execution_destroy(execution);
+        plc4c_read_request_destroy(read_request);
+
+        // Disconnect (async, too)
+        if (plc4c_connection_disconnect(connection) != OK) {
+          printf("FAILED to disconnect\n");
+          return -1;
+        }
+        state = DISCONNECTING;
+        break;
+      }
+      case DISCONNECTING: {
+        if (!plc4c_connection_get_connected(connection)) {
+          printf("Disconnected\n");
+          plc4c_system_remove_connection(system, connection);
+          plc4c_connection_destroy(connection);
+          state = DISCONNECTED;
+        }
+        break;
+      }
+      case DISCONNECTED: {
+        loop = false;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // 6. Shut the system down and release everything
+  plc4c_system_shutdown(system);
+  plc4c_system_destroy(system);
+
+  return 0;
+}
+----
+
+A few notes on the details:
+
+* The tag addresses use the standard PLC4X format `address-type:address:datatype` — for the Modbus driver, `holding-register:1:BOOL` means holding register 1 read as a boolean. The full address formats per protocol are documented on the xref:protocols/index.adoc[protocol pages].
+* The `#include <plc4c/spi/types_private.h>` is needed to iterate over the individual values of a read response (the complete response struct type currently lives in the SPI headers).
+* Every function returns a `plc4c_return_code` — in production code you should check these return values as done above, instead of assuming success.
+* Cleanup order matters: response → execution → request, then the connection is removed from the system before it is destroyed, and `plc4c_system_shutdown()` must run before `plc4c_system_destroy()`.
+
+== Where to go next
+
+* xref:getting-started/general-concepts.adoc[General concepts] — connection strings, tag addresses and the common parts of all PLC4X APIs
+* xref:protocols/index.adoc[Protocol documentation] — supported protocols, addresses and transports
+* https://github.com/apache/plc4x-extras/tree/develop/plc4c/examples[Example programs] — complete, runnable reference programs
