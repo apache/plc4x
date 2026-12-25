@@ -31,6 +31,7 @@ import org.apache.plc4x.java.api.types.PlcValueType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -441,12 +442,12 @@ public final class TagResolver {
         if (typeName.startsWith("STRING")) return PlcValueType.STRING;
         if (typeName.startsWith("WSTRING")) return PlcValueType.WSTRING;
         try {
-            return PlcValueType.valueOf(typeName.toUpperCase());
+            return PlcValueType.valueOf(typeName.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ignored) {
             // try via AdsDataType enum
         }
         try {
-            AdsDataType ads = AdsDataType.valueOf(typeName.toUpperCase());
+            AdsDataType ads = AdsDataType.valueOf(typeName.toUpperCase(Locale.ROOT));
             return ads.getPlcValueType();
         } catch (IllegalArgumentException ignored) {
             // fall through
