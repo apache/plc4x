@@ -42,6 +42,8 @@ import org.apache.plc4x.java.spi.drivers.messages.items.PlcResponseItem;
 import org.apache.plc4x.java.spi.values.DefaultPlcValueHandler;
 import org.apache.plc4x.java.spi.values.PlcDINT;
 import org.apache.plc4x.java.spi.values.PlcLINT;
+import org.apache.plc4x.java.spi.values.PlcLREAL;
+import org.apache.plc4x.java.spi.values.PlcREAL;
 import org.apache.plc4x.java.spi.values.PlcValueHandler;
 import org.assertj.core.api.WithAssertions;
 import org.junit.jupiter.api.Disabled;
@@ -95,6 +97,21 @@ public class PlcEntityManagerComplexTest implements WithAssertions {
 
         assertEquals(1, (long) myEntity.getCounter());
         assertEquals(1, myEntity.getCounter2());
+    }
+
+    @Test
+    public void readPrimitiveFloatAndDouble() throws OPMException, PlcConnectionException {
+        Map<String, PlcValue> results = new HashMap<>();
+        String prefix = PrimitiveFloatDoubleEntity.class.getName() + ".";
+        results.put(prefix + "floatVar", new PlcREAL(1.5f));
+        results.put(prefix + "doubleVar", new PlcLREAL(1.5d));
+        PlcEntityManager manager = getPlcEntityManager(results);
+
+        PrimitiveFloatDoubleEntity entity =
+            manager.read(PrimitiveFloatDoubleEntity.class, "s7://localhost:5555/0/0");
+
+        assertEquals(1.5f, entity.getFloatVar());
+        assertEquals(1.5d, entity.getDoubleVar());
     }
 
     @Test
@@ -315,6 +332,25 @@ public class PlcEntityManagerComplexTest implements WithAssertions {
 
         public long getCounter2() {
             return counter2;
+        }
+
+    }
+
+    @PlcEntity()
+    public static class PrimitiveFloatDoubleEntity {
+
+        @PlcTag("floatTag")
+        private float floatVar;
+
+        @PlcTag("doubleTag")
+        private double doubleVar;
+
+        public float getFloatVar() {
+            return floatVar;
+        }
+
+        public double getDoubleVar() {
+            return doubleVar;
         }
 
     }
