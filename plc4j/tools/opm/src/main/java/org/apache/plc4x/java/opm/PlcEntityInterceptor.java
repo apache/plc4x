@@ -302,6 +302,10 @@ public class PlcEntityInterceptor {
 
             // Fill all requested tags
             for (String fieldName : response.getTagNames()) {
+                if (response.getResponseCode(fieldName) != PlcResponseCode.OK) {
+                    throw new PlcRuntimeException(String.format("Unable to write specified tag '%s', response code was '%s'",
+                        fieldName, response.getResponseCode(fieldName)));
+                }
                 // Fill into Cache
                 lastWritten.put(fieldName, Instant.now());
             }
