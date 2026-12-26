@@ -193,6 +193,27 @@ public class PlcEntityManagerTest implements WithAssertions {
         }
 
         @Test
+        void write_rejectedTag_throws() throws Exception {
+            // Mock
+            DefaultPlcDriverManager driverManager = new DefaultPlcDriverManager();
+            MockConnection connection = (MockConnection) driverManager.getConnection("mock:test");
+            MockDevice mockDevice = Mockito.mock(MockDevice.class);
+            when(mockDevice.write(eq("pressure"), any())).thenReturn(PlcResponseCode.INVALID_ADDRESS);
+            connection.setDevice(mockDevice);
+
+            PlcEntityManager entityManager = new PlcEntityManager(driverManager);
+            BoxedEntity entity = new BoxedEntity();
+            entity.setPressure(2.5);
+
+            assertThatThrownBy(() -> entityManager.write(BoxedEntity.class, "mock:test", entity))
+                .isInstanceOf(OPMException.class)
+                .hasMessage("Unexpected error during processing")
+                .hasStackTraceContaining("Unable to write specified tag '" + BoxedEntity.class.getName()
+                    + ".pressure', response code was 'INVALID_ADDRESS'");
+            verify(mockDevice, times(1)).write(eq("pressure"), any());
+        }
+
+        @Test
         void simpleWrite_uses_getter() throws Exception {
             // Mock
             DefaultPlcDriverManager driverManager = new DefaultPlcDriverManager();
@@ -297,6 +318,25 @@ public class PlcEntityManagerTest implements WithAssertions {
 
         public String getAliasedTag() {
             return aliasedTag;
+        }
+    }
+
+    @PlcEntity
+    public static class BoxedEntity {
+
+        @PlcTag("pressure")
+        private Double pressure;
+
+        public BoxedEntity() {
+            // for OPM
+        }
+
+        public Double getPressure() {
+            return pressure;
+        }
+
+        public void setPressure(Double pressure) {
+            this.pressure = pressure;
         }
     }
 
