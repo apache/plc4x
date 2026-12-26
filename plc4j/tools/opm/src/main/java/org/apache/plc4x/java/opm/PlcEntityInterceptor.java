@@ -587,6 +587,10 @@ public class PlcEntityInterceptor {
                 return response.getInteger(sourceFieldName);
             } else if (clazz == long.class) {
                 return response.getLong(sourceFieldName);
+            } else if (clazz == float.class) {
+                return response.getFloat(sourceFieldName);
+            } else if (clazz == double.class) {
+                return response.getDouble(sourceFieldName);
             }
         }
 
