@@ -67,32 +67,39 @@ func (d *defaultCodec) SerializeWithWriteBuffer(ctx context.Context, writeBuffer
 			}
 		}
 	}
-	if err := writeBuffer.PushContext("expectations", utils.WithRenderAsList(true)); err != nil {
-		return err
-	}
-	for _, elem := range d.expectations {
-		var elem any = elem
+	if err := func() error {
+		d.expectationsChangeMutex.Lock()
+		defer d.expectationsChangeMutex.Unlock()
+		if err := writeBuffer.PushContext("expectations", utils.WithRenderAsList(true)); err != nil {
+			return err
+		}
+		for _, elem := range d.expectations {
+			var elem any = elem
 
-		if elem != nil {
-			if serializableField, ok := any(elem).(utils.Serializable); ok {
-				if err := writeBuffer.PushContext("value"); err != nil {
-					return err
-				}
-				if err := serializableField.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
-					return err
-				}
-				if err := writeBuffer.PopContext("value"); err != nil {
-					return err
-				}
-			} else {
-				stringValue := fmt.Sprintf("%v", elem)
-				if err := writeBuffer.WriteString("value", uint32(len(stringValue)*8), stringValue, utils.WithEncoding("UTF-8")); err != nil {
-					return err
+			if elem != nil {
+				if serializableField, ok := any(elem).(utils.Serializable); ok {
+					if err := writeBuffer.PushContext("value"); err != nil {
+						return err
+					}
+					if err := serializableField.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
+						return err
+					}
+					if err := writeBuffer.PopContext("value"); err != nil {
+						return err
+					}
+				} else {
+					stringValue := fmt.Sprintf("%v", elem)
+					if err := writeBuffer.WriteString("value", uint32(len(stringValue)*8), stringValue, utils.WithEncoding("UTF-8")); err != nil {
+						return err
+					}
 				}
 			}
 		}
-	}
-	if err := writeBuffer.PopContext("expectations", utils.WithRenderAsList(true)); err != nil {
+		if err := writeBuffer.PopContext("expectations", utils.WithRenderAsList(true)); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
 		return err
 	}
 
@@ -118,44 +125,6 @@ func (d *defaultCodec) SerializeWithWriteBuffer(ctx context.Context, writeBuffer
 
 	if err := writeBuffer.WriteBit("traceDefaultMessageCodecWorker", d.traceDefaultMessageCodecWorker); err != nil {
 		return err
-	}
-
-	if d.ctx != nil {
-		if serializableField, ok := any(d.ctx).(utils.Serializable); ok {
-			if err := writeBuffer.PushContext("ctx"); err != nil {
-				return err
-			}
-			if err := serializableField.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
-				return err
-			}
-			if err := writeBuffer.PopContext("ctx"); err != nil {
-				return err
-			}
-		} else {
-			stringValue := fmt.Sprintf("%v", d.ctx)
-			if err := writeBuffer.WriteString("ctx", uint32(len(stringValue)*8), stringValue, utils.WithEncoding("UTF-8")); err != nil {
-				return err
-			}
-		}
-	}
-
-	if d.ctxCancel != nil {
-		if serializableField, ok := any(d.ctxCancel).(utils.Serializable); ok {
-			if err := writeBuffer.PushContext("ctxCancel"); err != nil {
-				return err
-			}
-			if err := serializableField.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
-				return err
-			}
-			if err := writeBuffer.PopContext("ctxCancel"); err != nil {
-				return err
-			}
-		} else {
-			stringValue := fmt.Sprintf("%v", d.ctxCancel)
-			if err := writeBuffer.WriteString("ctxCancel", uint32(len(stringValue)*8), stringValue, utils.WithEncoding("UTF-8")); err != nil {
-				return err
-			}
-		}
 	}
 
 	if d.transportErrorHandler != nil {

@@ -81,7 +81,7 @@ type defaultCodec struct {
 
 	transportInstance transports.TransportInstance
 
-	expectations                  []spi.Expectation
+	expectations                  []spi.Expectation `hasLocker:"expectationsChangeMutex"`
 	defaultIncomingMessageChannel chan spi.Message
 	customMessageHandling         CustomMessageHandler
 
@@ -95,8 +95,8 @@ type defaultCodec struct {
 	receiveTimeout                 time.Duration
 	traceDefaultMessageCodecWorker bool
 
-	ctx       context.Context
-	ctxCancel context.CancelFunc
+	ctx       context.Context    `ignore:"true"`
+	ctxCancel context.CancelFunc `ignore:"true"`
 
 	wg sync.WaitGroup // use to track spawned go routines
 
@@ -220,13 +220,7 @@ func (m *defaultCodec) Disconnect() error {
 			return errors.Wrap(err, "error closing transport instance")
 		}
 	}
-	for _, expectation := range m.expectations {
-		m.wg.Go(func() {
-			err := errors.New("disconnected")
-			expectation.Cancel(err)
-			_ = expectation.GetHandleError()(err)
-		})
-	}
+	m.failAllExpectations(errors.New("disconnected"))
 	m.wg.Wait()
 	m.log.Trace().Msg("disconnected")
 	return nil
