@@ -30,6 +30,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,6 +38,7 @@ import (
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	apiValues "github.com/apache/plc4x/plc4go/pkg/api/values"
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/cbus/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiModel "github.com/apache/plc4x/plc4go/spi/model"
@@ -633,4 +635,534 @@ func TestBrowser_getInstalledUnitAddressBytes(t *testing.T) {
 			})
 		})
 	}
+}
+
+type fakeMMIReader struct {
+	readFn func(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult
+}
+
+func (f *fakeMMIReader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
+	return f.readFn(ctx, readRequest)
+}
+
+type fakeMMISubscriber struct {
+	mu           sync.RWMutex
+	consumers    map[*spiModel.DefaultPlcConsumerRegistration]apiModel.PlcSubscriptionEventConsumer
+	registered   chan struct{}
+	registerOnce sync.Once
+	unregistered atomic.Bool
+	unsubscribed atomic.Bool
+	unsubCtxLive atomic.Bool
+}
+
+func newFakeMMISubscriber() *fakeMMISubscriber {
+	return &fakeMMISubscriber{
+		consumers:  make(map[*spiModel.DefaultPlcConsumerRegistration]apiModel.PlcSubscriptionEventConsumer),
+		registered: make(chan struct{}),
+	}
+}
+
+func (f *fakeMMISubscriber) Subscribe(_ context.Context, req apiModel.PlcSubscriptionRequest) <-chan apiModel.PlcSubscriptionRequestResult {
+	ch := make(chan apiModel.PlcSubscriptionRequestResult, 1)
+	responseCodes := map[string]apiModel.PlcResponseCode{}
+	handles := map[string]apiModel.PlcSubscriptionHandle{}
+	for _, name := range req.GetTagNames() {
+		responseCodes[name] = apiModel.PlcResponseCode_OK
+		handles[name] = spiModel.NewDefaultPlcSubscriptionHandle(f)
+	}
+	ch <- spiModel.NewDefaultPlcSubscriptionRequestResult(
+		req,
+		spiModel.NewDefaultPlcSubscriptionResponse(req, responseCodes, handles),
+		nil,
+	)
+	return ch
+}
+
+func (f *fakeMMISubscriber) Unsubscribe(ctx context.Context, req apiModel.PlcUnsubscriptionRequest) <-chan apiModel.PlcUnsubscriptionRequestResult {
+	f.unsubscribed.Store(true)
+	f.unsubCtxLive.Store(ctx.Err() == nil)
+	ch := make(chan apiModel.PlcUnsubscriptionRequestResult, 1)
+	ch <- spiModel.NewDefaultPlcUnsubscriptionRequestResult(req, spiModel.NewDefaultPlcUnsubscriptionResponse(req), nil)
+	return ch
+}
+
+func (f *fakeMMISubscriber) Register(consumer apiModel.PlcSubscriptionEventConsumer, handles []apiModel.PlcSubscriptionHandle) apiModel.PlcConsumerRegistration {
+	f.mu.Lock()
+	reg := spiModel.NewDefaultPlcConsumerRegistration(f, consumer, handles...)
+	f.consumers[reg.(*spiModel.DefaultPlcConsumerRegistration)] = consumer
+	f.mu.Unlock()
+	f.registerOnce.Do(func() { close(f.registered) })
+	return reg
+}
+
+func (f *fakeMMISubscriber) Unregister(registration apiModel.PlcConsumerRegistration) {
+	f.mu.Lock()
+	delete(f.consumers, registration.(*spiModel.DefaultPlcConsumerRegistration))
+	f.unregistered.Store(true)
+	f.mu.Unlock()
+}
+
+func (f *fakeMMISubscriber) deliver(event apiModel.PlcSubscriptionEvent) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	for _, consumer := range f.consumers {
+		consumer(event)
+	}
+}
+
+type fakeMMIConnection struct {
+	plc4go.PlcConnection
+	reader     spi.PlcReader
+	subscriber spi.PlcSubscriber
+}
+
+func (f *fakeMMIConnection) ReadRequestBuilder() apiModel.PlcReadRequestBuilder {
+	return spiModel.NewDefaultPlcReadRequestBuilder(NewTagHandler(), f.reader)
+}
+
+func (f *fakeMMIConnection) SubscriptionRequestBuilder() apiModel.PlcSubscriptionRequestBuilder {
+	return spiModel.NewDefaultPlcSubscriptionRequestBuilder(NewTagHandler(), NewValueHandler(), f.subscriber)
+}
+
+func (f *fakeMMIConnection) UnsubscriptionRequestBuilder() apiModel.PlcUnsubscriptionRequestBuilder {
+	return spiModel.NewDefaultPlcUnsubscriptionRequestBuilder()
+}
+
+func mmiBlockValue(blockStart byte, states map[int]readWriteModel.GAVState) apiValues.PlcValue {
+	count := 88
+	if blockStart == 176 {
+		count = 80
+	}
+	list := make([]apiValues.PlcValue, count)
+	for i := range list {
+		state := readWriteModel.GAVState_DOES_NOT_EXIST
+		if s, ok := states[int(blockStart)+i]; ok {
+			state = s
+		}
+		list[i] = spiValues.NewPlcSTRING(state.PLC4XEnumName())
+	}
+	return spiValues.NewPlcStruct(map[string]apiValues.PlcValue{
+		"application": spiValues.NewPlcSTRING("NETWORK_CONTROL"),
+		"blockStart":  spiValues.NewPlcBYTE(blockStart),
+		"values":      spiValues.NewPlcList(list),
+	})
+}
+
+func mmiSubscriptionEvent(blockStart byte, states map[int]readWriteModel.GAVState) apiModel.PlcSubscriptionEvent {
+	event := NewSubscriptionEvent(
+		map[string]apiModel.PlcTag{},
+		map[string]apiModel.PlcSubscriptionType{"installationMMIMonitor": apiModel.SubscriptionEvent},
+		map[string]time.Duration{},
+		map[string]apiModel.PlcResponseCode{"installationMMIMonitor": apiModel.PlcResponseCode_OK},
+		map[string]string{"installationMMIMonitor": "status/binary/NETWORK_CONTROL"},
+		map[string]string{"installationMMIMonitor": "u0"},
+		map[string]apiValues.PlcValue{"installationMMIMonitor": mmiBlockValue(blockStart, states)},
+	)
+	return &event
+}
+
+// Reproduces the hang when the subscription delivers blocks 88 and 176 before the read request
+// finishes with block 0. Previously, the read goroutine set blockOffset0Received = true without
+// waking the select loop, so getInstalledUnitAddressBytes blocked until ctx timed out.
+func TestBrowser_getInstalledUnitAddressBytes_ReadBlock0AfterSubscriptionBlocks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subscriber := newFakeMMISubscriber()
+		readStarted := make(chan struct{})
+		releaseRead := make(chan struct{})
+		reader := &fakeMMIReader{
+			readFn: func(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
+				ch := make(chan apiModel.PlcReadRequestResult, 1)
+				go func() {
+					close(readStarted)
+					select {
+					case <-releaseRead:
+					case <-ctx.Done():
+						ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, ctx.Err())
+						return
+					}
+					resp := spiModel.NewDefaultPlcReadResponse(
+						readRequest,
+						map[string]apiModel.PlcResponseCode{"installationMMI": apiModel.PlcResponseCode_OK},
+						map[string]apiValues.PlcValue{
+							"installationMMI": mmiBlockValue(0, map[int]readWriteModel.GAVState{
+								2: readWriteModel.GAVState_ON,
+								5: readWriteModel.GAVState_OFF,
+								6: readWriteModel.GAVState_DOES_NOT_EXIST,
+								7: readWriteModel.GAVState_ERROR,
+							}),
+						},
+					)
+					ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, resp, nil)
+				}()
+				return ch
+			},
+		}
+		browser := &Browser{
+			connection: &fakeMMIConnection{reader: reader, subscriber: subscriber},
+			log:        zerolog.Nop(),
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
+		defer cancel()
+
+		type callResult struct {
+			units map[byte]any
+			err   error
+		}
+		done := make(chan callResult, 1)
+		go func() {
+			units, err := browser.getInstalledUnitAddressBytes(ctx)
+			done <- callResult{units: units, err: err}
+		}()
+
+		<-subscriber.registered
+		<-readStarted
+
+		// Deliver follow-up blocks 88 and 176 first and wait until getInstalledUnitAddressBytes
+		// is durably blocked waiting for block 0.
+		subscriber.deliver(mmiSubscriptionEvent(88, map[int]readWriteModel.GAVState{
+			90: readWriteModel.GAVState_ON,
+		}))
+		subscriber.deliver(mmiSubscriptionEvent(176, map[int]readWriteModel.GAVState{
+			200: readWriteModel.GAVState_OFF,
+			255: readWriteModel.GAVState_ON,
+		}))
+		synctest.Wait()
+
+		// Now let the read goroutine deliver block 0.
+		close(releaseRead)
+		res := <-done
+		require.NoError(t, res.err)
+		assert.Equal(t, map[byte]any{
+			2:   true,
+			5:   true,
+			90:  true,
+			200: true,
+			255: true,
+		}, res.units)
+		assert.True(t, subscriber.unregistered.Load())
+		assert.True(t, subscriber.unsubscribed.Load())
+		assert.True(t, subscriber.unsubCtxLive.Load(), "unsubscribe must run with an uncancelled context")
+	})
+}
+
+// Reproduces the concurrent map write and block-flag data race between the read goroutine and
+// concurrent subscription event deliveries (including duplicate block 0, 88, and 176 deliveries).
+// Run with `go test -race` to detect the data race on regressions.
+func TestBrowser_getInstalledUnitAddressBytes_ConcurrentReadAndSubscriptionRace(t *testing.T) {
+	for range 50 {
+		subscriber := newFakeMMISubscriber()
+		start := make(chan struct{})
+		readStarted := make(chan struct{})
+		reader := &fakeMMIReader{
+			readFn: func(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
+				ch := make(chan apiModel.PlcReadRequestResult, 1)
+				go func() {
+					close(readStarted)
+					select {
+					case <-start:
+					case <-ctx.Done():
+						ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, ctx.Err())
+						return
+					}
+					resp := spiModel.NewDefaultPlcReadResponse(
+						readRequest,
+						map[string]apiModel.PlcResponseCode{"installationMMI": apiModel.PlcResponseCode_OK},
+						map[string]apiValues.PlcValue{
+							"installationMMI": mmiBlockValue(0, map[int]readWriteModel.GAVState{
+								1:  readWriteModel.GAVState_ON,
+								10: readWriteModel.GAVState_OFF,
+							}),
+						},
+					)
+					ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, resp, nil)
+				}()
+				return ch
+			},
+		}
+		browser := &Browser{
+			connection: &fakeMMIConnection{reader: reader, subscriber: subscriber},
+			log:        zerolog.Nop(),
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+
+		var subWg sync.WaitGroup
+		type callResult struct {
+			units map[byte]any
+			err   error
+		}
+		done := make(chan callResult, 1)
+		go func() {
+			units, err := browser.getInstalledUnitAddressBytes(ctx)
+			done <- callResult{units: units, err: err}
+		}()
+
+		<-subscriber.registered
+		<-readStarted
+
+		events := []apiModel.PlcSubscriptionEvent{
+			mmiSubscriptionEvent(0, map[int]readWriteModel.GAVState{1: readWriteModel.GAVState_ON, 10: readWriteModel.GAVState_OFF}),
+			mmiSubscriptionEvent(88, map[int]readWriteModel.GAVState{88: readWriteModel.GAVState_ON, 120: readWriteModel.GAVState_OFF}),
+			mmiSubscriptionEvent(176, map[int]readWriteModel.GAVState{176: readWriteModel.GAVState_ON, 250: readWriteModel.GAVState_OFF}),
+			mmiSubscriptionEvent(88, map[int]readWriteModel.GAVState{88: readWriteModel.GAVState_ON, 120: readWriteModel.GAVState_OFF}),
+			mmiSubscriptionEvent(176, map[int]readWriteModel.GAVState{176: readWriteModel.GAVState_ON, 250: readWriteModel.GAVState_OFF}),
+		}
+		for _, event := range events {
+			subWg.Go(func() {
+				<-start
+				subscriber.deliver(event)
+			})
+		}
+
+		close(start)
+		res := <-done
+		subWg.Wait()
+		cancel()
+
+		require.NoError(t, res.err)
+		assert.Equal(t, map[byte]any{
+			1:   true,
+			10:  true,
+			88:  true,
+			120: true,
+			176: true,
+			250: true,
+		}, res.units)
+	}
+}
+
+// Verifies that cancelling ctx while the read is still in flight cancels the read context,
+// waits for the read goroutine to finish, unregisters the consumer, and unsubscribes.
+func TestBrowser_getInstalledUnitAddressBytes_CancelWaitsForReadGoroutine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subscriber := newFakeMMISubscriber()
+		readStarted := make(chan struct{})
+		readCtxDone := make(chan struct{})
+		releaseRead := make(chan struct{})
+		reader := &fakeMMIReader{
+			readFn: func(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
+				ch := make(chan apiModel.PlcReadRequestResult, 1)
+				go func() {
+					close(readStarted)
+					<-ctx.Done()
+					close(readCtxDone)
+					<-releaseRead
+					ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, ctx.Err())
+				}()
+				return ch
+			},
+		}
+		browser := &Browser{
+			connection: &fakeMMIConnection{reader: reader, subscriber: subscriber},
+			log:        zerolog.Nop(),
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		type callResult struct {
+			units map[byte]any
+			err   error
+		}
+		done := make(chan callResult, 1)
+		go func() {
+			units, err := browser.getInstalledUnitAddressBytes(ctx)
+			done <- callResult{units: units, err: err}
+		}()
+
+		<-subscriber.registered
+		<-readStarted
+		subscriber.deliver(mmiSubscriptionEvent(88, map[int]readWriteModel.GAVState{89: readWriteModel.GAVState_ON}))
+		synctest.Wait()
+
+		cancel()
+		<-readCtxDone
+		synctest.Wait()
+		select {
+		case res := <-done:
+			t.Fatalf("getInstalledUnitAddressBytes returned before read goroutine finished: %+v", res)
+		default:
+		}
+
+		close(releaseRead)
+		res := <-done
+		require.ErrorIs(t, res.err, context.Canceled)
+		assert.Nil(t, res.units)
+		assert.True(t, subscriber.unregistered.Load())
+		assert.True(t, subscriber.unsubscribed.Load())
+		assert.True(t, subscriber.unsubCtxLive.Load(), "unsubscribe must run with an uncancelled context")
+	})
+}
+
+// Verifies that receiving all three blocks via the subscription cancels an in-flight slow read
+// immediately instead of waiting for the 2-second read timeout.
+func TestBrowser_getInstalledUnitAddressBytes_AllBlocksViaSubscriptionCancelsSlowRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subscriber := newFakeMMISubscriber()
+		readStarted := make(chan struct{})
+		readCtxDone := make(chan struct{})
+		reader := &fakeMMIReader{
+			readFn: func(ctx context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
+				ch := make(chan apiModel.PlcReadRequestResult, 1)
+				go func() {
+					close(readStarted)
+					<-ctx.Done()
+					close(readCtxDone)
+					ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, ctx.Err())
+				}()
+				return ch
+			},
+		}
+		browser := &Browser{
+			connection: &fakeMMIConnection{reader: reader, subscriber: subscriber},
+			log:        zerolog.Nop(),
+		}
+
+		startedAt := time.Now()
+		type callResult struct {
+			units map[byte]any
+			err   error
+		}
+		done := make(chan callResult, 1)
+		go func() {
+			units, err := browser.getInstalledUnitAddressBytes(t.Context())
+			done <- callResult{units: units, err: err}
+		}()
+
+		<-subscriber.registered
+		<-readStarted
+		subscriber.deliver(mmiSubscriptionEvent(0, map[int]readWriteModel.GAVState{3: readWriteModel.GAVState_ON}))
+		subscriber.deliver(mmiSubscriptionEvent(88, map[int]readWriteModel.GAVState{91: readWriteModel.GAVState_OFF}))
+		subscriber.deliver(mmiSubscriptionEvent(176, map[int]readWriteModel.GAVState{180: readWriteModel.GAVState_ON}))
+
+		res := <-done
+		<-readCtxDone
+		require.NoError(t, res.err)
+		assert.Less(t, time.Since(startedAt), time.Second)
+		assert.Equal(t, map[byte]any{3: true, 91: true, 180: true}, res.units)
+	})
+}
+
+// Verifies that malformed blocks (unexpected blockStart, non-string element) do not pollute
+// the result map, that overlong block 176 entries past 0xFF do not wrap around to unit 0,
+// and that a non-OK read response falls back cleanly to subscription delivery.
+func TestBrowser_getInstalledUnitAddressBytes_InvalidAndOverlongBlocks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subscriber := newFakeMMISubscriber()
+		reader := &fakeMMIReader{
+			readFn: func(_ context.Context, readRequest apiModel.PlcReadRequest) <-chan apiModel.PlcReadRequestResult {
+				ch := make(chan apiModel.PlcReadRequestResult, 1)
+				resp := spiModel.NewDefaultPlcReadResponse(
+					readRequest,
+					map[string]apiModel.PlcResponseCode{"installationMMI": apiModel.PlcResponseCode_NOT_FOUND},
+					map[string]apiValues.PlcValue{},
+				)
+				ch <- spiModel.NewDefaultPlcReadRequestResult(readRequest, resp, nil)
+				return ch
+			},
+		}
+		browser := &Browser{
+			connection: &fakeMMIConnection{reader: reader, subscriber: subscriber},
+			log:        zerolog.Nop(),
+		}
+
+		type callResult struct {
+			units map[byte]any
+			err   error
+		}
+		done := make(chan callResult, 1)
+		go func() {
+			units, err := browser.getInstalledUnitAddressBytes(t.Context())
+			done <- callResult{units: units, err: err}
+		}()
+
+		<-subscriber.registered
+
+		// Nil rootValue must be ignored without panicking.
+		nilRootEvent := NewSubscriptionEvent(
+			map[string]apiModel.PlcTag{},
+			map[string]apiModel.PlcSubscriptionType{"installationMMIMonitor": apiModel.SubscriptionEvent},
+			map[string]time.Duration{},
+			map[string]apiModel.PlcResponseCode{"installationMMIMonitor": apiModel.PlcResponseCode_OK},
+			map[string]string{"installationMMIMonitor": "status/binary/NETWORK_CONTROL"},
+			map[string]string{"installationMMIMonitor": "u0"},
+			map[string]apiValues.PlcValue{"installationMMIMonitor": nil},
+		)
+		subscriber.deliver(&nilRootEvent)
+
+		// Unexpected blockStart must be ignored.
+		subscriber.deliver(mmiSubscriptionEvent(1, map[int]readWriteModel.GAVState{1: readWriteModel.GAVState_ON}))
+
+		// Malformed element (non-string or nil) mid-block must drop the entire block without recording earlier entries.
+		malformedEvent := NewSubscriptionEvent(
+			map[string]apiModel.PlcTag{},
+			map[string]apiModel.PlcSubscriptionType{"installationMMIMonitor": apiModel.SubscriptionEvent},
+			map[string]time.Duration{},
+			map[string]apiModel.PlcResponseCode{"installationMMIMonitor": apiModel.PlcResponseCode_OK},
+			map[string]string{"installationMMIMonitor": "status/binary/NETWORK_CONTROL"},
+			map[string]string{"installationMMIMonitor": "u0"},
+			map[string]apiValues.PlcValue{
+				"installationMMIMonitor": spiValues.NewPlcStruct(map[string]apiValues.PlcValue{
+					"application": spiValues.NewPlcSTRING("NETWORK_CONTROL"),
+					"blockStart":  spiValues.NewPlcBYTE(88),
+					"values": spiValues.NewPlcList([]apiValues.PlcValue{
+						spiValues.NewPlcSTRING(readWriteModel.GAVState_ON.PLC4XEnumName()),
+						spiValues.NewPlcList(nil),
+					}),
+				}),
+			},
+		)
+		subscriber.deliver(&malformedEvent)
+
+		nilElemEvent := NewSubscriptionEvent(
+			map[string]apiModel.PlcTag{},
+			map[string]apiModel.PlcSubscriptionType{"installationMMIMonitor": apiModel.SubscriptionEvent},
+			map[string]time.Duration{},
+			map[string]apiModel.PlcResponseCode{"installationMMIMonitor": apiModel.PlcResponseCode_OK},
+			map[string]string{"installationMMIMonitor": "status/binary/NETWORK_CONTROL"},
+			map[string]string{"installationMMIMonitor": "u0"},
+			map[string]apiValues.PlcValue{
+				"installationMMIMonitor": spiValues.NewPlcStruct(map[string]apiValues.PlcValue{
+					"application": spiValues.NewPlcSTRING("NETWORK_CONTROL"),
+					"blockStart":  spiValues.NewPlcBYTE(88),
+					"values": spiValues.NewPlcList([]apiValues.PlcValue{
+						spiValues.NewPlcSTRING(readWriteModel.GAVState_ON.PLC4XEnumName()),
+						nil,
+					}),
+				}),
+			},
+		)
+		subscriber.deliver(&nilElemEvent)
+
+		// Overlong block 176 (88 entries) must record 255 and ignore index >= 80 instead of wrapping to 0.
+		overlongValues := make([]apiValues.PlcValue, 88)
+		for i := range overlongValues {
+			overlongValues[i] = spiValues.NewPlcSTRING(readWriteModel.GAVState_DOES_NOT_EXIST.PLC4XEnumName())
+		}
+		overlongValues[79] = spiValues.NewPlcSTRING(readWriteModel.GAVState_ON.PLC4XEnumName())
+		overlongValues[80] = spiValues.NewPlcSTRING(readWriteModel.GAVState_ON.PLC4XEnumName())
+		overlongEvent := NewSubscriptionEvent(
+			map[string]apiModel.PlcTag{},
+			map[string]apiModel.PlcSubscriptionType{"installationMMIMonitor": apiModel.SubscriptionEvent},
+			map[string]time.Duration{},
+			map[string]apiModel.PlcResponseCode{"installationMMIMonitor": apiModel.PlcResponseCode_OK},
+			map[string]string{"installationMMIMonitor": "status/binary/NETWORK_CONTROL"},
+			map[string]string{"installationMMIMonitor": "u0"},
+			map[string]apiValues.PlcValue{
+				"installationMMIMonitor": spiValues.NewPlcStruct(map[string]apiValues.PlcValue{
+					"application": spiValues.NewPlcSTRING("NETWORK_CONTROL"),
+					"blockStart":  spiValues.NewPlcBYTE(176),
+					"values":      spiValues.NewPlcList(overlongValues),
+				}),
+			},
+		)
+		subscriber.deliver(&overlongEvent)
+
+		// Deliver valid blocks 0 and 88 via subscription (since read returned NOT_FOUND).
+		subscriber.deliver(mmiSubscriptionEvent(0, map[int]readWriteModel.GAVState{4: readWriteModel.GAVState_ON}))
+		subscriber.deliver(mmiSubscriptionEvent(88, map[int]readWriteModel.GAVState{92: readWriteModel.GAVState_OFF}))
+
+		res := <-done
+		require.NoError(t, res.err)
+		assert.Equal(t, map[byte]any{4: true, 92: true, 255: true}, res.units)
+	})
 }

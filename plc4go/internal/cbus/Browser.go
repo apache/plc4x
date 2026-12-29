@@ -22,6 +22,7 @@ package cbus
 import (
 	"context"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -243,29 +244,33 @@ func (m *Browser) getInstalledUnitAddressBytes(ctx context.Context) (map[byte]an
 	if err != nil {
 		return nil, errors.Wrap(err, "Error building unsubscription request")
 	}
-	defer build.Execute(ctx)
-
-	blockOffset0Received := false
-	blockOffset0ReceivedChan := make(chan any, 100) // We only expect one, but we make it a bit bigger to no clog up
-	blockOffset88Received := false
-	blockOffset88ReceivedChan := make(chan any, 100) // We only expect one, but we make it a bit bigger to no clog up
-	blockOffset176Received := false
-	blockOffset176ReceivedChan := make(chan any, 100) // We only expect one, but we make it a bit bigger to no clog up
-	result := make(map[byte]any)
-	plcConsumerRegistration := subscriptionHandle.Register(func(event apiModel.PlcSubscriptionEvent) {
-		m.log.Trace().Interface("event", event).Msg("handling event")
-		if responseCode := event.GetResponseCode("installationMMIMonitor"); responseCode != apiModel.PlcResponseCode_OK {
-			m.log.Warn().Interface("event", event).Msg("Ignoring")
-			return
+	defer func() {
+		unsubCtx, unsubCancel := utils.WithNamedTimeout(context.WithoutCancel(ctx), "MMI unsubscribe timeout", 2*time.Second)
+		defer unsubCancel()
+		select {
+		case <-build.Execute(unsubCtx):
+		case <-unsubCtx.Done():
 		}
-		rootValue := event.GetValue("installationMMIMonitor")
-		if !rootValue.IsStruct() {
-			m.log.Warn().Interface("rootValue", rootValue).Msg("Ignoring rootValue should be a struct")
+	}()
+
+	var (
+		resultMutex            sync.Mutex
+		blockOffset0Received   bool
+		blockOffset88Received  bool
+		blockOffset176Received bool
+		allBlocksDone          bool
+		allBlocksReceived      = make(chan struct{})
+		result                 = make(map[byte]any)
+	)
+	recordBlock := func(rootValue values.PlcValue, source string) {
+		if rootValue == nil || !rootValue.IsStruct() {
+			m.log.Warn().Str("source", source).Interface("rootValue", rootValue).Msg("Ignoring rootValue should be a struct")
 			return
 		}
 		rootStruct := rootValue.GetStruct()
 		if applicationValue := rootStruct["application"]; applicationValue == nil || !applicationValue.IsString() || applicationValue.GetString() != "NETWORK_CONTROL" {
 			m.log.Warn().
+				Str("source", source).
 				Interface("rootStruct", rootStruct).
 				Msg("Ignoring rootStruct should contain a application tag of type string with value NETWORK_CONTROL")
 			return
@@ -273,69 +278,93 @@ func (m *Browser) getInstalledUnitAddressBytes(ctx context.Context) (map[byte]an
 		var blockStart int
 		if blockStartValue := rootStruct["blockStart"]; blockStartValue == nil || !blockStartValue.IsByte() {
 			m.log.Warn().
+				Str("source", source).
 				Interface("rootStruct", rootStruct).
 				Msg("Ignoring rootStruct should contain a blockStart tag of type byte")
 			return
 		} else {
 			blockStart = int(blockStartValue.GetByte())
 		}
-
-		if plcListValue := rootStruct["values"]; plcListValue == nil || !plcListValue.IsList() {
+		switch blockStart {
+		case 0, 88, 176:
+		default:
 			m.log.Warn().
+				Str("source", source).
+				Int("blockStart", blockStart).
+				Msg("Ignoring unexpected blockStart")
+			return
+		}
+
+		plcListValue := rootStruct["values"]
+		if plcListValue == nil || !plcListValue.IsList() {
+			m.log.Warn().
+				Str("source", source).
 				Interface("rootStruct", rootStruct).
 				Msg("Ignoring rootStruct should contain a values tag of type list")
 			return
-		} else {
-			for unitByteAddress, plcValue := range plcListValue.GetList() {
-				unitByteAddress = blockStart + unitByteAddress
-				if !plcValue.IsString() {
-					m.log.Warn().
-						Stringer("plcValue", plcValue).
-						Int("unitByteAddress", unitByteAddress).
-						Msg("Ignoring plcValue at unitByteAddress should be a string")
-					return
-				}
-				switch plcValue.GetString() {
-				case readWriteModel.GAVState_ON.PLC4XEnumName(), readWriteModel.GAVState_OFF.PLC4XEnumName():
-					m.log.Debug().
-						Int("unitByteAddress", unitByteAddress).
-						Msg("unit does exists")
-					result[byte(unitByteAddress)] = true
-				case readWriteModel.GAVState_DOES_NOT_EXIST.PLC4XEnumName():
-					m.log.Debug().
-						Int("unitByteAddress", unitByteAddress).
-						Msg("unit does not exists")
-				case readWriteModel.GAVState_ERROR.PLC4XEnumName():
-					m.log.Warn().
-						Int("unitByteAddress", unitByteAddress).
-						Msg("unit is in error state")
-				}
+		}
+		var foundUnits []byte
+		for offset, plcValue := range plcListValue.GetList() {
+			unitByteAddress := blockStart + offset
+			if unitByteAddress > 0xFF {
+				m.log.Warn().
+					Str("source", source).
+					Int("unitByteAddress", unitByteAddress).
+					Msg("Ignoring unitByteAddress out of range")
+				break
+			}
+			if plcValue == nil || !plcValue.IsString() {
+				m.log.Warn().
+					Str("source", source).
+					Stringer("plcValue", plcValue).
+					Int("unitByteAddress", unitByteAddress).
+					Msg("Ignoring plcValue at unitByteAddress should be a string")
+				return
+			}
+			switch plcValue.GetString() {
+			case readWriteModel.GAVState_ON.PLC4XEnumName(), readWriteModel.GAVState_OFF.PLC4XEnumName():
+				m.log.Debug().
+					Int("unitByteAddress", unitByteAddress).
+					Msg("unit does exists")
+				foundUnits = append(foundUnits, byte(unitByteAddress))
+			case readWriteModel.GAVState_DOES_NOT_EXIST.PLC4XEnumName():
+				m.log.Debug().
+					Int("unitByteAddress", unitByteAddress).
+					Msg("unit does not exists")
+			case readWriteModel.GAVState_ERROR.PLC4XEnumName():
+				m.log.Warn().
+					Int("unitByteAddress", unitByteAddress).
+					Msg("unit is in error state")
 			}
 		}
-		// We notify here so we don't exit to early
+
+		resultMutex.Lock()
+		for _, unitByteAddress := range foundUnits {
+			result[unitByteAddress] = true
+		}
 		switch blockStart {
 		case 0:
-			select {
-			case blockOffset0ReceivedChan <- true:
-				m.log.Trace().Msg("0 notified")
-			default:
-				m.log.Warn().Msg("0 blocked")
-			}
+			blockOffset0Received = true
 		case 88:
-			select {
-			case blockOffset88ReceivedChan <- true:
-				m.log.Trace().Msg("88 notified")
-			default:
-				m.log.Warn().Msg("88 blocked")
-			}
+			blockOffset88Received = true
 		case 176:
-			select {
-			case blockOffset176ReceivedChan <- true:
-				m.log.Trace().Msg("176 notified")
-			default:
-				m.log.Warn().Msg("176 blocked")
-			}
+			blockOffset176Received = true
 		}
+		if !allBlocksDone && blockOffset0Received && blockOffset88Received && blockOffset176Received {
+			allBlocksDone = true
+			close(allBlocksReceived)
+		}
+		resultMutex.Unlock()
+		m.log.Trace().Str("source", source).Int("blockStart", blockStart).Msg("MMI block recorded")
+	}
+
+	plcConsumerRegistration := subscriptionHandle.Register(func(event apiModel.PlcSubscriptionEvent) {
+		m.log.Trace().Interface("event", event).Msg("handling event")
+		if responseCode := event.GetResponseCode("installationMMIMonitor"); responseCode != apiModel.PlcResponseCode_OK {
+			m.log.Warn().Interface("event", event).Msg("Ignoring")
+			return
+		}
+		recordBlock(event.GetValue("installationMMIMonitor"), "subscription")
 	})
 	defer plcConsumerRegistration.Unregister()
 
@@ -345,9 +374,10 @@ func (m *Browser) getInstalledUnitAddressBytes(ctx context.Context) (map[byte]an
 	if err != nil {
 		return nil, errors.Wrap(err, "Error building the installation MMI")
 	}
+	readWg := new(sync.WaitGroup)
+	defer readWg.Wait()
 	readCtx, readCtxCancel := utils.WithNamedTimeout(ctx, "MMI read timeout", 2*time.Second)
 	defer readCtxCancel()
-	readWg := new(sync.WaitGroup)
 	readWg.Go(func() {
 		defer func() {
 			if err := recover(); err != nil {
@@ -360,79 +390,21 @@ func (m *Browser) getInstalledUnitAddressBytes(ctx context.Context) (map[byte]an
 		defer readCtxCancel()
 		m.log.Debug().Interface("readRequest", readRequest).Msg("sending read request")
 		readRequestResult := <-readRequest.Execute(readCtx)
+		if readRequestResult == nil {
+			m.log.Warn().Msg("Empty result reading the mmi")
+			return
+		}
 		if err := readRequestResult.GetErr(); err != nil {
 			m.log.Warn().Err(err).Msg("Error reading the mmi")
 			return
 		}
 		response := readRequestResult.GetResponse()
+		if response == nil {
+			m.log.Warn().Msg("Empty response for installation mmi")
+			return
+		}
 		if responseCode := response.GetResponseCode("installationMMI"); responseCode == apiModel.PlcResponseCode_OK {
-			rootValue := response.GetValue("installationMMI")
-			if !rootValue.IsStruct() {
-				m.log.Warn().Err(err).Interface("rootValue", rootValue).Msg("%v should be a struct")
-				return
-			}
-			rootStruct := rootValue.GetStruct()
-			if applicationValue := rootStruct["application"]; applicationValue == nil || !applicationValue.IsString() || applicationValue.GetString() != "NETWORK_CONTROL" {
-				m.log.Warn().Err(err).
-					Interface("rootStruct", rootStruct).
-					Msg("%v should contain a application tag of type string with value NETWORK_CONTROL")
-				return
-			}
-			var blockStart int
-			if blockStartValue := rootStruct["blockStart"]; blockStartValue == nil || !blockStartValue.IsByte() || blockStartValue.GetByte() != 0 {
-				m.log.Warn().Err(err).
-					Interface("rootStruct", rootStruct).
-					Msg("rootStruct should contain a blockStart tag of type byte with value 0")
-				return
-			} else {
-				blockStart = int(blockStartValue.GetByte())
-			}
-			m.log.Debug().Int("blockStart", blockStart).Msg("Read MMI with block start")
-
-			if plcListValue := rootStruct["values"]; plcListValue == nil || !plcListValue.IsList() {
-				m.log.Warn().Err(err).
-					Interface("rootStruct", rootStruct).
-					Msg("rootStruct should contain a values tag of type list")
-				return
-			} else {
-				for unitByteAddress, plcValue := range plcListValue.GetList() {
-					unitByteAddress = blockStart + unitByteAddress
-					if !plcValue.IsString() {
-						m.log.Warn().Err(err).
-							Stringer("plcValue", plcValue).
-							Int("unitByteAddress", unitByteAddress).
-							Msg("plcValue at unitByteAddress should be a string")
-						return
-					}
-					switch plcValue.GetString() {
-					case readWriteModel.GAVState_ON.PLC4XEnumName(), readWriteModel.GAVState_OFF.PLC4XEnumName():
-						m.log.Debug().
-							Int("unitByteAddress", unitByteAddress).
-							Msg("unit does exists")
-						result[byte(unitByteAddress)] = true
-					case readWriteModel.GAVState_DOES_NOT_EXIST.PLC4XEnumName():
-						m.log.Debug().
-							Int("unitByteAddress", unitByteAddress).
-							Msg("unit does not exists")
-					case readWriteModel.GAVState_ERROR.PLC4XEnumName():
-						m.log.Warn().
-							Int("unitByteAddress", unitByteAddress).
-							Msg("unit is in error state")
-					}
-				}
-			}
-			switch blockStart {
-			case 0:
-				blockOffset0Received = true
-				m.log.Trace().Msg("block 0 read by read")
-			case 88:
-				blockOffset88Received = true
-				m.log.Trace().Msg("block 88 read by read")
-			case 176:
-				blockOffset176Received = true
-				m.log.Trace().Msg("block 176 read by read")
-			}
-
+			recordBlock(response.GetValue("installationMMI"), "read")
 		} else {
 			m.log.Warn().
 				Stringer("responseCode", responseCode).
@@ -440,23 +412,16 @@ func (m *Browser) getInstalledUnitAddressBytes(ctx context.Context) (map[byte]an
 		}
 	})
 
-	for !blockOffset0Received || !blockOffset88Received || !blockOffset176Received {
-		select {
-		case <-blockOffset0ReceivedChan:
-			m.log.Trace().Msg("Offset 0 received")
-			blockOffset0Received = true
-		case <-blockOffset88ReceivedChan:
-			m.log.Trace().Msg("Offset 88 received")
-			blockOffset88Received = true
-		case <-blockOffset176ReceivedChan:
-			m.log.Trace().Msg("Offset 176 received")
-			blockOffset176Received = true
-		case <-ctx.Done():
-			err = ctx.Err()
-			m.log.Trace().Err(err).Msg("Ending prematurely")
-			return nil, errors.Wrap(err, "error waiting for other offsets")
-		}
+	select {
+	case <-allBlocksReceived:
+	case <-ctx.Done():
+		err = ctx.Err()
+		m.log.Trace().Err(err).Msg("Ending prematurely")
+		return nil, errors.Wrap(err, "error waiting for other offsets")
 	}
-	readWg.Wait()
-	return result, nil
+
+	resultMutex.Lock()
+	installedUnits := maps.Clone(result)
+	resultMutex.Unlock()
+	return installedUnits, nil
 }
