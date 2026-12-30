@@ -119,6 +119,15 @@ Bug Fixes
   byte may be read at most 64 times, decoding may take an
   estimated 3 KiB per byte of data, and a chain of enums and
   aliases is followed at most 64 names.
+- plc4j ADS: browsing a data type table in which a struct holds
+  a member of its own type recursed until the stack overflowed,
+  and one in which each type holds several members of the next
+  listed every path through it and ran out of memory. Such a
+  member is now listed without its members inside itself,
+  members are listed as deep as max-data-type-table-depth, and
+  a browse query lists members for at most an estimated 512 MiB
+  (1 KiB per symbol or member visited plus its address), logs a
+  warning when it stops there, and still lists every symbol.
 - plc4go ADS: writing a struct padded each member to the offset
   the data type table gives it, unchecked, so an offset near
   4 GiB allocated that much; a STRING(n) with n near 2^31 made

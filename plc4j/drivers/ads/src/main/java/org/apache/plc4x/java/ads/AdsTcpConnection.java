@@ -1164,98 +1164,27 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         for (String queryName : browseRequest.getQueryNames()) {
             PlcQuery query = browseRequest.getQuery(queryName);
             List<PlcBrowseItem> resultsForQuery = new ArrayList<>();
+            AdsBrowser browser = new AdsBrowser(this::getDataTypeTableEntry,
+                getConfiguration().getMaxDataTypeTableDepth(), AdsBrowser.MAX_COST);
             for (AdsSymbolTableEntry symbol : symbolTable.values()) {
                 Optional<AdsDataTypeTableEntry> dataTypeOpt = getDataTypeTableEntry(symbol.getDataTypeName());
                 if (dataTypeOpt.isEmpty()) {
                     LOGGER.warn("couldn't find datatype: {}", symbol.getDataTypeName());
                     continue;
                 }
-                AdsDataTypeTableEntry dataType = dataTypeOpt.get();
-                PlcValueType plcValueType = getPlcValueTypeForAdsDataTypeForBrowse(dataType);
-
-                List<PlcBrowseItem> children = getBrowseItems(symbol.getName(), symbol.getGroup(), symbol.getOffset(), !symbol.getFlagReadOnly(), dataType);
-                Map<String, PlcBrowseItem> childMap = new HashMap<>();
-                for (PlcBrowseItem child : children) {
-                    childMap.put(child.getName(), child);
-                }
-
-                Map<String, PlcValue> options = new HashMap<>();
-                options.put("comment", new PlcSTRING(symbol.getComment()));
-                options.put("group-id", new PlcUDINT(symbol.getGroup()));
-                options.put("offset", new PlcUDINT(symbol.getOffset()));
-                options.put("size-in-bytes", new PlcUDINT(symbol.getSize()));
-
-                List<ArrayInfo> arrayInfo = new ArrayList<>(dataType.getArrayInfo().size());
-                List<ArrayInfo> itemArrayInfo = new ArrayList<>(dataType.getArrayInfo().size());
-                for (AdsDataTypeArrayInfo a : dataType.getArrayInfo()) {
-                    arrayInfo.add(new DefaultArrayInfo((int) a.getLowerBound(), (int) a.getUpperBound(), (int) a.getLowerBound(), true));
-                    itemArrayInfo.add(new DefaultArrayInfo((int) a.getLowerBound(), (int) a.getUpperBound(), (int) a.getLowerBound(), true));
-                }
-                DefaultPlcBrowseItem item = new DefaultPlcBrowseItem(
-                    new SymbolicAdsTag(symbol.getName(), plcValueType, arrayInfo), symbol.getName(),
-                    true, !symbol.getFlagReadOnly(),
-                    EnumSet.of(PlcSubscriptionType.CYCLIC, PlcSubscriptionType.CHANGE_OF_STATE),
-                    false, itemArrayInfo, childMap, options);
-
+                PlcBrowseItem item = browser.symbolItem(symbol, dataTypeOpt.get());
                 if (interceptor.intercept(queryName, query, item)) {
                     resultsForQuery.add(item);
                 }
+            }
+            if (browser.isExhausted()) {
+                LOGGER.warn("The browse result of query '{}' lists every symbol but only the first members:"
+                    + " listing them all would take more than {} bytes.", queryName, AdsBrowser.MAX_COST);
             }
             responseCodes.put(queryName, PlcResponseCode.OK);
             values.put(queryName, resultsForQuery);
         }
         return CompletableFuture.completedFuture(new DefaultPlcBrowseResponse(browseRequest, responseCodes, values));
-    }
-
-    private List<PlcBrowseItem> getBrowseItems(String basePath, long baseGroupId, long baseOffset, boolean parentWritable, AdsDataTypeTableEntry dataType) {
-        if (dataType.getArrayDimensions() > 0) {
-            Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(dataType.getMainName());
-            if (opt.isEmpty()) {
-                LOGGER.warn("couldn't find datatype: {}", dataType.getMainName());
-                return Collections.emptyList();
-            }
-            dataType = opt.get();
-        }
-        if (dataType.getNumChildren() == 0) {
-            return Collections.emptyList();
-        }
-        List<PlcBrowseItem> values = new ArrayList<>(dataType.getNumChildren());
-        for (AdsDataTypeTableEntry child : dataType.getChildren()) {
-            Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(child.getSecondaryName());
-            if (opt.isEmpty()) {
-                LOGGER.warn("couldn't find datatype: {} for child {}", dataType.getSecondaryName(), child.getMainName());
-                continue;
-            }
-            AdsDataTypeTableEntry childDataType = opt.get();
-            String itemAddress = basePath + "." + child.getMainName();
-            PlcValueType plc4xPlcValueType = PlcValueType.valueOf(getPlcValueTypeForAdsDataTypeForBrowse(childDataType).toString());
-
-            List<PlcBrowseItem> children = getBrowseItems(itemAddress, baseGroupId, baseOffset + child.getOffset(), parentWritable, childDataType);
-            Map<String, PlcBrowseItem> childMap = new HashMap<>();
-            for (PlcBrowseItem ch : children) {
-                childMap.put(ch.getName(), ch);
-            }
-
-            Map<String, PlcValue> options = new HashMap<>();
-            options.put("comment", new PlcSTRING(child.getComment()));
-            options.put("group-id", new PlcUDINT(baseGroupId));
-            options.put("offset", new PlcUDINT(baseOffset + child.getOffset()));
-            options.put("size-in-bytes", new PlcUDINT(childDataType.getSize()));
-
-            List<ArrayInfo> arrayInfo = new ArrayList<>(childDataType.getArrayInfo().size());
-            List<ArrayInfo> itemArrayInfo = new ArrayList<>(childDataType.getArrayInfo().size());
-            for (AdsDataTypeArrayInfo a : childDataType.getArrayInfo()) {
-                arrayInfo.add(new DefaultArrayInfo((int) a.getLowerBound(), (int) a.getUpperBound(), (int) a.getLowerBound(), true));
-                itemArrayInfo.add(new DefaultArrayInfo((int) a.getLowerBound(), (int) a.getUpperBound(), (int) a.getLowerBound(), true));
-            }
-            values.add(new DefaultPlcBrowseItem(
-                new SymbolicAdsTag(basePath + "." + child.getMainName(), plc4xPlcValueType, arrayInfo),
-                child.getMainName(),
-                true, parentWritable,
-                EnumSet.of(PlcSubscriptionType.CYCLIC, PlcSubscriptionType.CHANGE_OF_STATE),
-                false, itemArrayInfo, childMap, options));
-        }
-        return values;
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1453,18 +1382,6 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         }
         throw new PlcRuntimeException(String.format("Couldn't find child with name '%s' for type '%s'",
             remainingAddressParts.getFirst(), adsDataTypeTableEntry.getMainName()));
-    }
-
-    private PlcValueType getPlcValueTypeForAdsDataTypeForBrowse(AdsDataTypeTableEntry dataTypeTableEntry) {
-        String dataTypeName = (!dataTypeTableEntry.getSecondaryName().isEmpty() && !dataTypeTableEntry.getMainName().equals("BOOL")) ?
-            dataTypeTableEntry.getSecondaryName() : dataTypeTableEntry.getMainName();
-        if (dataTypeName.startsWith("STRING(")) dataTypeName = "STRING";
-        else if (dataTypeName.startsWith("WSTRING(")) dataTypeName = "WSTRING";
-        try {
-            return PlcValueType.valueOf(dataTypeName);
-        } catch (IllegalArgumentException e) {
-            return PlcValueType.Struct;
-        }
     }
 
     private Optional<AdsDataTypeTableEntry> getDataTypeTableEntry(String name) {
