@@ -83,7 +83,10 @@ public class JavaLanguageOutput implements LanguageOutput {
             // Output flavor "configuration": the Java type and the ConfigurationParameterConverter of a string
             // option a converter turns into another type, each by option name.
             "configurationValueTypes",
-            "configurationConverters"));
+            "configurationConverters",
+            // Output flavor "configuration": the prefix of a driver's transport configuration classes and of its
+            // <Prefix>Transports class, by driver code, where it is not <Code>.
+            "configurationClassPrefixes"));
     }
 
     @Override
@@ -100,7 +103,8 @@ public class JavaLanguageOutput implements LanguageOutput {
                 (Map<String, String>) options.get("transportConfigurationBases"),
                 (Map<String, String>) options.get("configurationSuperclasses"),
                 (Map<String, String>) options.get("configurationValueTypes"),
-                (Map<String, String>) options.get("configurationConverters"))
+                (Map<String, String>) options.get("configurationConverters"),
+                (Map<String, String>) options.get("configurationClassPrefixes"))
                 .generate(OptionsSpecs.load(protocolName, getClass().getClassLoader()));
             return;
         }
