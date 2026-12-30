@@ -179,3 +179,38 @@ func TestAHandshakeRequestIsBoundByTheRequestTimeout(t *testing.T) {
 	deadline := <-codec.deadlines
 	assert.WithinDuration(t, started.Add(50*time.Millisecond), deadline, time.Second)
 }
+
+// Closing the driver fails the requests still queued in its transaction manager. A read queued
+// there must end then, also when its caller gave it no deadline.
+func TestSendTransactedRequestAndWait_aQueuedRequestEndsWhenTheTransactionManagerCloses(t *testing.T) {
+	t.Skip("fails until the fix lands: sendTransactedRequestAndWait only waits for the runnable, which a closed manager never runs")
+	tm := transactions.NewRequestTransactionManager(1)
+	codec := &silentCodec{deadlines: make(chan time.Time, 2)}
+	log := zerolog.Nop()
+
+	// The first request takes the manager's only slot and is never answered.
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := sendTransactedRequestAndWait(context.Background(), log, codec, tm, time.Minute, "first", nil, nil)
+		firstDone <- err
+	}()
+	<-codec.deadlines
+	// The second waits for the slot.
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := sendTransactedRequestAndWait(context.Background(), log, codec, tm, time.Minute, "second", nil, nil)
+		secondDone <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+
+	require.NoError(t, tm.Close())
+
+	for name, done := range map[string]chan error{"first": firstDone, "second": secondDone} {
+		select {
+		case err := <-done:
+			assert.Error(t, err, name)
+		case <-time.After(3 * time.Second):
+			assert.Failf(t, "the request did not end", "the %s request did not end after the transaction manager closed", name)
+		}
+	}
+}
