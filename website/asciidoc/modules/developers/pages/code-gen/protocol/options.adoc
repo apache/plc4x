@@ -346,7 +346,8 @@ that had more than its options:
 * `configurationSuperclasses` names, by driver code, a hand-written class the generated configuration class extends.
   It holds what the specification cannot say. ADS: `AdsConfigurationBase` with `amsNetIdOf`, its converter and the
   deprecated `getTimeoutRequest()`, an alias of the generated `getRequestTimeout()`; they are reached through
-  `AdsConfiguration` as before.
+  `AdsConfiguration` as before. KNXnet/IP: `KnxNetIpConfigurationBase` with the deprecated `getKnxprojFile()` and
+  `setKnxprojFile()`, aliases of the generated `getKnxprojFilePath()` and `setKnxprojFilePath()`.
 * `configurationValueTypes` and `configurationConverters` give a `string` option (without values or default) a Java
   type and the `ConfigurationParameterConverter` that turns its text into it, both by option name; the field gets
   `@ParameterConverter`. ADS: `target-ams-net-id` and `source-ams-net-id` are `AmsNetId` objects, and the docs table
