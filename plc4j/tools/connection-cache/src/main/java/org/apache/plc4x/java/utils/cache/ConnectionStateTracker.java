@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -101,7 +102,8 @@ public class ConnectionStateTracker {
     }
 
     /**
-     * Removes a subscription record when unsubscribed.
+     * Records that the given handles were unsubscribed. A subscription keeps its other tags, which are still
+     * restored on a new connection; it is removed once none of the tags the client got a handle for is left.
      *
      * @param handles The handles being unsubscribed
      */
@@ -110,20 +112,18 @@ public class ConnectionStateTracker {
             return;
         }
 
-        // Find and remove records that contain any of the given handles
-        List<String> toRemove = new ArrayList<>();
         for (Map.Entry<String, SubscriptionRecord> entry : subscriptions.entrySet()) {
-            for (PlcSubscriptionHandle handle : handles) {
-                if (entry.getValue().containsHandle(handle)) {
-                    toRemove.add(entry.getKey());
-                    break;
-                }
+            SubscriptionRecord record = entry.getValue();
+            if (!record.removeHandles(handles)) {
+                continue;
             }
-        }
-
-        for (String id : toRemove) {
-            subscriptions.remove(id);
-            LOGGER.debug("[{}] Removed subscription record: {}", connectionString, id);
+            if (record.isFullyUnsubscribed()) {
+                subscriptions.remove(entry.getKey(), record);
+                LOGGER.debug("[{}] Removed subscription record: {}", connectionString, entry.getKey());
+            } else {
+                LOGGER.debug("[{}] Unsubscribed tags of subscription {}, still subscribed: {}",
+                    connectionString, entry.getKey(), record.getSubscribedTagNames());
+            }
         }
     }
 
@@ -247,13 +247,21 @@ public class ConnectionStateTracker {
             SubscriptionRecord record = entry.getValue();
             try {
                 PlcSubscriptionResponse newResponse = resubscribe(connection, record);
-                record.updateAfterReconnection(newResponse);
+                if (newResponse == null) {
+                    // Nothing left to subscribe (see resubscribe).
+                    continue;
+                }
+                List<PlcSubscriptionHandle> unwanted = record.updateAfterReconnection(newResponse);
                 if (!subscriptions.containsKey(entry.getKey())) {
                     // The client unsubscribed while this subscription was being made again (a reported
                     // connection loss restores while a lease may be in use): undo it on the new connection,
                     // or it would deliver events nobody can stop.
-                    unsubscribeQuietly(connection, entry.getKey(), newResponse);
+                    unsubscribeQuietly(connection, entry.getKey(), new ArrayList<>(newResponse.getSubscriptionHandles()));
                     continue;
+                }
+                if (!unwanted.isEmpty()) {
+                    // Some of its tags were unsubscribed while it was being made again: undo just those.
+                    unsubscribeQuietly(connection, entry.getKey(), unwanted);
                 }
                 restored++;
                 LOGGER.debug("[{}] Restored subscription {} ({} tags) on the new connection",
@@ -274,13 +282,19 @@ public class ConnectionStateTracker {
     }
 
     /**
-     * Re-establishes one recorded subscription on {@code connection} by replaying its tags against a
-     * fresh subscription request builder (type, underlying tag, polling / min interval, and per-tag or
-     * request-level consumer), then executing it (bounded by {@link #RESUBSCRIBE_TIMEOUT_MS}).
+     * Re-establishes one recorded subscription on {@code connection} by replaying its tags still subscribed
+     * against a fresh subscription request builder (type, underlying tag, polling / min interval, and per-tag
+     * or request-level consumer), then executing it (bounded by {@link #RESUBSCRIBE_TIMEOUT_MS}).
+     *
+     * @return the new response, or {@code null} if no tag is left to subscribe
      */
     private PlcSubscriptionResponse resubscribe(PlcConnection connection, SubscriptionRecord record)
             throws InterruptedException, ExecutionException, TimeoutException {
         PlcSubscriptionRequest original = record.getOriginalRequest();
+        Set<String> tagNames = record.getSubscribedTagNames();
+        if (tagNames.isEmpty()) {
+            return null;
+        }
         PlcSubscriptionRequest.Builder builder = connection.subscriptionRequestBuilder();
 
         // Re-apply the request-level consumer (the common setConsumer(...) pattern); a per-tag consumer
@@ -289,7 +303,7 @@ public class ConnectionStateTracker {
             builder.setConsumer(record.getConsumer());
         }
 
-        for (String name : original.getTagNames()) {
+        for (String name : tagNames) {
             PlcSubscriptionTag tag = original.getTag(name);
             PlcTag inner = tag.getTag();
             Consumer<PlcSubscriptionEvent> tagConsumer = original.getTagConsumer(name);
@@ -330,13 +344,13 @@ public class ConnectionStateTracker {
     }
 
     /**
-     * Unsubscribes the handles of {@code response} on {@code connection}, bounded by
-     * {@link #RESUBSCRIBE_TIMEOUT_MS}; a failure is only logged.
+     * Unsubscribes {@code handles} on {@code connection}, bounded by {@link #RESUBSCRIBE_TIMEOUT_MS}; a failure
+     * is only logged.
      */
-    private void unsubscribeQuietly(PlcConnection connection, String subscriptionId, PlcSubscriptionResponse response) {
+    private void unsubscribeQuietly(PlcConnection connection, String subscriptionId, List<PlcSubscriptionHandle> handles) {
         try {
             connection.unsubscriptionRequestBuilder()
-                .addHandles(new ArrayList<>(response.getSubscriptionHandles()))
+                .addHandles(handles)
                 .build()
                 .execute()
                 .get(RESUBSCRIBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);

@@ -170,6 +170,62 @@ class ConnectionRecoveryTest {
     }
 
     @Test
+    void unsubscribingOneTagRestoresOnlyTheOthersAndMapsTheirHandles() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        PlcSubscriptionResponse response = subscribe(lease, "tag1", "tag2");
+        unsubscribe(lease, response.getSubscriptionHandle("tag1"));
+        assertEquals(1, container.getStateTracker().getSubscriptionCount(), "tag2 is still subscribed");
+
+        // The connection is dropped; the new one gets only the tag still subscribed.
+        first.failPings();
+        assertThrows(Exception.class, () -> lease.ping().get(5, TimeUnit.SECONDS));
+        lease.close();
+        LeasedPlcConnection next = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        assertSame(second.connection, next.getDelegate().get());
+        assertEquals(List.of(List.of("tag2")), second.subscribedTags);
+
+        // The handle from the first connection still unsubscribes tag2, on the new connection.
+        PlcUnsubscriptionRequest request = next.unsubscriptionRequestBuilder()
+            .addHandles(List.of(response.getSubscriptionHandle("tag2")))
+            .build();
+        PlcSubscriptionHandle restored = container.getStateTracker().getCurrentHandle(
+            first.subscribedHandle(0, "tag2"));
+        assertSame(second.subscribedHandle(0, "tag2"), restored);
+        assertEquals(List.of(restored), request.getSubscriptionHandles());
+        request.execute().get(5, TimeUnit.SECONDS);
+        assertEquals(0, container.getStateTracker().getSubscriptionCount());
+        next.close();
+    }
+
+    @Test
+    void theIdleTimeoutKeepsAConnectionOpenWhileOneTagOfASubscriptionIsLeft() throws Exception {
+        ConnectionContainer zeroIdle = zeroIdleContainer();
+        FakeConnection first = new FakeConnection();
+        connects.add(first);
+        try {
+            LeasedPlcConnection lease = (LeasedPlcConnection) zeroIdle.lease().get(5, TimeUnit.SECONDS);
+            PlcSubscriptionResponse response = subscribe(lease, "tag1", "tag2");
+            unsubscribe(lease, response.getSubscriptionHandle("tag1"));
+            lease.close();
+            drainScheduler();
+            assertFalse(zeroIdle.isClosed(), "tag2 still delivers events");
+
+            LeasedPlcConnection unsubscriber = (LeasedPlcConnection) zeroIdle.lease().get(5, TimeUnit.SECONDS);
+            unsubscribe(unsubscriber, response.getSubscriptionHandle("tag2"));
+            unsubscriber.close();
+            drainScheduler();
+            assertTrue(zeroIdle.isClosed());
+        } finally {
+            zeroIdle.close();
+        }
+    }
+
+    @Test
     void aListenerThatGivesItsLeaseBackOnDisconnectedDoesNotBlockTheReconnect() throws Exception {
         FakeConnection first = new FakeConnection();
         FakeConnection second = new FakeConnection();
@@ -608,9 +664,22 @@ class ConnectionRecoveryTest {
 
     /** Subscribes one change-of-state tag through the lease, the way an application does. */
     static PlcSubscriptionResponse subscribe(LeasedPlcConnection lease) throws Exception {
-        return lease.subscriptionRequestBuilder()
-            .setConsumer(event -> { })
-            .addChangeOfStateTagAddress("tag1", "address")
+        return subscribe(lease, "tag1");
+    }
+
+    /** Subscribes the given change-of-state tags in one request through the lease. */
+    static PlcSubscriptionResponse subscribe(LeasedPlcConnection lease, String... tagNames) throws Exception {
+        PlcSubscriptionRequest.Builder builder = lease.subscriptionRequestBuilder().setConsumer(event -> { });
+        for (String tagName : tagNames) {
+            builder.addChangeOfStateTagAddress(tagName, "address-" + tagName);
+        }
+        return builder.build().execute().get(5, TimeUnit.SECONDS);
+    }
+
+    /** Unsubscribes the given handles through the lease. */
+    static void unsubscribe(LeasedPlcConnection lease, PlcSubscriptionHandle... handles) throws Exception {
+        lease.unsubscriptionRequestBuilder()
+            .addHandles(List.of(handles))
             .build()
             .execute()
             .get(5, TimeUnit.SECONDS);
@@ -641,6 +710,10 @@ class ConnectionRecoveryTest {
         final List<EventListener> listeners = new CopyOnWriteArrayList<>();
         final AtomicInteger subscriptions = new AtomicInteger();
         final List<String> subscribingThreads = new CopyOnWriteArrayList<>();
+        // The tags of each subscription made on this connection, in order.
+        final List<List<String>> subscribedTags = new CopyOnWriteArrayList<>();
+        // The response of each subscription made on this connection, in order.
+        final List<PlcSubscriptionResponse> responses = new CopyOnWriteArrayList<>();
 
         FakeConnection() {
             when(connection.isConnected()).thenReturn(true);
@@ -665,6 +738,11 @@ class ConnectionRecoveryTest {
             return builder;
         }
 
+        /** The real handle of {@code tagName} in the {@code index}-th subscription made on this connection. */
+        PlcSubscriptionHandle subscribedHandle(int index, String tagName) {
+            return responses.get(index).getSubscriptionHandle(tagName);
+        }
+
         void failPings() {
             doReturn(CompletableFuture.failedFuture(new RuntimeException("connection lost"))).when(connection).ping();
         }
@@ -679,30 +757,47 @@ class ConnectionRecoveryTest {
             }
         }
 
+        /** A builder that subscribes the change-of-state tags added to it, one handle per tag. */
         private PlcSubscriptionRequest.Builder newSubscriptionBuilder() {
-            PlcSubscriptionTag tag = mock(PlcSubscriptionTag.class);
-            when(tag.getPlcSubscriptionType()).thenReturn(PlcSubscriptionType.CHANGE_OF_STATE);
-            when(tag.getTag()).thenReturn(mock(PlcTag.class));
-            when(tag.getDuration()).thenReturn(Optional.empty());
+            List<String> names = new CopyOnWriteArrayList<>();
+            PlcSubscriptionRequest.Builder builder = mock(PlcSubscriptionRequest.Builder.class, RETURNS_SELF);
+            doAnswer(inv -> {
+                names.add(inv.getArgument(0));
+                return builder;
+            }).when(builder).addChangeOfStateTagAddress(anyString(), anyString());
+            doAnswer(inv -> {
+                names.add(inv.getArgument(0));
+                return builder;
+            }).when(builder).addChangeOfStateTag(anyString(), any(PlcTag.class));
+            when(builder.build()).thenAnswer(inv -> newSubscriptionRequest(List.copyOf(names)));
+            return builder;
+        }
 
+        private PlcSubscriptionRequest newSubscriptionRequest(List<String> names) {
             PlcSubscriptionResponse response = mock(PlcSubscriptionResponse.class);
-            PlcSubscriptionHandle handle = mock(PlcSubscriptionHandle.class);
-            when(response.getTagNames()).thenReturn(List.of("tag1"));
-            when(response.getSubscriptionHandle("tag1")).thenReturn(handle);
-            when(response.getSubscriptionHandles()).thenReturn(List.of(handle));
-
             PlcSubscriptionRequest request = mock(PlcSubscriptionRequest.class);
-            when(request.getTagNames()).thenReturn(new LinkedHashSet<>(List.of("tag1")));
-            when(request.getTag("tag1")).thenReturn(tag);
+            List<PlcSubscriptionHandle> handles = new java.util.ArrayList<>();
+            for (String name : names) {
+                PlcSubscriptionTag tag = mock(PlcSubscriptionTag.class);
+                when(tag.getPlcSubscriptionType()).thenReturn(PlcSubscriptionType.CHANGE_OF_STATE);
+                when(tag.getTag()).thenReturn(mock(PlcTag.class));
+                when(tag.getDuration()).thenReturn(Optional.empty());
+                when(request.getTag(name)).thenReturn(tag);
+                PlcSubscriptionHandle handle = mock(PlcSubscriptionHandle.class);
+                when(response.getSubscriptionHandle(name)).thenReturn(handle);
+                handles.add(handle);
+            }
+            when(response.getTagNames()).thenReturn(List.copyOf(names));
+            when(response.getSubscriptionHandles()).thenReturn(List.copyOf(handles));
+            when(request.getTagNames()).thenReturn(new LinkedHashSet<>(names));
             doAnswer(inv -> {
                 subscriptions.incrementAndGet();
+                subscribedTags.add(names);
+                responses.add(response);
                 subscribingThreads.add(Thread.currentThread().getName());
                 return CompletableFuture.completedFuture(response);
             }).when(request).execute();
-
-            PlcSubscriptionRequest.Builder builder = mock(PlcSubscriptionRequest.Builder.class, RETURNS_SELF);
-            when(builder.build()).thenReturn(request);
-            return builder;
+            return request;
         }
     }
 }

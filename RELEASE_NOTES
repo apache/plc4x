@@ -909,6 +909,13 @@ Bug Fixes
   leased: every later getConnection() for it waited and timed
   out until the connection was evicted or the cache closed. It is
   free again now, and the next getConnection() connects.
+- plc4j connection cache: unsubscribing some of the tags of a
+  subscription made through a lease forgot the whole
+  subscription: the other tags were not made again after the
+  cache recreated the connection, and the idle timeout closed a
+  connection whose other tags still delivered events. The cache
+  now keeps the tags still subscribed, restores only those, and
+  forgets the subscription when its last tag is unsubscribed.
 
 ==============================================================
 Apache PLC4X 1.0.0

@@ -278,6 +278,7 @@ class ConnectionStateTrackerTest {
         tagNames.add("tag1");
         when(mockResponse.getTagNames()).thenReturn(tagNames);
         when(mockResponse.getSubscriptionHandle("tag1")).thenReturn(mockHandle);
+        when(mockRequest.getTagNames()).thenReturn(tagNames);
 
         tracker.recordSubscription(mockRequest, mockConsumer, mockResponse);
         assertEquals(1, tracker.getSubscriptionCount());
@@ -387,6 +388,78 @@ class ConnectionStateTrackerTest {
         tracker.recordSubscription(mockRequest, mockConsumer, mockResponse);
         assertDoesNotThrow(() -> tracker.restoreState(newConnection));
         assertEquals(0, tracker.getSubscriptionCount());
+    }
+
+    @Test
+    void testRemoveSubscription_keepsTheTagsStillSubscribed() {
+        LinkedHashSet<String> tagNames = new LinkedHashSet<>(List.of("tag1", "tag2"));
+        PlcSubscriptionHandle handle2 = mock(PlcSubscriptionHandle.class);
+        when(mockResponse.getTagNames()).thenReturn(tagNames);
+        when(mockResponse.getSubscriptionHandle("tag1")).thenReturn(mockHandle);
+        when(mockResponse.getSubscriptionHandle("tag2")).thenReturn(handle2);
+        when(mockRequest.getTagNames()).thenReturn(tagNames);
+        tracker.recordSubscription(mockRequest, mockConsumer, mockResponse);
+
+        tracker.removeSubscription(List.of(mockHandle));
+        assertEquals(1, tracker.getSubscriptionCount());
+        // A handle of no recorded tag changes nothing; unsubscribing a tag twice neither.
+        tracker.removeSubscription(List.of(mock(PlcSubscriptionHandle.class)));
+        tracker.removeSubscription(List.of(mockHandle));
+        assertEquals(1, tracker.getSubscriptionCount());
+
+        tracker.removeSubscription(List.of(handle2));
+        assertEquals(0, tracker.getSubscriptionCount());
+    }
+
+    @Test
+    void testRestoreState_undoesOnlyATagUnsubscribedWhileItWasRestored() {
+        LinkedHashSet<String> tagNames = new LinkedHashSet<>(List.of("tag1", "tag2"));
+        PlcSubscriptionHandle handle2 = mock(PlcSubscriptionHandle.class);
+        when(mockResponse.getTagNames()).thenReturn(tagNames);
+        when(mockResponse.getSubscriptionHandle("tag1")).thenReturn(mockHandle);
+        when(mockResponse.getSubscriptionHandle("tag2")).thenReturn(handle2);
+        when(mockRequest.getTagNames()).thenReturn(tagNames);
+        for (String name : tagNames) {
+            PlcSubscriptionTag subTag = mock(PlcSubscriptionTag.class);
+            when(subTag.getPlcSubscriptionType()).thenReturn(PlcSubscriptionType.CHANGE_OF_STATE);
+            when(subTag.getTag()).thenReturn(mock(PlcTag.class));
+            when(subTag.getDuration()).thenReturn(Optional.empty());
+            when(mockRequest.getTag(name)).thenReturn(subTag);
+        }
+        tracker.recordSubscription(mockRequest, mockConsumer, mockResponse);
+
+        PlcSubscriptionHandle newHandle1 = mock(PlcSubscriptionHandle.class);
+        PlcSubscriptionHandle newHandle2 = mock(PlcSubscriptionHandle.class);
+        PlcSubscriptionResponse newResponse = mock(PlcSubscriptionResponse.class);
+        when(newResponse.getTagNames()).thenReturn(tagNames);
+        when(newResponse.getSubscriptionHandle("tag1")).thenReturn(newHandle1);
+        when(newResponse.getSubscriptionHandle("tag2")).thenReturn(newHandle2);
+        when(newResponse.getSubscriptionHandles()).thenReturn(List.of(newHandle1, newHandle2));
+
+        // The client unsubscribes tag1 (through its lease) while the subscription is being made again.
+        PlcSubscriptionRequest rebuilt = mock(PlcSubscriptionRequest.class);
+        doAnswer(inv -> {
+            tracker.removeSubscription(List.of(mockHandle));
+            return CompletableFuture.completedFuture(newResponse);
+        }).when(rebuilt).execute();
+        PlcSubscriptionRequest.Builder builder = mock(PlcSubscriptionRequest.Builder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(rebuilt);
+        PlcUnsubscriptionRequest undo = mock(PlcUnsubscriptionRequest.class);
+        when(undo.execute()).thenReturn(CompletableFuture.completedFuture(null));
+        PlcUnsubscriptionRequest.Builder unsubscriptionBuilder = mock(PlcUnsubscriptionRequest.Builder.class, RETURNS_SELF);
+        when(unsubscriptionBuilder.build()).thenReturn(undo);
+        PlcConnection newConnection = mock(PlcConnection.class);
+        when(newConnection.subscriptionRequestBuilder()).thenReturn(builder);
+        when(newConnection.unsubscriptionRequestBuilder()).thenReturn(unsubscriptionBuilder);
+
+        tracker.restoreState(newConnection);
+
+        // Only tag1 is taken back on the new connection; tag2 stays recorded and maps to its new handle.
+        verify(unsubscriptionBuilder).addHandles(List.of(newHandle1));
+        verify(undo).execute();
+        assertEquals(1, tracker.getSubscriptionCount());
+        assertSame(newHandle2, tracker.getCurrentHandle(handle2));
+        assertSame(mockHandle, tracker.getCurrentHandle(mockHandle), "an unsubscribed handle is no longer mapped");
     }
 
     @Test
