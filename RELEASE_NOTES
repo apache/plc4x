@@ -110,6 +110,15 @@ Bug Fixes
   was not recognised, because upper-casing it gave a dotted
   capital I. Type names are now folded independent of the
   locale.
+- plc4j ADS: an array of elements that occupy no bytes, members
+  that overlap at one offset, or a chain of such types in the
+  data type table made reading or subscribing a value loop up
+  to 2^31 times or multiply its values, and run out of memory.
+  Such a value is now an error: a value may nest at most 256
+  levels, at most 1024 of its values may occupy no bytes, each
+  byte may be read at most 64 times, decoding may take an
+  estimated 3 KiB per byte of data, and a chain of enums and
+  aliases is followed at most 64 names.
 - plc4go ADS: writing a struct padded each member to the offset
   the data type table gives it, unchecked, so an offset near
   4 GiB allocated that much; a STRING(n) with n near 2^31 made

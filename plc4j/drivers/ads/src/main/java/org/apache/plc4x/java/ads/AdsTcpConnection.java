@@ -671,7 +671,9 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                 }
                 try {
                     int posBefore = rb.getPositionInBits() / 8;
-                    PlcValue v = new ValueDecoder(dataTypeTable).decode(rb, tag);
+                    // Each item decodes out of its own slot: the data of the items after it does
+                    // not let it decode more.
+                    PlcValue v = new ValueDecoder(dataTypeTable).decode(rb, tag, tag.sizeInBytes());
                     int consumed = (rb.getPositionInBits() / 8) - posBefore;
                     long expected = tag.sizeInBytes();
                     if (consumed < expected) {

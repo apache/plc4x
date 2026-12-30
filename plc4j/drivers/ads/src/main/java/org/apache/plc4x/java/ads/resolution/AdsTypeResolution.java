@@ -23,6 +23,7 @@ import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
 import org.apache.plc4x.java.ads.readwrite.AdsDatatypeId;
 import org.apache.plc4x.java.api.types.PlcValueType;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -63,17 +64,24 @@ final class AdsTypeResolution {
     }
 
     /**
+     * How many names a chain of enums, aliases and subranges is followed: real programs name
+     * through a handful at most. The chain comes from the device's data type table, and is walked
+     * for every value decoded of its type.
+     */
+    static final int MAX_ALIAS_CHAIN = 64;
+
+    /**
      * Follows an entry that only names another type - an enum, an alias or a subrange - to that
      * type, so a struct alias is decoded as the struct and an enum as its base type. Anything that
      * carries its own layout (members, array dimensions), a pointer and a primitive are returned
-     * as they are. A name that does not resolve, or a chain that comes back to itself, ends the
-     * walk at the last entry that was found.
+     * as they are. A name that does not resolve, a chain that comes back to itself, or one longer
+     * than {@link #MAX_ALIAS_CHAIN}, ends the walk at the last entry that was found.
      */
     static AdsDataTypeTableEntry underlyingType(Map<String, AdsDataTypeTableEntry> dataTypeTable,
                                                 AdsDataTypeTableEntry entry) {
         Set<String> visited = new HashSet<>();
         visited.add(entry.getMainName());
-        while (true) {
+        for (int step = 0; step < MAX_ALIAS_CHAIN; step++) {
             if (!entry.getArrayInfo().isEmpty() || !entry.getChildren().isEmpty() || isPointerType(entry)) {
                 return entry;
             }
@@ -90,6 +98,17 @@ final class AdsTypeResolution {
             }
             entry = target;
         }
+        return entry;
+    }
+
+    /**
+     * {@link #underlyingType}, remembered per entry in {@code resolved}: a decoder or encoder walks
+     * a chain once per type, not once per value.
+     */
+    static AdsDataTypeTableEntry underlyingType(Map<String, AdsDataTypeTableEntry> dataTypeTable,
+                                                AdsDataTypeTableEntry entry,
+                                                Map<AdsDataTypeTableEntry, AdsDataTypeTableEntry> resolved) {
+        return resolved.computeIfAbsent(entry, e -> underlyingType(dataTypeTable, e));
     }
 
     /**
@@ -97,7 +116,11 @@ final class AdsTypeResolution {
      * array, or nothing below can make sense of it.
      */
     static Leaf leafType(Map<String, AdsDataTypeTableEntry> dataTypeTable, AdsDataTypeTableEntry entry) {
-        entry = underlyingType(dataTypeTable, entry);
+        return leafOf(underlyingType(dataTypeTable, entry));
+    }
+
+    /** {@link #leafType} of an entry {@link #underlyingType} already resolved. */
+    static Leaf leafOf(AdsDataTypeTableEntry entry) {
         if (!entry.getArrayInfo().isEmpty() || !entry.getChildren().isEmpty()) {
             return null;
         }
@@ -153,20 +176,27 @@ final class AdsTypeResolution {
         if (name.equals("WSTRING") || isSized(name, "WSTRING(")) {
             return PlcValueType.WSTRING;
         }
-        String upper = name.toUpperCase(Locale.ROOT);
-        try {
-            PlcValueType type = PlcValueType.valueOf(upper);
+        return PRIMITIVES.get(name.toUpperCase(Locale.ROOT));
+    }
+
+    /**
+     * The primitive type names: those of PLC4X's value types, then the ADS spellings. Looked up in
+     * a map rather than by {@code valueOf}, which throws for every name that is not one - and
+     * most names in a data type table are not.
+     */
+    private static final Map<String, PlcValueType> PRIMITIVES = primitives();
+
+    private static Map<String, PlcValueType> primitives() {
+        Map<String, PlcValueType> primitives = new HashMap<>();
+        for (AdsDataType type : AdsDataType.values()) {
+            primitives.put(type.name(), type.getPlcValueType());
+        }
+        for (PlcValueType type : PlcValueType.values()) {
             if (type != PlcValueType.NULL && type != PlcValueType.RAW_BYTE_ARRAY) {
-                return type;
+                primitives.put(type.name(), type);
             }
-        } catch (IllegalArgumentException ignored) {
-            // not a PLC4X value type name; try the ADS spellings
         }
-        try {
-            return AdsDataType.valueOf(upper).getPlcValueType();
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
+        return primitives;
     }
 
     private static boolean isSized(String name, String prefix) {
