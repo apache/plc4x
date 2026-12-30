@@ -38,6 +38,14 @@ func TestDefaultAckThresholdIsTheDeclaredOne(t *testing.T) {
 	assert.Equal(t, 4*time.Second, DefaultConfiguration().requestTimeout)
 }
 
+// The connection reads traceEnabled; the configuration does not report it as unknown.
+func TestParseFromOptions_doesNotReportTraceEnabled(t *testing.T) {
+	var logged bytes.Buffer
+	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{"traceEnabled": {"true"}})
+	require.NoError(t, err)
+	assert.Empty(t, logged.String())
+}
+
 func TestParseFromOptions(t *testing.T) {
 	tests := []struct {
 		name              string

@@ -53,6 +53,8 @@ func ParseFromOptions(localLog zerolog.Logger, connectionOptions map[string][]st
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(localLog, connectionOptions)
+	// The connection reads traceEnabled.
+	reader.Ignore("traceEnabled")
 	defer reader.ReportUnknown("iec-60870-5-104")
 	parsed, err := ParseIec608705104Options(reader)
 	if err != nil {
