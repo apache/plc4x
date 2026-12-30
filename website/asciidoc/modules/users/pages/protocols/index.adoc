@@ -215,13 +215,14 @@ from `develop` shortly after the 1.0.0 release, so only Java and Go remain for i
 they support read, write and (polling- or natively) emulated subscriptions, but they are
 registered by scanning the driver assembly (or registering the driver explicitly) rather
 than being picked up automatically, and they have seen less field use.
-* *OPC-UA* (Go) connects, reads and writes scalar values and closes over an unencrypted channel
-(tested against the Eclipse Milo server), but that is where it ends: subscriptions do not work yet,
-only `securityPolicy=None` actually works, a `username` login needs a trusted server certificate
-(`tls.trust-store` or `server-certificate-file`, PEM or DER) or `allow-insecure-credentials=true`,
-browsing is not implemented, and messages are not
-chunked, so a request or response larger than a single chunk fails. The Java driver implements the
-six security policies, browsing and chunking.
+* *OPC-UA* (Go) connects, reads and writes values and closes over an unencrypted channel and
+with the security policies `Basic256Sha256`, `Aes128_Sha256_RsaOaep` and `Aes256_Sha256_RsaPss`,
+signed or signed and encrypted, and chunks messages (tested against the Eclipse Milo server), but
+subscriptions do not work yet, browsing is not implemented, `Basic128Rsa15` and `Basic256` are
+refused, the client key store is a PEM file (not PKCS#12 or JKS), and a `username` login over an
+unencrypted channel needs a trusted server certificate (`tls.trust-store` or
+`server-certificate-file`, PEM or DER) or `allow-insecure-credentials=true`. The Java driver
+implements the six security policies, subscriptions and browsing.
 * *Open-Protocol* (Java) is a skeleton that connects but implements no operations.
 * *Profinet* (Java) discovers devices and browses the submodules of a connected device; neither of
 the two Java drivers has read or write support. Only the newer `profinet-ng` driver is part of

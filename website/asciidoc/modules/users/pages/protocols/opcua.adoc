@@ -34,11 +34,11 @@ against.
 
 |
 | `read`
-| Reads the full range of supported PLC4X data types, in single and bulk requests. The Go driver reads values of the simple types, with security policy None.
+| Reads the full range of supported PLC4X data types, in single and bulk requests. The Go driver reads values of the simple types.
 
 |
 | `write`
-| Writes the full range of supported PLC4X data types, in single and bulk requests. The Go driver writes scalar values and arrays of the simple types, with security policy None.
+| Writes the full range of supported PLC4X data types, in single and bulk requests. The Go driver writes scalar values and arrays of the simple types.
 
 |
 | `subscribe`
@@ -52,10 +52,31 @@ against.
 
 |===
 
-The Go driver works over an unencrypted channel by default (`security-policy=None`); other
-security policies are refused unless the explicit `allow-unverified-security-policies=true`
-option is set, in which case message signatures are still not verified. It verifies server
-certificates as described in <<Certificate verification>>, with these differences from Java:
+The Go driver works over an unencrypted channel by default (`security-policy=None`), and with
+the security policies `Basic256Sha256`, `Aes128_Sha256_RsaOaep` and `Aes256_Sha256_RsaPss` and
+`message-security` `SIGN_ENCRYPT` (the default) or `SIGN`: every message is signed, and encrypted
+with `SIGN_ENCRYPT`, every message received is verified, the session is signed both ways, and the
+channel is renewed with new keys. `Basic128Rsa15` and `Basic256` are refused: they need RSA
+PKCS #1 v1.5 encryption or SHA-1 signatures. `message-security=NONE` with a security policy is
+refused too. `allow-unverified-security-policies` has no effect any more. A secured channel is
+opened only to a server certificate known in advance, `server-certificate-file`. Messages larger
+than a chunk are sent and received in several chunks within the limits the server and the driver
+agree on, with any security policy. `channel-lifetime-ms` and `min-channel-lifetime-ms` are read as
+in Java.
+
+The client certificate and its key come from `tls.keystore`, which in Go is a PEM file with the
+certificate, the certificates that issued it, and its RSA private key (PKCS #1 or PKCS #8),
+unencrypted: Go does not read PKCS#12 or JKS stores, so `tls.keystore-type` and
+`tls.keystore-password` are not read, and an encrypted key is refused - keep the file readable by
+the application only. To convert a PKCS#12 store:
+`openssl pkcs12 -in client.p12 -nodes -out client.pem`. Without `tls.keystore` the driver
+generates a self-signed certificate (2048-bit RSA): with `cert-directory` it is kept there as
+`plc4x-opcua-client.pem` (readable by the owner only) and used again on the next connect, so the
+server can be told to trust it once; without it, a new one is generated for each connection. The
+server has to trust the client certificate.
+
+It verifies server certificates as described in <<Certificate verification>>, with these
+differences from Java:
 
 * `tls.trust-store` names a file of PEM or DER certificates, or a directory whose `.pem`, `.crt`,
 `.cer` and `.der` files are read (an OPC UA `trusted/certs` folder); `tls.trust-store-type` is `pem`
@@ -75,8 +96,7 @@ security policy None the server certificate arrives unauthenticated, so the
 driver sends the password only when the certificate is trusted (`tls.trust-store`,
 `server-certificate-file`, or `tls.verify=false`); otherwise it refuses the connection unless
 `allow-insecure-credentials=true` is set (then it logs a warning). Anonymous access needs no option.
-It supports anonymous and username/password logins only. It does not browse, and it does not chunk
-messages - a request or response that exceeds one chunk is discarded.
+It supports anonymous and username/password logins only, and it does not browse.
 
 == Connection String
 

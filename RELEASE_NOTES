@@ -56,6 +56,22 @@ New Features
   is safe to call concurrently, more than once and before
   plc4go was used.
 
+- plc4go OPC UA: the driver connects with security policy
+  Basic256Sha256, Aes128_Sha256_RsaOaep or Aes256_Sha256_RsaPss
+  and message-security SIGN_ENCRYPT (the default) or SIGN, as
+  plc4j does (tested against Eclipse Milo). Every message is
+  signed, and encrypted with SIGN_ENCRYPT, and every message
+  received is verified; the session is signed both ways; a
+  username login sends its password encrypted inside the
+  encrypted channel. Messages larger than a chunk are sent and
+  received in several chunks, within the limits Hello and
+  Acknowledge settle, also with security policy None. The
+  channel is renewed with new keys. The client certificate and
+  key come from tls.keystore, a PEM file (plc4j reads PKCS#12);
+  without it they are generated, and kept in cert-directory when
+  that is set. channel-lifetime-ms and min-channel-lifetime-ms
+  are read as in plc4j.
+
 Incompatible changes
 --------------------
 
@@ -74,6 +90,17 @@ Incompatible changes
   bind; drivers in OSGi now resolve transports through the
   service registry (see Bug Fixes). This also drops the
   transports-api bundle's requirement on an SCR implementation.
+- plc4go OPC UA: allow-unverified-security-policies has no
+  effect any more: Basic256Sha256, Aes128_Sha256_RsaOaep and
+  Aes256_Sha256_RsaPss need no opt-in, as they verify every
+  message now, and Basic128Rsa15 and Basic256, which the option
+  let through unverified before, are refused (they need RSA
+  PKCS #1 v1.5 encryption or SHA-1 signatures). tls.keystore is
+  a PEM file with the client certificate and its unencrypted RSA
+  key; tls.keystore-password is not used. The channel lifetime
+  asked for is an hour, as in plc4j, not ten hours. The
+  generated client certificate carries keyCertSign, which a
+  server asks of a self-signed certificate.
 - plc4go OPC UA: a username login encrypts the password with the
   algorithm of the security policy of the server's user token
   policy (or of the endpoint, when the token policy names none),
@@ -157,6 +184,12 @@ Bug Fixes
   serial transport, and destroying a read or write request of the
   simulated driver no longer crash; before, they called a function
   pointer the driver or transport never set.
+
+- plc4go OPC UA: a transaction that waited in the queue of the
+  secure channel's transaction manager blocked every later one
+  for good once its turn came. A server's Error message (as when
+  it refuses a channel) now ends the connection at once with the
+  server's reason; the connect ran into its timeout before.
 
 - plc4j: a byte array whose size is given as a length in the
   protocol definition read that many bits instead of bytes
