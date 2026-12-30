@@ -129,8 +129,9 @@ namespace org.apache.plc4net.drivers.modbus.test
             var timedOut = await ReadAsync(connection, $"holding-register:{LoopbackModbusSlave.LateAddress + 1}");
             Assert.Equal(PlcResponseCode.RequestTimeout, timedOut.GetResponseCode("v"));
 
-            // The first request's answer arrives now, ahead of the answer to this one.
-            await Task.Delay(LoopbackModbusSlave.LateDelayMs + 200);
+            // The first request's answer arrives now, after its timeout and ahead of the answer to this one.
+            slave.ReleaseLateAnswer();
+            Assert.True(slave.WaitForLateAnswerSent(TimeSpan.FromSeconds(10)), "the late answer was not sent");
             var next = await ReadAsync(connection, "holding-register:3");
 
             Assert.Equal((short)0x2222, ValueOf(next).GetShort());
