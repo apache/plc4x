@@ -33,6 +33,11 @@ RUN apt-get update \
 WORKDIR /sim
 COPY device.py /sim/device.py
 
+# Nothing here needs root: 47808 is above the privileged port range and UDP
+# broadcast needs no capability.
+RUN useradd --system --no-create-home bacnet
+USER bacnet
+
 # Standard BACnet/IP unicast + broadcast port.
 EXPOSE 47808/udp
 

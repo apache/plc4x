@@ -26,18 +26,24 @@
 # Build context expectation: plc4go/ (the module root). Run via
 # docker-compose.yml in this directory.
 
-FROM golang:1.26-bookworm
+FROM golang:1.27-bookworm
+
+# Nothing here needs root: the tests bind UDP 47808, above the privileged
+# port range. The module and build caches live under the user's home and the
+# image's GOPATH, which the golang image leaves writable for every user.
+RUN useradd --create-home runner
+USER runner
 
 WORKDIR /src
 
 # Prime the module cache. Copying go.{mod,sum} and tools.{mod,sum} first means
 # subsequent layers cache cleanly across edits to the source tree.
-COPY go.mod go.sum tools.mod tools.sum ./
+COPY --chown=runner go.mod go.sum tools.mod tools.sum ./
 RUN go mod download
 
 # Bring in the rest of the module. .dockerignore would let us skip /target,
 # /node_modules etc.; not bothering yet because the build is a one-shot.
-COPY . .
+COPY --chown=runner . .
 
 # BACNET_IT gates the test suite (see integration_test.go::skipIfDisabled).
 # BACNET_IT_HOST tells the tests where to find the simulator on the docker
