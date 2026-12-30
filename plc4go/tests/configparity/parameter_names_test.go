@@ -107,6 +107,11 @@ var complexConfigurationParameter = regexp.MustCompile(
 // documentation uses. Without this the prefixed names would be reported as gaps that are not real.
 var transportPackage = regexp.MustCompile(`import org\.apache\.plc4x\.java\.transport\.([a-zA-Z0-9]+)\.config\.`)
 
+// generatedTransport recovers the transport of a transport configuration generated from an options
+// specification, which says it in its Javadoc ("The cotp transport of {@code s7}."). It may extend a
+// hand-written class of its own package (S7's derives the TSAPs), and then imports no transport.
+var generatedTransport = regexp.MustCompile(`\* The ([a-z0-9-]+) transport of \{@code `)
+
 // canaryOption is a name no driver can read. Probing it first proves the driver reports what it
 // did not read; without that, "nothing was reported" would not distinguish a driver that reads
 // every option from a driver that reports nothing at all, and the whole comparison would pass
@@ -318,6 +323,9 @@ func plc4jOptionsOf(t *testing.T, javaDir string) map[string]string {
 			continue
 		case strings.HasSuffix(source.name, "TransportConfiguration.java"):
 			transport := transportPackage.FindSubmatch(source.content)
+			if transport == nil {
+				transport = generatedTransport.FindSubmatch(source.content)
+			}
 			require.NotNil(t, transport, "%s declares options under a transport's prefix, but names "+
 				"no org.apache.plc4x.java.transport.<code>.config parent to take that prefix from",
 				source.name)

@@ -32,34 +32,34 @@ public class EIPConfiguration implements Configuration {
   @ConfigurationParameter("backplane")
   @IntDefaultValue(1)
   @Description("Without using routing information the backplane defaults to 1. This is overridden if communication-path is provided.")
-  private int backplane;
+  private int backplane = 1;
 
   @ConfigurationParameter("slot")
   @IntDefaultValue(0)
   @Description("The slot within the backplane the CPU is located.")
-  private int slot;
+  private int slot = 0;
 
   @ConfigurationParameter("big-endian")
   @BooleanDefaultValue(true)
   @Description("Configure if the connection should be set to transport data in Big-Endian format, or not.")
-  private boolean bigEndian;
+  private boolean bigEndian = true;
 
   @ConfigurationParameter("connection-serial-number")
   @IntDefaultValue(0)
   @Description("Connection serial number to use in Forward_Open. CIP wants this unique per connection, so the default of 0 means 'pick a random one per connection'. Set it explicitly only when the exchange has to be reproducible, e.g. in recorded tests.")
   @Since("1.0.0")
-  private int connectionSerialNumber;
+  private int connectionSerialNumber = 0;
 
   @ConfigurationParameter("force-unconnected-operation")
   @BooleanDefaultValue(false)
   @Description("Forces the driver to use unconnected requests.")
   @Since("0.13.0")
-  private boolean forceUnconnectedOperation;
+  private boolean forceUnconnectedOperation = false;
 
   @ConfigurationParameter("request-timeout-ms")
   @IntDefaultValue(10000)
   @Description("Default timeout for all types of requests.")
-  private int requestTimeout;
+  private int requestTimeout = 10000;
 
   @ConfigurationParameter("communication-path")
   @Description("The communication path allows for connection routing across multiple backplanes. It uses a common format found in Logix controllers.\n"

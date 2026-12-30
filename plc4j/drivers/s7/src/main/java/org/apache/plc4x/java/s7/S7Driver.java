@@ -25,7 +25,7 @@ import org.apache.plc4x.java.api.messages.PlcDiscoveryItemHandler;
 import org.apache.plc4x.java.api.messages.PlcDiscoveryRequest;
 import org.apache.plc4x.java.api.messages.PlcDiscoveryResponse;
 import org.apache.plc4x.java.s7.configuration.S7Configuration;
-import org.apache.plc4x.java.s7.configuration.S7CotpTransportConfiguration;
+import org.apache.plc4x.java.s7.configuration.S7Transports;
 import org.apache.plc4x.java.s7.discovery.S7PlcDiscoverer;
 import org.apache.plc4x.java.s7.tag.S7Tag;
 import org.apache.plc4x.java.s7.tag.S7PlcTagHandler;
@@ -40,7 +40,6 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -72,30 +71,28 @@ public class S7Driver extends DriverBase implements PlcDiscoverer {
         return S7Configuration.class;
     }
 
+    // Which transports the driver supports, and on which ports, is declared in s7.options; the generated
+    // S7Transports says it.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("cotp".equals(transport.getTransportCode())) {
-            return S7CotpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            S7Transports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("cotp");
+        return S7Transports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return Collections.singletonList("cotp");
+        return S7Transports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("cotp".equalsIgnoreCase(transportCode)) {
-            return Set.of(ISO_ON_TCP_PORT);
-        }
-        return Collections.emptySet();
+        return S7Transports.defaultPorts(transportCode);
     }
 
     @Override

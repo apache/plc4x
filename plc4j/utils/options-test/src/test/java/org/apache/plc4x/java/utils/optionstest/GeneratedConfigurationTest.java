@@ -67,6 +67,23 @@ class GeneratedConfigurationTest {
         assertThat(configuration.getLegacy()).isNull();
     }
 
+    // A configuration created with 'new' instead of by ConfigurationFactory starts from the same defaults.
+    @Test
+    void aConfigurationCreatedDirectlyHasTheDefaults() {
+        TestDeviceConfiguration configuration = new TestDeviceConfiguration();
+
+        assertThat(configuration.getRequestTimeout()).isEqualTo(2000);
+        assertThat(configuration.getOffset()).isEqualTo(-5);
+        assertThat(configuration.getCounter()).isEqualTo(10000000000L);
+        assertThat(configuration.getLimit()).isEqualTo(3000000000.0);
+        assertThat(configuration.isEnabled()).isTrue();
+        assertThat(configuration.getLevel()).isEqualTo("low");
+        assertThat(configuration.getMode()).isEqualTo(TestMode.SAFE);
+        assertThat(configuration.getRetries()).isEqualTo(5);
+        assertThat(configuration.getName()).isNull();
+        assertThat(configuration.getHost()).isNull();
+    }
+
     @Test
     void readsEveryTypeFromAConnectionString() {
         TestDeviceConfiguration configuration = parse("host=plc&request-timeout-ms=250&unit=200&offset=-42"

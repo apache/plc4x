@@ -19,7 +19,11 @@
 package org.apache.plc4x.java.s7.configuration;
 
 import org.apache.plc4x.java.s7.readwrite.ControllerType;
+import org.apache.plc4x.java.s7.readwrite.DeviceGroup;
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,5 +59,16 @@ class S7ConfigurationTest {
         assertEquals(5000, cfg.getReadTimeout());
         assertEquals(8000, cfg.getHaHeartbeatInterval());
         assertEquals(3000, cfg.getHaFailoverTimeout());
+    }
+
+    // ControllerType and DeviceGroup are generated from s7.mspec, the values of controller-type and the two device
+    // groups come from s7.options: a value one has and the other lacks would be documented and refused, or accepted
+    // and undocumented.
+    @Test
+    void theEnumsHaveExactlyTheValuesTheOptionsSpecificationAllows() {
+        assertEquals(Arrays.stream(ControllerType.values()).map(Enum::name).toList(), S7Configuration.CONTROLLER_TYPE_VALUES);
+        List<String> deviceGroups = Arrays.stream(DeviceGroup.values()).map(Enum::name).toList();
+        assertEquals(deviceGroups, S7CotpTransportConfiguration.LOCAL_DEVICE_GROUP_VALUES);
+        assertEquals(deviceGroups, S7CotpTransportConfiguration.REMOTE_DEVICE_GROUP_VALUES);
     }
 }

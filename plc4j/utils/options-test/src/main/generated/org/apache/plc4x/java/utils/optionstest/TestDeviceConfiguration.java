@@ -45,37 +45,37 @@ public class TestDeviceConfiguration implements Configuration {
   @IntDefaultValue(2000)
   @Description("How long a request may take.")
   @Since("1.1.0")
-  private int requestTimeout;
+  private int requestTimeout = 2000;
 
   @ConfigurationParameter("unit")
   @IntDefaultValue(1)
   @Description("An unsigned int: the generated Go field is the smallest type that holds the range.")
-  private int unit;
+  private int unit = 1;
 
   @ConfigurationParameter("offset")
   @IntDefaultValue(-5)
   @Description("A signed int.")
-  private int offset;
+  private int offset = -5;
 
   @ConfigurationParameter("counter")
   @LongDefaultValue(10000000000L)
   @Description("A long.")
-  private long counter;
+  private long counter = 10000000000L;
 
   @ConfigurationParameter("scale")
   @DoubleDefaultValue(1.5)
   @Description("A double.")
-  private double scale;
+  private double scale = 1.5;
 
   @ConfigurationParameter("limit")
   @DoubleDefaultValue(3000000000.0)
   @Description("A double with a whole default that is no int.")
-  private double limit;
+  private double limit = 3000000000.0;
 
   @ConfigurationParameter("enabled")
   @BooleanDefaultValue(true)
   @Description("A boolean.")
-  private boolean enabled;
+  private boolean enabled = true;
 
   @ConfigurationParameter("name")
   @Description("A string without a default.")
@@ -99,17 +99,17 @@ public class TestDeviceConfiguration implements Configuration {
   @StringDefaultValue("low")
   @Description("A string with values, compared without regard to case.\n"
           + "Second line of the description.")
-  private String level;
+  private String level = "low";
 
   @ConfigurationParameter("mode")
   @StringDefaultValue("SAFE")
   @Description("An enum.")
-  private TestMode mode;
+  private TestMode mode = TestMode.SAFE;
 
   @ConfigurationParameter("retries")
   @IntDefaultValue(5)
   @Description("Another default in one language.")
-  private int retries;
+  private int retries = 5;
 
   @ConfigurationParameter("java-only")
   @IntDefaultValue(7)
@@ -117,7 +117,7 @@ public class TestDeviceConfiguration implements Configuration {
           + "Not available in plc4go: only the Java runtime needs it\n"
           + "Not available in plc4py: only the Java runtime needs it\n"
           + "Not available in plc4net: only the Java runtime needs it")
-  private int javaOnly;
+  private int javaOnly = 7;
 
   @ConfigurationParameter("legacy")
   @Description("An option plc4go does not have.\n"

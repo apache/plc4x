@@ -39,7 +39,8 @@ class S7DriverTest {
         assertEquals("s7", driver.getProtocolCode());
         assertEquals("Siemens S7 (Basic)", driver.getProtocolName());
         assertEquals("cotp", driver.getDefaultTransportCode().orElseThrow());
-        assertEquals(java.util.Collections.singletonList("cotp"), driver.getSupportedTransportCodes());
+        // From s7.options, plus the test transport every generated driver accepts for its unit tests.
+        assertEquals(java.util.List.of("cotp", "test"), driver.getSupportedTransportCodes());
     }
 
     @Test

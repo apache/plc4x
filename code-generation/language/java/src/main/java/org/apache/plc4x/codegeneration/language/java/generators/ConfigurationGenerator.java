@@ -82,6 +82,7 @@ public class ConfigurationGenerator {
         "udp", new TransportBase(ClassName.get("org.apache.plc4x.java.transport.udp.config", "UdpTransportConfiguration"), true),
         "tls", new TransportBase(ClassName.get("org.apache.plc4x.java.transport.tls.config", "TlsTransportConfiguration"), true),
         "tls-psk", new TransportBase(ClassName.get("org.apache.plc4x.java.transport.tls.config", "PskTlsTransportConfiguration"), true),
+        "cotp", new TransportBase(ClassName.get("org.apache.plc4x.java.transport.cotp.config", "CotpTransportConfiguration"), true),
         "serial", new TransportBase(ClassName.get("org.apache.plc4x.java.transport.serial.config", "SerialTransportConfiguration"), false));
 
     private final File outputRootDir;
@@ -89,23 +90,29 @@ public class ConfigurationGenerator {
     private final Map<String, String> externalTypes;
     private final Map<String, String> packages;
     private final Map<String, String> classNames;
+    private final Map<String, String> transportBases;
 
     /**
-     * @param outputRootDir the source root to write to
-     * @param protocolName  the protocol's name
-     * @param externalTypes the Java class of each enum the options use, by enum name
-     * @param packages      the package of each driver's classes, by driver code
-     * @param classNames    the simple name of each driver's configuration class, by driver code, where it is
-     *                      not {@code <Code>Configuration}. Drivers that name the same class in the same package
-     *                      share it, which they may only when it comes out the same for each of them.
+     * @param outputRootDir  the source root to write to
+     * @param protocolName   the protocol's name
+     * @param externalTypes  the Java class of each enum the options use, by enum name
+     * @param packages       the package of each driver's classes, by driver code
+     * @param classNames     the simple name of each driver's configuration class, by driver code, where it is
+     *                       not {@code <Code>Configuration}. Drivers that name the same class in the same package
+     *                       share it, which they may only when it comes out the same for each of them.
+     * @param transportBases a hand-written class the transport configuration of a transport extends instead of the
+     *                       transport's own configuration class, by transport code; it extends that class itself
+     *                       (S7 derives its TSAPs from the generated rack and slot in one)
      */
     public ConfigurationGenerator(File outputRootDir, String protocolName, Map<String, String> externalTypes,
-                                  Map<String, String> packages, Map<String, String> classNames) {
+                                  Map<String, String> packages, Map<String, String> classNames,
+                                  Map<String, String> transportBases) {
         this.outputRootDir = outputRootDir;
         this.protocolName = protocolName;
         this.externalTypes = externalTypes == null ? Map.of() : externalTypes;
         this.packages = packages == null ? Map.of() : packages;
         this.classNames = classNames == null ? Map.of() : classNames;
+        this.transportBases = transportBases == null ? Map.of() : transportBases;
     }
 
     public void generate(OptionsSpec spec) throws GenerationException {
@@ -116,6 +123,13 @@ public class ConfigurationGenerator {
             if (spec.driver(code).isEmpty()) {
                 throw new GenerationException("configurationPackages names driver '" + code + "', which "
                     + spec.sourceName() + " does not declare");
+            }
+        }
+        for (String code : transportBases.keySet()) {
+            if (spec.driversIn(LANGUAGE).stream().noneMatch(driver -> driver.transportsIn(LANGUAGE).stream()
+                .anyMatch(transport -> transport.code().equals(code)))) {
+                throw new GenerationException("transportConfigurationBases names transport '" + code + "', which no "
+                    + LANGUAGE + " driver of " + spec.sourceName() + " has");
             }
         }
         for (String code : classNames.keySet()) {
@@ -146,7 +160,7 @@ public class ConfigurationGenerator {
             LOGGER.info("Generating the configuration of {} into {}", driver.code(), targetPackage);
             List<Transport> transports = driver.transportsIn(LANGUAGE);
             for (Transport transport : transports) {
-                write(targetPackage, transportConfigurationClass(driver, transport));
+                write(targetPackage, transportConfigurationClass(spec, driver, transport));
             }
             write(targetPackage, transportsClass(targetPackage, driver, transports));
         }
@@ -158,11 +172,33 @@ public class ConfigurationGenerator {
     }
 
     /**
+     * The transport an option belongs to in Java: an option named {@code <transport>.<name>} after a transport the
+     * driver has here is read by that transport's configuration, which {@code ConfigurationFactory} fills with the
+     * options under the transport's prefix ({@code cotp.remote-slot} is {@code remote-slot} of the {@code cotp}
+     * transport). Any other option is the driver's.
+     */
+    private static Optional<Transport> transportOf(Option option, List<Transport> transports) {
+        return transports.stream()
+            .filter(transport -> option.name().startsWith(transport.code() + "."))
+            .findFirst();
+    }
+
+    /**
+     * The option as the configuration of its transport declares it: without the transport's prefix.
+     */
+    private static Option withoutPrefix(Option option, Transport transport) {
+        return new Option(option.name().substring(transport.code().length() + 1), option.type(), option.enumName(),
+            option.values(), option.defaultValue(), option.required(), option.secret(), option.since(), option.range(),
+            option.doc(), option.deviations());
+    }
+
+    /**
      * The configuration class of a driver.
      *
      * @param sharing the drivers that share the class, the driver among them
      */
     private TypeSpec configurationClass(OptionsSpec spec, Driver driver, List<Driver> sharing) throws GenerationException {
+        List<Transport> transports = driver.transportsIn(LANGUAGE);
         String className = configurationClassName(driver);
         TypeSpec.Builder builder = TypeSpec.classBuilder(className)
             .addModifiers(Modifier.PUBLIC)
@@ -173,53 +209,10 @@ public class ConfigurationGenerator {
         CodeBlock.Builder toString = CodeBlock.builder().add("return $S", className + "{");
         boolean first = true;
         for (Option option : driver.options()) {
-            if (!option.isIn(LANGUAGE)) {
+            if (!option.isIn(LANGUAGE) || transportOf(option, transports).isPresent()) {
                 continue;
             }
-            TypeName type = javaType(option);
-            FieldSpec.Builder field = FieldSpec.builder(type, option.identifier(), Modifier.PRIVATE)
-                .addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "ConfigurationParameter"))
-                    .addMember("value", "$S", option.name()).build());
-            if (option.required()) {
-                field.addAnnotation(ClassName.get(ANNOTATIONS, "Required"));
-            }
-            if (option.secret()) {
-                field.addAnnotation(ClassName.get(ANNOTATIONS, "Secret"));
-            }
-            if (option.defaultValueIn(LANGUAGE) != null) {
-                field.addAnnotation(defaultValue(option));
-            }
-            field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Description"))
-                .addMember("value", "$S", description(spec, driver, option)).build());
-            if (option.since() != null) {
-                field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Since"))
-                    .addMember("value", "$S", option.since()).build());
-            }
-            builder.addField(field.build());
-            if (option.type() == OptionsSpec.Type.ENUM) {
-                // The values the specification allows. The enum may be hand-written (externalTypes), so the driver's
-                // tests compare its constants with this list.
-                builder.addField(FieldSpec.builder(ParameterizedTypeName.get(List.class, String.class),
-                        option.name().toUpperCase(Locale.ROOT).replace('-', '_').replace('.', '_') + "_VALUES",
-                        Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-                    .addJavadoc("The values {@code $L} allows, as the specification lists them.\n", option.name())
-                    .initializer("$T.of($L)", List.class, CodeBlock.join(
-                        option.valuesIn(LANGUAGE).stream().map(value -> CodeBlock.of("$S", value)).toList(), ", "))
-                    .build());
-            }
-
-            String getterPrefix = option.type() == OptionsSpec.Type.BOOLEAN ? "is" : "get";
-            builder.addMethod(MethodSpec.methodBuilder(getterPrefix + option.upperIdentifier())
-                .addModifiers(Modifier.PUBLIC)
-                .returns(type)
-                .addStatement("return $N", option.identifier())
-                .build());
-            builder.addMethod(MethodSpec.methodBuilder("set" + option.upperIdentifier())
-                .addModifiers(Modifier.PUBLIC)
-                .addParameter(type, option.identifier())
-                .addStatement("this.$N = $N", option.identifier(), option.identifier())
-                .build());
-
+            addOption(builder, spec, driver, option, option);
             String label = (first ? "" : ", ") + option.identifier() + "=";
             if (option.secret()) {
                 // A secret never reaches a log line, also not through toString(); see @Secret.
@@ -239,13 +232,78 @@ public class ConfigurationGenerator {
         return builder.build();
     }
 
-    private TypeSpec transportConfigurationClass(Driver driver, Transport transport) throws GenerationException {
+    /**
+     * Adds an option's field, with its annotations, the list of the values of an enum, a getter and a setter.
+     *
+     * @param declared the option as the class declares it: the option itself, or for an option of a transport the
+     *                 option without the transport's prefix
+     * @return the Java type of the field
+     */
+    private TypeName addOption(TypeSpec.Builder builder, OptionsSpec spec, Driver driver, Option option, Option declared)
+        throws GenerationException {
+        TypeName type = javaType(declared);
+        FieldSpec.Builder field = FieldSpec.builder(type, declared.identifier(), Modifier.PRIVATE)
+            .addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "ConfigurationParameter"))
+                .addMember("value", "$S", declared.name()).build());
+        if (declared.required()) {
+            field.addAnnotation(ClassName.get(ANNOTATIONS, "Required"));
+        }
+        if (declared.secret()) {
+            field.addAnnotation(ClassName.get(ANNOTATIONS, "Secret"));
+        }
+        if (declared.defaultValueIn(LANGUAGE) != null) {
+            field.addAnnotation(defaultValue(declared));
+            // ConfigurationFactory sets the default from the annotation; the initializer gives a configuration
+            // created with 'new' the same values, as a hand-written one with initializers has.
+            field.initializer(initializer(declared, type));
+        }
+        field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Description"))
+            .addMember("value", "$S", description(spec, driver, option)).build());
+        if (declared.since() != null) {
+            field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Since"))
+                .addMember("value", "$S", declared.since()).build());
+        }
+        builder.addField(field.build());
+        if (declared.type() == OptionsSpec.Type.ENUM) {
+            // The values the specification allows. The enum may be hand-written (externalTypes), so the driver's
+            // tests compare its constants with this list.
+            builder.addField(FieldSpec.builder(ParameterizedTypeName.get(List.class, String.class),
+                    declared.name().toUpperCase(Locale.ROOT).replace('-', '_').replace('.', '_') + "_VALUES",
+                    Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                .addJavadoc("The values {@code $L} allows, as the specification lists them.\n", option.name())
+                .initializer("$T.of($L)", List.class, CodeBlock.join(
+                    declared.valuesIn(LANGUAGE).stream().map(value -> CodeBlock.of("$S", value)).toList(), ", "))
+                .build());
+        }
+
+        String getterPrefix = declared.type() == OptionsSpec.Type.BOOLEAN ? "is" : "get";
+        builder.addMethod(MethodSpec.methodBuilder(getterPrefix + declared.upperIdentifier())
+            .addModifiers(Modifier.PUBLIC)
+            .returns(type)
+            .addStatement("return $N", declared.identifier())
+            .build());
+        builder.addMethod(MethodSpec.methodBuilder("set" + declared.upperIdentifier())
+            .addModifiers(Modifier.PUBLIC)
+            .addParameter(type, declared.identifier())
+            .addStatement("this.$N = $N", declared.identifier(), declared.identifier())
+            .build());
+        return type;
+    }
+
+    private TypeSpec transportConfigurationClass(OptionsSpec spec, Driver driver, Transport transport) throws GenerationException {
         TransportBase base = transportBase(transport);
+        String hand = transportBases.get(transport.code());
         TypeSpec.Builder builder = TypeSpec.classBuilder(transportConfigurationClassName(driver, transport))
             .addModifiers(Modifier.PUBLIC)
-            .superclass(base.configurationClass())
+            .superclass(hand != null ? ClassName.bestGuess(hand) : base.configurationClass())
             .addJavadoc("The $L transport of {@code $L}.\n\n", transport.code(), driver.code())
             .addJavadoc("Code generated by code-generation. DO NOT EDIT.\n");
+        // The options the driver reads through this transport's configuration (written '<transport>.<name>').
+        for (Option option : driver.options()) {
+            if (option.isIn(LANGUAGE) && transportOf(option, List.of(transport)).isPresent()) {
+                addOption(builder, spec, driver, option, withoutPrefix(option, transport));
+            }
+        }
         if (transport.port() != null) {
             if (!base.hasPort()) {
                 throw new GenerationException("Transport '" + transport.code() + "' of '" + driver.code()
@@ -361,6 +419,19 @@ public class ConfigurationGenerator {
                 .addMember("value", "$L", value.contains(".") ? value : value + ".0").build();
             case STRING, FILE, ENUM -> AnnotationSpec.builder(ClassName.get(DEFAULTS, "StringDefaultValue"))
                 .addMember("value", "$S", value).build();
+        };
+    }
+
+    private static CodeBlock initializer(Option option, TypeName type) {
+        String value = option.defaultValueIn(LANGUAGE);
+        return switch (option.type()) {
+            case BOOLEAN -> CodeBlock.of("$L", value.toLowerCase(Locale.ROOT));
+            case INT, DURATION -> CodeBlock.of("$L", value);
+            case LONG -> CodeBlock.of("$LL", value);
+            case DOUBLE -> CodeBlock.of("$L", value.contains(".") ? value : value + ".0");
+            case STRING -> CodeBlock.of("$S", value);
+            case FILE -> CodeBlock.of("new $T($S)", File.class, value);
+            case ENUM -> CodeBlock.of("$T.$L", type, value);
         };
     }
 

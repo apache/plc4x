@@ -288,6 +288,30 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/s7/.../s7.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>s7</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <externalTypes>
+                      <ControllerType>org.apache.plc4x.java.s7.readwrite.ControllerType</ControllerType>
+                      <DeviceGroup>org.apache.plc4x.java.s7.readwrite.DeviceGroup</DeviceGroup>
+                    </externalTypes>
+                    <!-- Derives the COTP TSAPs from the generated rack, slot and device group. -->
+                    <transportConfigurationBases>
+                      <cotp>org.apache.plc4x.java.s7.configuration.AbstractS7CotpTransportConfiguration</cotp>
+                    </transportConfigurationBases>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
           <plugin>

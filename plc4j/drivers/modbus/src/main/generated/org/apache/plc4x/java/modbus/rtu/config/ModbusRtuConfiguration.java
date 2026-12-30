@@ -40,17 +40,17 @@ public class ModbusRtuConfiguration implements Configuration {
   @ConfigurationParameter("request-timeout-ms")
   @IntDefaultValue(5000)
   @Description("Default timeout for all types of requests. The timeout covers the full time from submission including queueing; queued requests whose remaining budget falls below a small dispatch margin (at most a quarter of the timeout, capped at 50 ms) fail fast instead of being sent.")
-  private int requestTimeout;
+  private int requestTimeout = 5000;
 
   @ConfigurationParameter("default-unit-identifier")
   @IntDefaultValue(1)
   @Description("Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.")
-  private int defaultUnitIdentifier;
+  private int defaultUnitIdentifier = 1;
 
   @ConfigurationParameter("ping-address")
   @StringDefaultValue("4x00001:BOOL")
   @Description("Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).")
-  private String pingAddress;
+  private String pingAddress = "4x00001:BOOL";
 
   @ConfigurationParameter("default-payload-byte-order")
   @StringDefaultValue("BIG_ENDIAN")
@@ -61,25 +61,25 @@ public class ModbusRtuConfiguration implements Configuration {
           + " - BIG_ENDIAN_BYTE_SWAP\n"
           + " - LITTLE_ENDIAN_BYTE_SWAP\n")
   @Since("0.13.0")
-  private ModbusByteOrder defaultPayloadByteOrder;
+  private ModbusByteOrder defaultPayloadByteOrder = ModbusByteOrder.BIG_ENDIAN;
 
   @ConfigurationParameter("max-coils-per-request")
   @IntDefaultValue(2000)
   @Description("Maximum number of coils addressable in one request (Defaults to 2000)")
   @Since("0.13.0")
-  private int maxCoilsPerRequest;
+  private int maxCoilsPerRequest = 2000;
 
   @ConfigurationParameter("max-registers-per-request")
   @IntDefaultValue(125)
   @Description("Maximum number of registers addressable in one request (Defaults to 125)")
   @Since("0.13.0")
-  private int maxRegistersPerRequest;
+  private int maxRegistersPerRequest = 125;
 
   @ConfigurationParameter("single-coil-write")
   @BooleanDefaultValue(false)
   @Description("Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).")
   @Since("1.1.0")
-  private boolean singleCoilWrite;
+  private boolean singleCoilWrite = false;
 
   public int getRequestTimeout() {
     return requestTimeout;
