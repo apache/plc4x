@@ -142,6 +142,9 @@ type Connection struct {
 	// maxBrowseCost is what one browse query may spend on listing members, see maxBrowseCost (the
 	// constant). Tests lower it to keep their tables small.
 	maxBrowseCost int
+	// dictionaryLimits bound one data dictionary download, see defaultDictionaryLimits. Tests lower
+	// them to keep their dictionaries small.
+	dictionaryLimits dictionaryLimits
 
 	wg sync.WaitGroup // use to track spawned go routines
 
@@ -170,15 +173,16 @@ func NewConnection(
 	// still has spare capacity those appends write into the very same backing array.
 	_options = slices.Clip(_options)
 	connection := &Connection{
-		configuration: configuration,
-		driverContext: driverContext,
-		messageCodec:  messageCodec,
-		tm:            tm,
-		session:       newSession(configuration.maxFrameSize),
-		options:       connectionOptions,
-		maxBrowseCost: maxBrowseCost,
-		log:           customLogger,
-		_options:      _options,
+		configuration:    configuration,
+		driverContext:    driverContext,
+		messageCodec:     messageCodec,
+		tm:               tm,
+		session:          newSession(configuration.maxFrameSize),
+		options:          connectionOptions,
+		maxBrowseCost:    maxBrowseCost,
+		dictionaryLimits: defaultDictionaryLimits,
+		log:              customLogger,
+		_options:         _options,
 	}
 	connection.requester = newRequester(messageCodec, tm, connection.session, configuration,
 		append(_options, options.WithCustomLogger(customLogger))...)
@@ -520,28 +524,86 @@ func (c *Connection) stopStrayMessageDrain() {
 // Data dictionary
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// dictionaryLimits bound what one data dictionary download asks the device for and keeps.
+type dictionaryLimits struct {
+	// typeDefinitions is how many type definitions it requests, one request each.
+	typeDefinitions int
+	// typeDefinitionBytes is how many bytes of type definitions it keeps, all types together.
+	typeDefinitionBytes int
+	// typeMembers is how many struct members it keeps, all types together.
+	typeMembers int
+}
+
+// defaultDictionaryLimits are the bounds of a dictionary download. The datatype dictionary is read
+// in one response of at most one frame (64 KiB), which can declare about 8000 types, and each type
+// definition is another response of up to a frame: without a bound the device decides how many
+// requests the download sends and how much of what they return it keeps, up to half a gigabyte of
+// definitions and far more once parsed. Invariant: one download sends at most typeDefinitions type
+// definition requests and keeps at most typeDefinitionBytes of definitions holding at most
+// typeMembers struct members, and a new download replaces what an earlier one kept. A project
+// declares its own struct and array types in the hundreds to low thousands, each with tens of
+// members, so the bounds leave it a lot of room: 8192 type definitions, which is about every type
+// one datatype dictionary response can declare (an array declared inline may take an entry of its
+// own), 16 MiB of definitions (2 KiB per type of 8192, about 100 members with short names) and
+// 262144 members. The types beyond the bounds are left unresolved, which costs browse the detail of
+// those types and nothing else; reads and writes don't use them.
+var defaultDictionaryLimits = dictionaryLimits{
+	typeDefinitions:     8192,
+	typeDefinitionBytes: 16 << 20,
+	typeMembers:         1 << 18,
+}
+
+// errDictionaryLimit is what a type definition beyond the dictionary limits fails with.
+var errDictionaryLimit = errors.New("the data dictionary declares more than the driver keeps")
+
+// dictionaryDownload is what one download has used of the dictionary limits.
+type dictionaryDownload struct {
+	limits              dictionaryLimits
+	typeDefinitions     int
+	typeDefinitionBytes int
+	typeMembers         int
+}
+
 // loadDataDictionary downloads the datatype dictionary, resolves the project's own types and then
 // downloads the symbol table. Ported from plc4j's UmasConnection.loadDataDictionary.
 func (c *Connection) loadDataDictionary(ctx context.Context) error {
 	c.dictionaryMutex.Lock()
 	defer c.dictionaryMutex.Unlock()
+	return c.downloadDataDictionary(ctx)
+}
 
+// downloadDataDictionary is loadDataDictionary for a caller holding the dictionaryMutex.
+func (c *Connection) downloadDataDictionary(ctx context.Context) error {
 	c.log.Info().Msg("Loading the UMAS data dictionary (types and symbols)")
 	datatypeReferences, err := c.downloadDatatypeNames(ctx)
 	if err != nil {
 		return errors.Wrap(err, "error downloading the datatype dictionary")
 	}
+	// This also forgets the types an earlier download resolved.
 	c.session.setDataTypes(datatypeReferences)
 	c.log.Info().Int("datatypes", len(datatypeReferences)).Msg("Downloaded the datatype dictionary")
 
 	// A type whose class identifier is zero is a plain alias of a primitive and needs no second
 	// request; everything else is a struct or an array whose definition has to be fetched.
+	download := &dictionaryDownload{limits: c.dictionaryLimits}
 	for i, reference := range datatypeReferences {
 		if reference.GetClassIdentifier() == 0 {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return errors.Wrap(err, "error resolving the custom types")
+		}
 		typeId := customTypeIdBase + uint16(i)
-		if err := c.resolveCustomType(ctx, typeId, reference); err != nil {
+		if err := c.resolveCustomType(ctx, typeId, reference, download); err != nil {
+			if errors.Is(err, errDictionaryLimit) {
+				c.log.Warn().Err(err).
+					Uint16("typeId", typeId).
+					Int("typeDefinitions", download.limits.typeDefinitions).
+					Int("typeDefinitionBytes", download.limits.typeDefinitionBytes).
+					Int("typeMembers", download.limits.typeMembers).
+					Msg("Leaving the remaining custom types unresolved: browsing lists them without their members")
+				break
+			}
 			// One unresolvable type costs its own browse detail, not the whole dictionary.
 			c.log.Warn().Err(err).
 				Uint16("typeId", typeId).
@@ -580,9 +642,15 @@ func (c *Connection) downloadDatatypeNames(ctx context.Context) ([]readWriteMode
 }
 
 // resolveCustomType fetches the definition of one of the project's own types. The first byte of the
-// payload says which kind it is: arrayClassId marks an array, anything else a struct.
-func (c *Connection) resolveCustomType(ctx context.Context, typeId uint16, reference readWriteModel.UmasDatatypeReference) error {
+// payload says which kind it is: arrayClassId marks an array, anything else a struct. The definition
+// is kept only while the download stays within its limits; past them it fails with
+// errDictionaryLimit.
+func (c *Connection) resolveCustomType(ctx context.Context, typeId uint16, reference readWriteModel.UmasDatatypeReference, download *dictionaryDownload) error {
 	name := "ResolveType(" + reference.GetValue() + ")"
+	if download.typeDefinitions >= download.limits.typeDefinitions {
+		return errors.Wrapf(errDictionaryLimit, "%s: more than %d type definitions", name, download.limits.typeDefinitions)
+	}
+	download.typeDefinitions++
 	blank := uint16(0)
 	item, err := c.requester.exchange(ctx, name,
 		readWriteModel.NewUmasPDUReadUnlocatedVariableNamesRequest(
@@ -599,6 +667,10 @@ func (c *Connection) resolveCustomType(ctx context.Context, typeId uint16, refer
 	if len(block) < 2 {
 		return errors.Errorf("%s: the type definition is %d bytes long", name, len(block))
 	}
+	if len(block) > download.limits.typeDefinitionBytes-download.typeDefinitionBytes {
+		return errors.Wrapf(errDictionaryLimit, "%s: more than %d bytes of type definitions", name, download.limits.typeDefinitionBytes)
+	}
+	download.typeDefinitionBytes += len(block)
 	if block[0] == arrayClassId {
 		arrayDefinition, err := readWriteModel.UmasArrayTypeDefinitionParse(ctx, block)
 		if err != nil {
@@ -612,6 +684,10 @@ func (c *Connection) resolveCustomType(ctx context.Context, typeId uint16, refer
 	if err != nil {
 		return errors.Wrapf(err, "%s: error parsing the struct definition", name)
 	}
+	if len(fields) > download.limits.typeMembers-download.typeMembers {
+		return errors.Wrapf(errDictionaryLimit, "%s: more than %d struct members", name, download.limits.typeMembers)
+	}
+	download.typeMembers += len(fields)
 	c.session.setStructType(typeId, reference.GetValue(), fields)
 	return nil
 }
@@ -641,7 +717,13 @@ func (c *Connection) ensureDataDictionary(ctx context.Context) error {
 	if c.session.hasSymbols() {
 		return nil
 	}
-	return c.loadDataDictionary(ctx)
+	c.dictionaryMutex.Lock()
+	defer c.dictionaryMutex.Unlock()
+	// Another browse may have downloaded it while this one waited for the mutex.
+	if c.session.hasSymbols() {
+		return nil
+	}
+	return c.downloadDataDictionary(ctx)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -96,6 +96,11 @@ Bug Fixes
   every path through it and ran out of memory. A struct is no
   longer listed again inside itself, and a browse query lists
   members for at most an estimated 512 MiB, as ADS does.
+- plc4go UMAS: the data dictionary download requested and kept
+  every type definition the device declared, without a bound.
+  It now resolves at most 8192 types with 16 MiB of definitions
+  and 262144 members in all, logs a warning past that, and
+  still loads the symbols.
 - plc4go ADS: a data type table from the device in which a
   struct contains itself, directly or through other types, made
   reading or subscribing a value of that type recurse until the

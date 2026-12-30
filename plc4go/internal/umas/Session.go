@@ -236,11 +236,16 @@ func (s *session) stringBufferSize(symbol readWriteModel.UmasUnlocatedVariableRe
 
 // setDataTypes records what the datatype dictionary said. The n-th entry describes the type with id
 // customTypeIdBase + n; its declared byte size matters for STRING and for struct types, whose size
-// can't be derived from a UmasDataType.
+// can't be derived from a UmasDataType. The types resolved for an earlier dictionary are forgotten:
+// the new dictionary's are resolved after this.
 func (s *session) setDataTypes(references []readWriteModel.UmasDatatypeReference) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.dataTypeSizes = map[uint16]uint16{}
+	s.customTypeNames = map[uint16]string{}
+	s.customTypeFields = map[uint16][]readWriteModel.UmasUDTDefinition{}
+	s.customTypeElementTypeIds = map[uint16]uint16{}
+	s.customTypeDimensions = map[uint16][]readWriteModel.UmasArrayDimension{}
 	for i, reference := range references {
 		s.dataTypeSizes[customTypeIdBase+uint16(i)] = reference.GetDataSize()
 	}
