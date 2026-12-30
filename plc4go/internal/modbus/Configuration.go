@@ -22,6 +22,7 @@ package modbus
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -50,6 +51,10 @@ type Configuration struct {
 	// request. It applies to all three register areas; the extended registers are cut down further
 	// where FC 0x14's framing demands it (see maxPerRequestFor).
 	maxRegistersPerRequest uint16
+	// singleCoilWrite sends a write of exactly one coil as FC 0x05 (write single coil) instead of
+	// FC 0x0F (write multiple coils), for devices that implement only the former. A write of
+	// several coils is FC 0x0F either way. Off by default, as in plc4j.
+	singleCoilWrite bool
 	// flavor is the framing this connection speaks. It is not something the connection string can
 	// say - each driver speaks exactly one flavor and sets it on the configuration it hands to the
 	// connection. The zero value is flavorTcp, so a configuration nobody told otherwise behaves
@@ -163,6 +168,19 @@ func ParseFromOptions(localLog zerolog.Logger, connectionOptions map[string][]st
 		return Configuration{}, err
 	}
 	configuration.maxRegistersPerRequest = maxRegistersPerRequest
+
+	// Only "true" and "false" (in any case): plc4j reads the option with Boolean.parseBoolean, so
+	// "1" or "t" would switch it on here and leave it off there.
+	if singleCoilWriteString := reader.Get("single-coil-write"); singleCoilWriteString != "" {
+		switch {
+		case strings.EqualFold(singleCoilWriteString, "true"):
+			configuration.singleCoilWrite = true
+		case strings.EqualFold(singleCoilWriteString, "false"):
+			configuration.singleCoilWrite = false
+		default:
+			return Configuration{}, errors.Errorf("single-coil-write must be true or false. Was %s", singleCoilWriteString)
+		}
+	}
 
 	return configuration, nil
 }

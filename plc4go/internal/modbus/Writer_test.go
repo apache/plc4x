@@ -186,8 +186,8 @@ func capturedRequestPduWith(t *testing.T, configuration Configuration, tag apiMo
 	}
 }
 
-// Every coil write goes out as FC 0x0F, one coil or many: plc4j's getWriteRequestPdu builds a
-// WriteMultipleCoilsRequest for all of them, and FC 0x05 only ever turns up in the response.
+// Without the single-coil-write option every coil write goes out as FC 0x0F, one coil or many, as
+// plc4j's getWriteRequestPdu builds it.
 func TestWriter_coilWritesUseWriteMultipleCoils(t *testing.T) {
 	for _, test := range []struct {
 		name     string
@@ -225,6 +225,58 @@ func TestWriter_coilWritesUseWriteMultipleCoils(t *testing.T) {
 			assert.Equal(t, test.expected, pdu.GetValue())
 		})
 	}
+}
+
+// GH-2878: with single-coil-write a write of exactly one coil goes out as FC 0x05, for devices that
+// do not implement FC 0x0F; FC 0x05 carries ON as 0xFF00 and OFF as 0x0000. A write of several
+// coils stays on FC 0x0F.
+func TestWriter_singleCoilWriteUsesWriteSingleCoil(t *testing.T) {
+	configuration := DefaultConfiguration()
+	configuration.singleCoilWrite = true
+	oneCoil := NewTag(Coil, 3, 1, readWriteModel.ModbusDataType_BOOL)
+	for _, test := range []struct {
+		name     string
+		value    apiValues.PlcValue
+		expected uint16
+	}{
+		{"on", spiValues.NewPlcBOOL(true), 0xFF00},
+		{"off", spiValues.NewPlcBOOL(false), 0x0000},
+		{"on, as a list of one", spiValues.NewPlcList([]apiValues.PlcValue{spiValues.NewPlcBOOL(true)}), 0xFF00},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			adu, _ := capturedRequestPduWith(t, configuration, oneCoil, test.value)
+			pdu, ok := adu.GetPdu().(readWriteModel.ModbusPDUWriteSingleCoilRequest)
+			require.True(t, ok, "expected a ModbusPDUWriteSingleCoilRequest, got %T", adu.GetPdu())
+			assert.Equal(t, uint16(2), pdu.GetAddress())
+			assert.Equal(t, test.expected, pdu.GetValue())
+		})
+	}
+
+	t.Run("several coils", func(t *testing.T) {
+		value := spiValues.NewPlcList([]apiValues.PlcValue{spiValues.NewPlcBOOL(true), spiValues.NewPlcBOOL(false)})
+		adu, _ := capturedRequestPduWith(t, configuration, NewTag(Coil, 3, 2, readWriteModel.ModbusDataType_BOOL), value)
+		pdu, ok := adu.GetPdu().(readWriteModel.ModbusPDUWriteMultipleCoilsRequest)
+		require.True(t, ok, "expected a ModbusPDUWriteMultipleCoilsRequest, got %T", adu.GetPdu())
+		assert.Equal(t, uint16(2), pdu.GetQuantity())
+	})
+
+	t.Run("several values for one coil stay on FC 0x0F", func(t *testing.T) {
+		value := spiValues.NewPlcList([]apiValues.PlcValue{spiValues.NewPlcBOOL(true), spiValues.NewPlcBOOL(true)})
+		adu, _ := capturedRequestPduWith(t, configuration, oneCoil, value)
+		_, ok := adu.GetPdu().(readWriteModel.ModbusPDUWriteMultipleCoilsRequest)
+		require.True(t, ok, "expected a ModbusPDUWriteMultipleCoilsRequest, got %T", adu.GetPdu())
+	})
+
+	t.Run("a non-bool value is still refused", func(t *testing.T) {
+		writer := NewWriter(configuration, newCaptureCodec(nil), testTransactionManager())
+		results := writer.Write(testutils.TestContext(t), writeRequestFor(t, writer, oneCoil, spiValues.NewPlcSTRING("nope")))
+		select {
+		case result := <-results:
+			require.Error(t, result.GetErr())
+		case <-time.After(2 * time.Second):
+			t.Fatal("no result delivered for a non-BOOL coil value")
+		}
+	})
 }
 
 // A payload that doesn't cover the addressed coils would go out as a frame whose byte count and

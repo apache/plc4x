@@ -80,9 +80,17 @@ final class FakeModbusTcpServer implements AutoCloseable {
      * Opens a connection to this server with a short request timeout.
      */
     PlcConnection connect(int defaultUnitIdentifier) throws Exception {
+        return connect("default-unit-identifier=" + defaultUnitIdentifier);
+    }
+
+    /**
+     * Opens a connection to this server with a short request timeout and the given further
+     * connection options ({@code name=value}, joined with {@code &}).
+     */
+    PlcConnection connect(String options) throws Exception {
         PlcConnection connection = new DefaultPlcDriverManager().getConnection(
             "modbus-tcp:tcp://127.0.0.1:" + serverSocket.getLocalPort()
-                + "?default-unit-identifier=" + defaultUnitIdentifier + "&request-timeout-ms=500");
+                + "?" + options + "&request-timeout-ms=500");
         if (!connection.isConnected()) {
             connection.connect();
         }

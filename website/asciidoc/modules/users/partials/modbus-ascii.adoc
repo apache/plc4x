@@ -55,6 +55,8 @@ Allowed values are:  +
 *Since: 0.13.0*
 |`max-registers-per-request` |INT |125| |Maximum number of registers addressable in one request (Defaults to 125) +
 *Since: 0.13.0*
+|`single-coil-write` |BOOLEAN |false| |Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false). +
+*Since: 1.1.0*
 5+|Transport config options:
 5+|
 +++

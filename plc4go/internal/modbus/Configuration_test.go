@@ -139,6 +139,14 @@ func TestParseFromOptions_clampsPerRequestCeilings(t *testing.T) {
 	}
 }
 
+// single-coil-write is off unless the connection string turns it on, as in plc4j.
+func TestParseFromOptions_singleCoilWrite(t *testing.T) {
+	assert.False(t, parseConfiguration(t, map[string][]string{}).singleCoilWrite)
+	assert.True(t, parseConfiguration(t, map[string][]string{"single-coil-write": {"true"}}).singleCoilWrite)
+	assert.False(t, parseConfiguration(t, map[string][]string{"single-coil-write": {"false"}}).singleCoilWrite)
+	assert.True(t, parseConfiguration(t, map[string][]string{"single-coil-write": {"TRUE"}}).singleCoilWrite)
+}
+
 func TestParseFromOptions_rejectsBadValues(t *testing.T) {
 	for _, test := range []struct {
 		name              string
@@ -153,6 +161,8 @@ func TestParseFromOptions_rejectsBadValues(t *testing.T) {
 		{"coils per request that isn't a number", map[string][]string{"max-coils-per-request": {"lots"}}},
 		{"registers per request that isn't a number", map[string][]string{"max-registers-per-request": {"lots"}}},
 		{"coils per request beyond a uint16", map[string][]string{"max-coils-per-request": {"65536"}}},
+		{"single-coil-write that isn't a boolean", map[string][]string{"single-coil-write": {"sometimes"}}},
+		{"single-coil-write as a number, which plc4j reads as false", map[string][]string{"single-coil-write": {"1"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := ParseFromOptions(zerolog.Nop(), test.connectionOptions)

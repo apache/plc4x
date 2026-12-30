@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
 
@@ -65,6 +66,12 @@ public class ModbusRtuConfiguration implements Configuration {
     @Description("Maximum number of registers addressable in one request (Defaults to 125)")
     @Since("0.13.0")
     private int maxRegistersPerRequest;
+
+    @ConfigurationParameter("single-coil-write")
+    @BooleanDefaultValue(false)
+    @Description("Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).")
+    @Since("1.1.0")
+    private boolean singleCoilWrite;
 
     public int getRequestTimeout() {
         return requestTimeout;
@@ -114,6 +121,14 @@ public class ModbusRtuConfiguration implements Configuration {
         this.maxRegistersPerRequest = maxRegistersPerRequest;
     }
 
+    public boolean isSingleCoilWrite() {
+        return singleCoilWrite;
+    }
+
+    public void setSingleCoilWrite(boolean singleCoilWrite) {
+        this.singleCoilWrite = singleCoilWrite;
+    }
+
     @Override
     public String toString() {
         return "ModbusRtuConfiguration{" +
@@ -123,6 +138,7 @@ public class ModbusRtuConfiguration implements Configuration {
             ", defaultPayloadByteOrder=" + defaultPayloadByteOrder +
             ", maxCoilsPerRequest=" + maxCoilsPerRequest +
             ", maxRegistersPerRequest=" + maxRegistersPerRequest +
+            ", singleCoilWrite=" + singleCoilWrite +
             '}';
     }
 

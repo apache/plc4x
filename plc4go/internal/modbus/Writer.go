@@ -148,9 +148,8 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 		var pdu readWriteModel.ModbusPDU
 		switch modbusTag.TagType {
 		case Coil:
-			// Every coil write, one coil or many, goes out as FC 0x0F. plc4j's
-			// getWriteRequestPdu builds a WriteMultipleCoilsRequest for all of them; FC 0x05
-			// appears only in the response validation, for a device that answers with it.
+			// A coil write goes out as FC 0x0F, as plc4j's getWriteRequestPdu builds it, unless
+			// the single-coil-write option asks for FC 0x05 for a write of exactly one coil.
 			data, err := serializeCoils(value, byteOrder)
 			if err != nil {
 				deliver(nil, errors.Wrap(err, "error serializing value"))
@@ -163,10 +162,21 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 				deliver(nil, errors.Errorf("number of values (%d bytes) doesn't match the number of addressed coils (%d)", len(data), modbusTag.Quantity))
 				return
 			}
-			pdu = readWriteModel.NewModbusPDUWriteMultipleCoilsRequest(
-				modbusTag.Address,
-				modbusTag.Quantity,
-				data)
+			if m.configuration.singleCoilWrite && modbusTag.Quantity == 1 && (!value.IsList() || len(value.GetList()) == 1) {
+				// FC 0x05 encodes ON as 0xFF00 and OFF as 0x0000; the coil's state is the lowest
+				// bit of the payload FC 0x0F would have carried. Only a write of exactly one value
+				// goes this way, as in plc4j.
+				coilValue := uint16(0x0000)
+				if data[0]&0x01 != 0 {
+					coilValue = 0xFF00
+				}
+				pdu = readWriteModel.NewModbusPDUWriteSingleCoilRequest(modbusTag.Address, coilValue)
+			} else {
+				pdu = readWriteModel.NewModbusPDUWriteMultipleCoilsRequest(
+					modbusTag.Address,
+					modbusTag.Quantity,
+					data)
+			}
 		case HoldingRegister, ExtendedRegister:
 			// The quantity a register write announces is the number of registers the tag covers,
 			// while the byte count is the length of the payload. A payload that isn't exactly that

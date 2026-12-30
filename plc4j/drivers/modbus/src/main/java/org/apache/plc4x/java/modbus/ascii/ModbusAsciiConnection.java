@@ -435,9 +435,11 @@ public class ModbusAsciiConnection extends PollingSubscriptionConnectionBase<Mod
                     } else {
                         responseCode = PlcResponseCode.OK;
                         if (responsePdu instanceof ModbusPDUWriteSingleCoilResponse response) {
-                            ModbusPDUWriteSingleCoilRequest requestSingleCoil = (ModbusPDUWriteSingleCoilRequest) requestPdu;
-                            if (!((response.getValue() == requestSingleCoil.getValue()) &&
-                                (response.getAddress() == requestSingleCoil.getAddress()))) {
+                            // FC 0x05 echoes address and value; an echo of anything else, or a 0x05 answer
+                            // to a request that was not one, means the device did not do what was asked.
+                            if (!(requestPdu instanceof ModbusPDUWriteSingleCoilRequest requestSingleCoil) ||
+                                response.getValue() != requestSingleCoil.getValue() ||
+                                response.getAddress() != requestSingleCoil.getAddress()) {
                                 responseCode = PlcResponseCode.REMOTE_ERROR;
                             }
                         }
@@ -511,9 +513,17 @@ public class ModbusAsciiConnection extends PollingSubscriptionConnectionBase<Mod
     private ModbusPDU getWriteRequestPdu(PlcTag tag, PlcValue plcValue) {
         if (tag instanceof ModbusTagCoil coil) {
             ModbusByteOrder byteOrder = getEffectiveByteOrder(coil);
+            byte[] coilBytes = fromPlcValue(tag, plcValue, byteOrder);
+            if (getConfiguration().isSingleCoilWrite() && coil.getNumberOfElements() == 1 && plcValue.getLength() == 1) {
+                // single-coil-write: one coil goes out as FC 0x05, for devices without FC 0x0F.
+                // The coil's state is the lowest bit, as FC 0x0F would carry it; FC 0x05 encodes
+                // ON as 0xFF00 and OFF as 0x0000.
+                return new ModbusPDUWriteSingleCoilRequest(coil.getAddress(),
+                    (coilBytes[0] & 0x01) != 0 ? 0xFF00 : 0x0000);
+            }
             ModbusPDUWriteMultipleCoilsRequest request =
                 new ModbusPDUWriteMultipleCoilsRequest(coil.getAddress(), coil.getNumberOfElements(),
-                    fromPlcValue(tag, plcValue, byteOrder));
+                    coilBytes);
             if (request.getQuantity() == coil.getNumberOfElements()) {
                 return request;
             } else {

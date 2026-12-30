@@ -392,4 +392,39 @@ class ModbusAsciiConnectionTest {
             assertInstanceOf(PlcRuntimeException.class, e.getCause());
         }
     }
+
+    /**
+     * GH-2878: one coil is written with FC 0x0F unless single-coil-write is set; then with FC 0x05
+     * (ON as 0xFF00, OFF as 0x0000). Several coils stay on FC 0x0F either way.
+     */
+    @Test
+    void testGetWriteRequestPdu_singleCoilWrite() throws Exception {
+        Method method = ModbusAsciiConnection.class.getDeclaredMethod("getWriteRequestPdu", PlcTag.class, PlcValue.class);
+        method.setAccessible(true);
+        ModbusTag oneCoil = ModbusTag.of("coil:3");
+        ModbusTag threeCoils = ModbusTag.of("coil:3[0..2]");
+        PlcValue threeValues = new PlcList(Arrays.asList(new PlcBOOL(true), new PlcBOOL(false), new PlcBOOL(true)));
+
+        assertInstanceOf(ModbusPDUWriteMultipleCoilsRequest.class, method.invoke(connection, oneCoil, new PlcBOOL(true)));
+
+        ModbusAsciiConfiguration config = new ModbusAsciiConfiguration();
+        config.setDefaultPayloadByteOrder(ModbusByteOrder.BIG_ENDIAN);
+        config.setSingleCoilWrite(true);
+        AuditLog auditLog = mock(AuditLog.class);
+        ModbusAsciiConnection singleCoilConnection = new ModbusAsciiConnection(config, mock(TransportInstance.class), auditLog);
+
+        ModbusPDUWriteSingleCoilRequest on = assertInstanceOf(ModbusPDUWriteSingleCoilRequest.class,
+            method.invoke(singleCoilConnection, oneCoil, new PlcBOOL(true)));
+        assertEquals(2, on.getAddress());
+        assertEquals(0xFF00, on.getValue());
+        ModbusPDUWriteSingleCoilRequest off = assertInstanceOf(ModbusPDUWriteSingleCoilRequest.class,
+            method.invoke(singleCoilConnection, oneCoil, new PlcList(Arrays.asList(new PlcBOOL(false)))));
+        assertEquals(0x0000, off.getValue());
+        ModbusPDUWriteMultipleCoilsRequest several = assertInstanceOf(ModbusPDUWriteMultipleCoilsRequest.class,
+            method.invoke(singleCoilConnection, threeCoils, threeValues));
+        assertEquals(3, several.getQuantity());
+        // Only a write of exactly one value goes out as FC 0x05.
+        assertInstanceOf(ModbusPDUWriteMultipleCoilsRequest.class, method.invoke(singleCoilConnection, oneCoil,
+            new PlcList(Arrays.asList(new PlcBOOL(true), new PlcBOOL(true)))));
+    }
 }

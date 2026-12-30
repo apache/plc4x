@@ -31,6 +31,11 @@ New Features
   TwinCAT 2 symbols typed with primitives, were not listed
   before.
 
+- plc4j, plc4go Modbus: the single-coil-write connection option
+  (default false) writes exactly one coil with function code 0x05
+  (write single coil) instead of 0x0F, for devices that do not
+  implement 0x0F. A write of several coils still uses 0x0F.
+
 Incompatible changes
 --------------------
 
