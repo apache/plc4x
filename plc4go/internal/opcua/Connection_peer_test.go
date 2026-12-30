@@ -33,10 +33,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	apiValues "github.com/apache/plc4x/plc4go/pkg/api/values"
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/opcua/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/transports/test"
 	"github.com/apache/plc4x/plc4go/spi/utils"
+	spiValues "github.com/apache/plc4x/plc4go/spi/values"
 )
 
 const peerTestPort = "12686"
@@ -394,6 +396,32 @@ func TestConnection_write_withAPeer(t *testing.T) {
 	assert.Equal(t, float32(3.25), response.GetValue("float").GetFloat32())
 	assert.Equal(t, 2.718281828459045, response.GetValue("double").GetFloat64())
 	assert.Equal(t, "Hello PLC4X", response.GetValue("string").GetString())
+}
+
+// Several values written to one node go out as an array with its length and read back as a list.
+func TestConnection_write_anArray(t *testing.T) {
+	connection, _, _ := connectToPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	writeBuilder := connection.WriteRequestBuilder()
+	writeBuilder.AddTagAddress("int32s", "ns=2;s=Int32Array;DINT", spiValues.NewPlcList([]apiValues.PlcValue{
+		spiValues.NewPlcDINT(1), spiValues.NewPlcDINT(-2), spiValues.NewPlcDINT(3),
+	}))
+	writeRequest, err := writeBuilder.Build()
+	require.NoError(t, err)
+	writeResult := <-writeRequest.Execute(ctx)
+	require.NoError(t, writeResult.GetErr())
+	require.Equal(t, "OK", writeResult.GetResponse().GetResponseCode("int32s").GetName())
+
+	response := readFromPeer(t, ctx, connection, map[string]string{"int32s": "ns=2;s=Int32Array;DINT"})
+	require.Equal(t, "OK", response.GetResponseCode("int32s").GetName())
+	value := response.GetValue("int32s")
+	require.True(t, value.IsList(), "%v", value)
+	require.Len(t, value.GetList(), 3)
+	assert.Equal(t, int32(1), value.GetIndex(0).GetInt32())
+	assert.Equal(t, int32(-2), value.GetIndex(1).GetInt32())
+	assert.Equal(t, int32(3), value.GetIndex(2).GetInt32())
 }
 
 // A server that answers a read with fewer results than items fails the items without one.

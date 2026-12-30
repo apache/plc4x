@@ -228,7 +228,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantByte(false, false, nil, nil, arrayLength, tmpBYTE), nil
+		return readWriteModel.NewVariantByte(arrayLength != nil, false, nil, nil, arrayLength, tmpBYTE), nil
 
 	// 16-Bit Bit-Strings (Groups of Boolean Values)
 	case apiValues.WORD:
@@ -241,7 +241,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantUInt16(false, false, nil, nil, arrayLength, tmpWORD), nil
+		return readWriteModel.NewVariantUInt16(arrayLength != nil, false, nil, nil, arrayLength, tmpWORD), nil
 
 	// 32-Bit Bit-Strings (Groups of Boolean Values)
 	case apiValues.DWORD:
@@ -254,7 +254,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantUInt32(false, false, nil, nil, arrayLength, tmpDWORD), nil
+		return readWriteModel.NewVariantUInt32(arrayLength != nil, false, nil, nil, arrayLength, tmpDWORD), nil
 
 	// 64-Bit Bit-Strings (Groups of Boolean Values)
 	case apiValues.LWORD:
@@ -267,7 +267,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantUInt64(false, false, nil, nil, arrayLength, tmpLWORD), nil
+		return readWriteModel.NewVariantUInt64(arrayLength != nil, false, nil, nil, arrayLength, tmpLWORD), nil
 
 	// 8-Bit Unsigned Integers
 	case apiValues.USINT:
@@ -280,7 +280,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantByte(false, false, nil, nil, arrayLength, tmpUSINT), nil
+		return readWriteModel.NewVariantByte(arrayLength != nil, false, nil, nil, arrayLength, tmpUSINT), nil
 
 	// 8-Bit Signed Integers
 	case apiValues.SINT:
@@ -293,7 +293,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantSByte(false, false, nil, nil, arrayLength, tmpSINT), nil
+		return readWriteModel.NewVariantSByte(arrayLength != nil, false, nil, nil, arrayLength, tmpSINT), nil
 
 	// 16-Bit Unsigned Integers
 	case apiValues.UINT:
@@ -306,7 +306,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantUInt16(false, false, nil, nil, arrayLength, tmpUINT), nil
+		return readWriteModel.NewVariantUInt16(arrayLength != nil, false, nil, nil, arrayLength, tmpUINT), nil
 
 	// 16-Bit Signed Integers
 	case apiValues.INT:
@@ -319,7 +319,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantInt16(false, false, nil, nil, arrayLength, tmpINT), nil
+		return readWriteModel.NewVariantInt16(arrayLength != nil, false, nil, nil, arrayLength, tmpINT), nil
 
 	// 32-Bit Unsigned Integers
 	case apiValues.UDINT:
@@ -332,7 +332,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantUInt32(false, false, nil, nil, arrayLength, tmpUDINT), nil
+		return readWriteModel.NewVariantUInt32(arrayLength != nil, false, nil, nil, arrayLength, tmpUDINT), nil
 
 	// 32-Bit Signed Integers
 	case apiValues.DINT:
@@ -345,7 +345,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantInt32(false, false, nil, nil, arrayLength, tmpDINT), nil
+		return readWriteModel.NewVariantInt32(arrayLength != nil, false, nil, nil, arrayLength, tmpDINT), nil
 
 	// 64-Bit Unsigned Integers
 	case apiValues.ULINT:
@@ -358,7 +358,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantUInt64(false, false, nil, nil, arrayLength, tmpULINT), nil
+		return readWriteModel.NewVariantUInt64(arrayLength != nil, false, nil, nil, arrayLength, tmpULINT), nil
 
 	// 64-Bit Signed Integers
 	case apiValues.LINT:
@@ -371,7 +371,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantInt64(false, false, nil, nil, arrayLength, tmpUINT), nil
+		return readWriteModel.NewVariantInt64(arrayLength != nil, false, nil, nil, arrayLength, tmpUINT), nil
 
 	// 32-Bit Floating Point Values
 	case apiValues.REAL:
@@ -384,7 +384,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantFloat(false, false, nil, nil, arrayLength, tmpREAL), nil
+		return readWriteModel.NewVariantFloat(arrayLength != nil, false, nil, nil, arrayLength, tmpREAL), nil
 
 	// 64-Bit Floating Point Values
 	case apiValues.LREAL:
@@ -397,7 +397,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantDouble(false, false, nil, nil, arrayLength, tmpLREAL), nil
+		return readWriteModel.NewVariantDouble(arrayLength != nil, false, nil, nil, arrayLength, tmpLREAL), nil
 
 	// UTF-8 Characters and Strings
 	case apiValues.CHAR:
@@ -417,7 +417,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantString(false, false, nil, nil, arrayLength, tmpString), nil
+		return readWriteModel.NewVariantString(arrayLength != nil, false, nil, nil, arrayLength, tmpString), nil
 
 	case apiValues.DATE_AND_TIME:
 		tmpDateTime := make([]int64, length)
@@ -429,7 +429,7 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantDateTime(false, false, nil, nil, arrayLength, tmpDateTime), nil
+		return readWriteModel.NewVariantDateTime(arrayLength != nil, false, nil, nil, arrayLength, tmpDateTime), nil
 	default:
 		return nil, errors.Errorf("Unsupported write tag type %s", dataType)
 	}
