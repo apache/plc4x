@@ -155,7 +155,7 @@ class ConnectionContainer {
                 // Try to get a new connection if we haven't got one yet.
                 if(connection == null) {
                     try {
-                        connection = connectBounded();
+                        connection = establish();
                     } catch (PlcConnectionException e) {
                         if (LOGGER.isTraceEnabled()) {
                             LOGGER.warn("Exception while getting connection for lease", e);
@@ -180,13 +180,11 @@ class ConnectionContainer {
                     || (System.currentTimeMillis() - lastSuccessfulReturnTimeMs) >= idlePingThresholdMs) {
                     if (!validate()) {
                         LOGGER.debug("Connection failed validation, closing and getting new connection");
-                        closeBounded(connection);
+                        PlcConnection failed = connection;
+                        connection = null;
+                        closeBounded(failed);
                         try {
-                            connection = connectBounded();
-                            // Restore tracked state (subscriptions, event listeners) on new connection
-                            if (stateTracker.hasStateToRestore()) {
-                                stateTracker.restoreState(connection);
-                            }
+                            connection = establish();
                         } catch (PlcConnectionException e) {
                             if (LOGGER.isTraceEnabled()) {
                                 LOGGER.warn("Exception while getting connection for lease", e);
@@ -288,11 +286,7 @@ class ConnectionContainer {
             // If the connection was previously invalidated, get a new connection.
             if (connection == null) {
                 try {
-                    connection = connectBounded();
-                    // Restore tracked state (subscriptions, event listeners) on new connection
-                    if (stateTracker.hasStateToRestore()) {
-                        stateTracker.restoreState(connection);
-                    }
+                    connection = establish();
                 } catch (PlcConnectionException e) {
                     // If creating the connection fails, close all waiting client's futures exceptionally.
                     do {
@@ -545,6 +539,24 @@ class ConnectionContainer {
         PlcConnection toClose = connection;
         connection = null;
         closeBounded(toClose);
+    }
+
+    /**
+     * Creates the connection this container hands out and re-establishes on it what the state tracker
+     * recorded (subscriptions, event listeners). Every place that (re)creates the connection goes through
+     * here, so a connection that was dropped for any reason (failed validation, an invalidated lease, the
+     * idle timeout) comes back with the client's subscriptions. On the very first connect the tracker is
+     * empty and nothing is restored. Must be called with the lock held.
+     *
+     * @return the new connection (never {@code null})
+     * @throws PlcConnectionException if the connect fails or does not complete within {@code maxWaitTimeMs}
+     */
+    private PlcConnection establish() throws PlcConnectionException {
+        PlcConnection established = connectBounded();
+        if (stateTracker.hasStateToRestore()) {
+            stateTracker.restoreState(established);
+        }
+        return established;
     }
 
     /**

@@ -865,6 +865,12 @@ Bug Fixes
   subscription was not re-established after the cache recreated
   the connection, and an error did not invalidate it. Chained
   calls now stay on the cache's builder.
+- plc4j connection cache: the subscriptions and event listeners
+  made through a lease were only made again on a new connection
+  when the old one failed the validation ping. A connection
+  dropped because an operation on it failed, or by the idle
+  timeout, came back without them; now every new connection
+  gets them.
 
 ==============================================================
 Apache PLC4X 1.0.0
