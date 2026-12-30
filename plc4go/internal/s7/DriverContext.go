@@ -20,6 +20,8 @@
 package s7
 
 import (
+	"time"
+
 	"github.com/apache/plc4x/plc4go/protocols/s7/readwrite/model"
 )
 
@@ -32,7 +34,10 @@ type DriverContext struct {
 	MaxAmqCaller   uint16
 	MaxAmqCallee   uint16
 	ControllerType model.ControllerType
-	ArticleNumber  string
+	// ReadTimeout bounds each request/response exchange (read-timeout-ms); the setup of the
+	// connection, COTP and S7 together, gets twice as long, as in plc4j.
+	ReadTimeout   time.Duration
+	ArticleNumber string
 	// UserDataServicesSupported reports whether the device speaks the S7Comm UserData
 	// services (browse, alarms, cyclic subscriptions). Derived from the SZL probe at
 	// connect time or from a pinned controller type.
@@ -71,6 +76,7 @@ func NewDriverContext(configuration Configuration) (DriverContext, error) {
 		PduSize:        pduSize,
 		MaxAmqCaller:   maxAmqCaller,
 		MaxAmqCallee:   maxAmqCallee,
+		ReadTimeout:    configuration.readTimeout,
 	}, nil
 }
 

@@ -212,7 +212,6 @@ var comparedDrivers = map[string]comparedDriver{
 		notReadHere: map[string]string{
 			"ha-heartbeat-interval-ms": "plc4go's s7 has no S7H dual-path, so there is no heartbeat to pace",
 			"ha-failover-timeout-ms":   "plc4go's s7 has no S7H dual-path, so there is nothing to fail over to",
-			"read-timeout-ms":          "plc4go's s7 has no configurable per-exchange timeout",
 		},
 	},
 	"slmp": {

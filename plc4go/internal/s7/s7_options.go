@@ -23,6 +23,7 @@ package s7
 
 import (
 	"fmt"
+	"time"
 
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
@@ -86,6 +87,10 @@ type S7Options struct {
 	// Skip controller-type detection and assume the given type.
 	ControllerType ControllerType
 
+	// ReadTimeout is read-timeout-ms.
+	// Maximum waiting time (in milliseconds) for a single S7 request/response exchange.
+	ReadTimeout time.Duration
+
 	// CotpLocalRack is cotp.local-rack.
 	// Rack value for the client (PLC4X device).
 	CotpLocalRack int32
@@ -113,7 +118,7 @@ type S7Options struct {
 
 // String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
 func (o S7Options) String() string {
-	return fmt.Sprintf("S7Options{PduSize: %v, MaxAmqCaller: %v, MaxAmqCallee: %v, ControllerType: %v, CotpLocalRack: %v, CotpLocalSlot: %v, CotpLocalDeviceGroup: %v, CotpRemoteRack: %v, CotpRemoteSlot: %v, CotpRemoteDeviceGroup: %v}", o.PduSize, o.MaxAmqCaller, o.MaxAmqCallee, o.ControllerType, o.CotpLocalRack, o.CotpLocalSlot, o.CotpLocalDeviceGroup, o.CotpRemoteRack, o.CotpRemoteSlot, o.CotpRemoteDeviceGroup)
+	return fmt.Sprintf("S7Options{PduSize: %v, MaxAmqCaller: %v, MaxAmqCallee: %v, ControllerType: %v, ReadTimeout: %v, CotpLocalRack: %v, CotpLocalSlot: %v, CotpLocalDeviceGroup: %v, CotpRemoteRack: %v, CotpRemoteSlot: %v, CotpRemoteDeviceGroup: %v}", o.PduSize, o.MaxAmqCaller, o.MaxAmqCallee, o.ControllerType, o.ReadTimeout, o.CotpLocalRack, o.CotpLocalSlot, o.CotpLocalDeviceGroup, o.CotpRemoteRack, o.CotpRemoteSlot, o.CotpRemoteDeviceGroup)
 }
 
 // DefaultS7Options are the options of a s7 connection string that sets none.
@@ -123,6 +128,7 @@ func DefaultS7Options() S7Options {
 		MaxAmqCaller:          8,
 		MaxAmqCallee:          8,
 		ControllerType:        ControllerType_ANY,
+		ReadTimeout:           10000 * time.Millisecond,
 		CotpLocalRack:         1,
 		CotpLocalSlot:         1,
 		CotpLocalDeviceGroup:  DeviceGroup_OTHERS,
@@ -162,6 +168,13 @@ func ParseS7Options(reader *spiOptions.OptionReader) (S7Options, error) {
 			return S7Options{}, err
 		}
 		result.ControllerType = ControllerType(parsed)
+	}
+	if value := reader.Get("read-timeout-ms"); value != "" {
+		parsed, err := spiOptions.ParseUnsigned("read-timeout-ms", value, 1, 2147483647)
+		if err != nil {
+			return S7Options{}, err
+		}
+		result.ReadTimeout = time.Duration(parsed) * time.Millisecond
 	}
 	if value := reader.Get("cotp.local-rack"); value != "" {
 		parsed, err := spiOptions.ParseSigned("cotp.local-rack", value, -2147483648, 2147483647)
@@ -215,7 +228,7 @@ var S7OptionsDeclarations = []spiOptions.Declaration{
 	{Name: "max-amq-caller", Type: "int", Default: "8"},
 	{Name: "max-amq-callee", Type: "int", Default: "8"},
 	{Name: "controller-type", Type: "enum", Default: "ANY"},
-	{Name: "read-timeout-ms", Type: "duration", Default: "10000", NotHere: "plc4go has no configurable per-exchange timeout"},
+	{Name: "read-timeout-ms", Type: "duration", Default: "10000"},
 	{Name: "ha-heartbeat-interval-ms", Type: "duration", Default: "4000", NotHere: "plc4go has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace"},
 	{Name: "ha-failover-timeout-ms", Type: "duration", Default: "2000", NotHere: "plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to"},
 	{Name: "cotp.local-rack", Type: "int", Default: "1"},

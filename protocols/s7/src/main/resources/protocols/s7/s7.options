@@ -43,7 +43,6 @@
     ]
     [option 'read-timeout-ms' duration default '10000' range '1..'
         doc 'Maximum waiting time (in milliseconds) for a single S7 request/response exchange.'
-        [not-in plc4go reason 'plc4go has no configurable per-exchange timeout']
     ]
     [option 'ha-heartbeat-interval-ms' duration default '4000'
         doc 'S7H dual-path only: interval between heartbeat ticks (in milliseconds). Each tick pings each inner connection so a standby disruption is detected within interval + ha-failover-timeout-ms. Lower values detect faster but generate more background traffic. Default 4000 (4s).'

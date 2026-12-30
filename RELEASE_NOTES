@@ -22,6 +22,18 @@ New Features
   warnings go to the new DriverBase.Logger, which a connection
   the driver opens also logs to unless it has a logger of its
   own.
+- plc4go S7: the read-timeout-ms connection option (default 10000)
+  bounds each request the driver sends (read, write, the UserData
+  requests of browsing, subscriptions and the SZL probe, and the
+  ping), and twice its value the COTP and S7 connection setup, as
+  in plc4j. It counts from when a request is sent, not while it
+  waits for a free parallel job. A request or connect whose context
+  has a deadline keeps that deadline. Before, a request without a
+  deadline waited up to the codec's 60 seconds for an answer. As
+  plc4go now reads the option, read-timeout-ms=0 (or a value that
+  is not a positive number) fails the connect; before, plc4go
+  ignored the option with a warning.
+
 - plc4go S7: the cotp.local-device-group and
   cotp.remote-device-group connection options (PG_OR_PC, OS,
   OTHERS) set the device group of the calling and the called

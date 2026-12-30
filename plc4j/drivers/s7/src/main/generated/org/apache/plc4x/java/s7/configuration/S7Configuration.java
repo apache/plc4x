@@ -57,8 +57,7 @@ public class S7Configuration implements Configuration {
 
   @ConfigurationParameter("read-timeout-ms")
   @IntDefaultValue(10000)
-  @Description("Maximum waiting time (in milliseconds) for a single S7 request/response exchange.\n"
-          + "Not available in plc4go: plc4go has no configurable per-exchange timeout")
+  @Description("Maximum waiting time (in milliseconds) for a single S7 request/response exchange.")
   private int readTimeout = 10000;
 
   @ConfigurationParameter("ha-heartbeat-interval-ms")

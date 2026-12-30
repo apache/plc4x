@@ -156,6 +156,100 @@ func TestConnect_aPlcThatDoesNotAnswerFailsTheConnect(t *testing.T) {
 	}
 }
 
+// A read the PLC never answers waited for the codec's own timeout (a minute) when the caller set no
+// deadline; read-timeout-ms bounds it, as in plc4j.
+func TestReadTimeout_boundsARequestTheCallerSetNoDeadlineFor(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+	held := make(chan heldFrame, 1)
+	interceptor, _ := holdingFakeS7Plc(t, 1, held)
+	connection, err := connectWithOptions(t, driver, t.Name(), interceptor, map[string][]string{"read-timeout-ms": {"200"}}, 10*time.Second)
+	require.NoError(t, err)
+
+	readRequest, err := connection.ReadRequestBuilder().AddTagAddress("value", "%DB1.DBW0:INT").Build()
+	require.NoError(t, err)
+	start := time.Now()
+	select {
+	case result := <-readRequest.Execute(t.Context()):
+		// The codec's expectation timeout or the deadline of the exchange, whichever is seen first.
+		assert.Error(t, result.GetErr())
+		assert.Less(t, time.Since(start), 5*time.Second)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the read was not bounded by read-timeout-ms")
+	}
+	<-held
+}
+
+// read-timeout-ms counts from when a request is sent, as in plc4j: a request that waits for a free
+// slot (one parallel job here) does not spend its read timeout waiting.
+func TestReadTimeout_doesNotCountTheWaitForASlot(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+	held := make(chan heldFrame, 2)
+	interceptor, answer := holdingFakeS7Plc(t, 1, held)
+	connection, err := connectWithOptions(t, driver, t.Name(), interceptor, map[string][]string{"read-timeout-ms": {"1000"}}, 10*time.Second)
+	require.NoError(t, err)
+
+	execute := func() <-chan apiModel.PlcReadRequestResult {
+		readRequest, err := connection.ReadRequestBuilder().AddTagAddress("value", "%DB1.DBW0:INT").Build()
+		require.NoError(t, err)
+		return readRequest.Execute(t.Context())
+	}
+	first, second := execute(), execute()
+	// Each is answered 700 ms after it was sent: within its read timeout, but the second one is
+	// answered 1400 ms after it was asked for.
+	for range 2 {
+		frame := <-held
+		time.Sleep(700 * time.Millisecond)
+		answer(frame)
+	}
+	for _, results := range []<-chan apiModel.PlcReadRequestResult{first, second} {
+		select {
+		case result := <-results:
+			require.NoError(t, result.GetErr())
+			assert.Equal(t, int16(42), result.GetResponse().GetValue("value").GetInt16())
+		case <-time.After(20 * time.Second):
+			t.Fatal("the read did not complete")
+		}
+	}
+}
+
+// A caller's own deadline wins over read-timeout-ms, also when it is longer.
+func TestReadTimeout_aDeadlineOfTheCallerIsKept(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+	held := make(chan heldFrame, 1)
+	interceptor, answer := holdingFakeS7Plc(t, 1, held)
+	connection, err := connectWithOptions(t, driver, t.Name(), interceptor, map[string][]string{"read-timeout-ms": {"50"}}, 10*time.Second)
+	require.NoError(t, err)
+
+	readRequest, err := connection.ReadRequestBuilder().AddTagAddress("value", "%DB1.DBW0:INT").Build()
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	results := readRequest.Execute(ctx)
+	frame := <-held
+	// Answered well after read-timeout-ms, well before the caller's deadline.
+	time.Sleep(300 * time.Millisecond)
+	answer(frame)
+	select {
+	case result := <-results:
+		require.NoError(t, result.GetErr())
+		assert.Equal(t, int16(42), result.GetResponse().GetValue("value").GetInt16())
+	case <-time.After(20 * time.Second):
+		t.Fatal("the read did not complete")
+	}
+}
+
+// A PLC that never answers the COTP connection request kept a connect without a deadline waiting
+// for the codec's own timeout; the setup waits at most twice read-timeout-ms, as in plc4j.
+func TestReadTimeout_boundsTheConnectionSetup(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+	start := time.Now()
+	_, err := connectWithOptions(t, driver, t.Name(), func(*test.TransportInstance, []byte) {},
+		map[string][]string{"read-timeout-ms": {"100"}}, 0)
+	var timeoutError utils.TimeoutError
+	assert.ErrorAs(t, err, &timeoutError)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
 // The setup communication reply of a PLC that offers 0 parallel jobs (max AMQ callee 0) set the
 // number of concurrent requests of the driver's transaction manager to 0. From then on no read
 // or write of any connection of that driver started; each waited until its context ended.

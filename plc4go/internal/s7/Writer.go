@@ -115,7 +115,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 				continue
 			}
 			m.log.Trace().Int("items", len(sent)).Msg("Send write request")
-			response, err := exchange(ctx, m.log, m.tpduGenerator, m.messageCodec, m.tm, "write",
+			response, err := exchange(ctx, m.log, m.tpduGenerator, m.messageCodec, m.tm, m.driverContext.ReadTimeout, "write",
 				readWriteModel.NewS7ParameterWriteVarRequest(parameterItems),
 				readWriteModel.NewS7PayloadWriteVarRequest(payloadItems))
 			if err != nil {

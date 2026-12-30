@@ -20,7 +20,9 @@
 package s7
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -93,6 +95,7 @@ func TestTheDefaultsAreTheDeclaredOnes(t *testing.T) {
 		remoteDeviceGroup: readWriteModel.DeviceGroup_PG_OR_PC,
 		pduSize:           1024, maxAmqCaller: 8, maxAmqCallee: 8,
 		controllerType: readWriteModel.ControllerType_ANY,
+		readTimeout:    10 * time.Second,
 	}, configuration)
 	assert.Equal(t, "tcp", S7DefaultTransport)
 	assert.Equal(t, map[string][]string{"defaultTcpPort": {"102"}}, S7DefaultPortOptions())
@@ -153,4 +156,44 @@ func TestTheDeviceGroupsAreEncodedIntoTheTsaps(t *testing.T) {
 
 	_, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"cotp.local-device-group": {"os"}})
 	assert.Error(t, err, "the value is written as the specification lists it, as plc4j's Enum.valueOf wants it")
+}
+
+func TestParseFromOptions_readTimeout(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"read-timeout-ms": {"250"}})
+	require.NoError(t, err)
+	assert.Equal(t, 250*time.Millisecond, configuration.readTimeout)
+	driverContext, err := NewDriverContext(configuration)
+	require.NoError(t, err)
+	assert.Equal(t, 250*time.Millisecond, driverContext.ReadTimeout)
+
+	for _, value := range []string{"0", "-1", "x"} {
+		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"read-timeout-ms": {value}})
+		assert.Error(t, err, "read-timeout-ms=%s", value)
+	}
+}
+
+func TestWithReadTimeout(t *testing.T) {
+	t.Run("a context without a deadline gets the read timeout", func(t *testing.T) {
+		ctx, cancel := withReadTimeout(context.Background(), time.Minute)
+		defer cancel()
+		deadline, ok := ctx.Deadline()
+		require.True(t, ok)
+		assert.WithinDuration(t, time.Now().Add(time.Minute), deadline, 5*time.Second)
+	})
+	t.Run("the deadline of the caller is kept", func(t *testing.T) {
+		callerCtx, callerCancel := context.WithTimeout(context.Background(), time.Hour)
+		defer callerCancel()
+		callerDeadline, _ := callerCtx.Deadline()
+		ctx, cancel := withReadTimeout(callerCtx, time.Minute)
+		defer cancel()
+		deadline, ok := ctx.Deadline()
+		require.True(t, ok)
+		assert.Equal(t, callerDeadline, deadline)
+	})
+	t.Run("no read timeout sets no deadline", func(t *testing.T) {
+		ctx, cancel := withReadTimeout(context.Background(), 0)
+		defer cancel()
+		_, ok := ctx.Deadline()
+		assert.False(t, ok)
+	})
 }

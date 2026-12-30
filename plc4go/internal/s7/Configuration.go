@@ -20,6 +20,9 @@
 package s7
 
 import (
+	"context"
+	"time"
+
 	"github.com/rs/zerolog"
 
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/s7/readwrite/model"
@@ -39,6 +42,8 @@ type Configuration struct {
 	maxAmqCaller      uint16
 	maxAmqCallee      uint16
 	controllerType    readWriteModel.ControllerType
+	// readTimeout bounds how long a single request waits for its response.
+	readTimeout time.Duration
 }
 
 // ParseFromOptions reads the connection options out of a parsed connection string.
@@ -92,5 +97,22 @@ func configurationFrom(parsed S7Options) (Configuration, error) {
 		maxAmqCaller:      parsed.MaxAmqCaller,
 		maxAmqCallee:      parsed.MaxAmqCallee,
 		controllerType:    controllerType,
+		readTimeout:       parsed.ReadTimeout,
 	}, nil
+}
+
+// withReadTimeout bounds a single request by read-timeout-ms. The codec turns the deadline of the
+// context it is handed into the lifetime of its expectation (spi/default.defaultCodec.expect), so a
+// deadline is all it takes to time a request out; a caller who brought a deadline of their own keeps
+// it, as in the modbus driver. The returned cancel function has to be called once a result has been
+// delivered: it releases the timer and tells the codec to drop the expectation if one is still
+// registered.
+func withReadTimeout(ctx context.Context, readTimeout time.Duration) (context.Context, context.CancelFunc) {
+	if readTimeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, readTimeout)
 }

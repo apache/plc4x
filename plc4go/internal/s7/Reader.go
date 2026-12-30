@@ -88,7 +88,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 				requestItems[i] = readWriteModel.NewS7VarRequestParameterItemAddress(item.address)
 			}
 			m.log.Trace().Int("items", len(chunk)).Msg("Send read request")
-			response, err := exchange(ctx, m.log, m.tpduGenerator, m.messageCodec, m.tm, "read",
+			response, err := exchange(ctx, m.log, m.tpduGenerator, m.messageCodec, m.tm, m.driverContext.ReadTimeout, "read",
 				readWriteModel.NewS7ParameterReadVarRequest(requestItems), nil)
 			if err != nil {
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(readRequest, nil, err))

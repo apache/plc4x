@@ -176,11 +176,16 @@ func (c *Connection) Connect(ctx context.Context) error {
 }
 
 func (c *Connection) setupConnection(ctx context.Context) error {
+	// The COTP connection and the S7 setup together wait at most twice read-timeout-ms, as in
+	// plc4j, unless ctx brings a deadline of its own. The SZL probe after them is bounded per
+	// request (sendUserData), so it gets the connection's own ctx.
+	setupCtx, cancelSetup := withReadTimeout(ctx, 2*c.driverContext.ReadTimeout)
+	defer cancelSetup()
 	c.log.Debug().Msg("Sending COTP Connection Request")
 	// Open the session on ISO Transport Protocol first.
 	cotpConnectionResult := make(chan readWriteModel.COTPPacketConnectionResponse, 1)
 	cotpConnectionErrorChan := make(chan error, 1)
-	if err := c.messageCodec.SendRequest(ctx, "setup_connection", readWriteModel.NewTPKTPacket(c.createCOTPConnectionRequest()), func(message spi.Message) bool {
+	if err := c.messageCodec.SendRequest(setupCtx, "setup_connection", readWriteModel.NewTPKTPacket(c.createCOTPConnectionRequest()), func(message spi.Message) bool {
 		tpktPacket := message.(readWriteModel.TPKTPacket)
 		if tpktPacket == nil {
 			return false
@@ -208,7 +213,7 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 		// Send an S7 login message.
 		s7ConnectionResult := make(chan readWriteModel.S7ParameterSetupCommunication, 1)
 		s7ConnectionErrorChan := make(chan error, 1)
-		if err := c.messageCodec.SendRequest(ctx, "setup_connection_connection_request", c.createS7ConnectionRequest(cotpPacketConnectionResponse), func(message spi.Message) bool {
+		if err := c.messageCodec.SendRequest(setupCtx, "setup_connection_connection_request", c.createS7ConnectionRequest(cotpPacketConnectionResponse), func(message spi.Message) bool {
 			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
 			if !ok {
 				return false
@@ -330,8 +335,10 @@ func (c *Connection) trySzlProbe(ctx context.Context, szlId readWriteModel.SzlId
 }
 
 // sendUserData sends a single S7 UserData request and waits (blocking) for the response
-// with the matching tpdu reference.
+// with the matching tpdu reference, at most read-timeout-ms unless ctx brings a deadline of its own.
 func (c *Connection) sendUserData(ctx context.Context, tpduId uint16, request readWriteModel.TPKTPacket, interactionInfo string) (readWriteModel.S7Message, error) {
+	ctx, cancelRequest := withReadTimeout(ctx, c.driverContext.ReadTimeout)
+	defer cancelRequest()
 	resultChan := make(chan readWriteModel.S7Message, 1)
 	errChan := make(chan error, 1)
 	if err := c.messageCodec.SendRequest(ctx, interactionInfo, request, func(message spi.Message) bool {
@@ -430,6 +437,9 @@ func (c *Connection) Ping(ctx context.Context) error {
 	if !c.IsConnected() {
 		return errors.New("not connected")
 	}
+	// The ping waits at most read-timeout-ms, as every other exchange.
+	ctx, cancelPing := withReadTimeout(ctx, c.driverContext.ReadTimeout)
+	defer cancelPing()
 	tpduId := c.tpduGenerator.getAndIncrement()
 	pingRequest := newClass0DataTPKT(
 		readWriteModel.NewS7MessageRequest(
