@@ -71,12 +71,14 @@ func generateCertificate() (*CertificateKeyPair, error) {
 		NotAfter:              time.Now().AddDate(25, 0, 0),
 		IsCA:                  false,
 		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
-		SubjectKeyId:          subjectKeyId[:],
-		AuthorityKeyId:        subjectKeyId[:],
-		URIs:                  []*url.URL{applicationUri},
-		SignatureAlgorithm:    x509.SHA256WithRSA,
+		// A self-signed application instance certificate signs itself: OPC UA (Part 6, 6.2.2) asks
+		// for keyCertSign then, and a server refuses it without (Bad_CertificateUseNotAllowed).
+		KeyUsage:           x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment | x509.KeyUsageCertSign,
+		ExtKeyUsage:        []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
+		SubjectKeyId:       subjectKeyId[:],
+		AuthorityKeyId:     subjectKeyId[:],
+		URIs:               []*url.URL{applicationUri},
+		SignatureAlgorithm: x509.SHA256WithRSA,
 	}
 	if hostname, err := os.Hostname(); err == nil && hostname != "" {
 		template.DNSNames = []string{hostname}

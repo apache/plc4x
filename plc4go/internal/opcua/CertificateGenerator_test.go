@@ -45,7 +45,7 @@ func TestGenerateCertificate(t *testing.T) {
 	assert.NoError(t, parsed.CheckSignature(parsed.SignatureAlgorithm, parsed.RawTBSCertificate, parsed.Signature), "self-signed")
 	assert.Equal(t, x509.SHA256WithRSA, parsed.SignatureAlgorithm)
 	assert.False(t, parsed.IsCA)
-	assert.Zero(t, parsed.KeyUsage&x509.KeyUsageCertSign)
+	assert.NotZero(t, parsed.KeyUsage&x509.KeyUsageCertSign, "self-signed: a server refuses it without")
 	assert.NotZero(t, parsed.KeyUsage&x509.KeyUsageDigitalSignature)
 	assert.NotZero(t, parsed.KeyUsage&x509.KeyUsageKeyEncipherment)
 	require.Len(t, parsed.URIs, 1)
