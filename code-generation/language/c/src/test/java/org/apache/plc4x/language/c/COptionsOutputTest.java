@@ -128,6 +128,22 @@ class COptionsOutputTest {
     }
 
     @Test
+    void endsEveryLineWithLfOnEveryPlatform() throws Exception {
+        String header = generate("""
+            [languages plc4j plc4c]
+            [options demo default-transport tcp
+                [option 'a' int default '1' doc 'A.' [not-in plc4c reason 'no options']]
+                [transport tcp port '502']
+            ]
+            """);
+
+        // The header is checked in: it must not depend on the line separator of the platform it is generated on.
+        assertFalse(header.contains("\r"), () -> "the header has a CR line break (line.separator is "
+            + System.lineSeparator().replace("\r", "\\r").replace("\n", "\\n") + "):\n" + header);
+        assertTrue(header.endsWith("#endif  // PLC4C_DEMO_PROTO_OPTIONS_H_\n"), header);
+    }
+
+    @Test
     void aDriverWithoutDefaultTransportHasNone() throws Exception {
         String header = generate("""
             [languages plc4j plc4c]

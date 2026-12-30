@@ -194,13 +194,14 @@ public abstract class FreemarkerLanguageOutput implements LanguageOutput {
                 throw new GenerationException("Unable to create output directory " + outputFile.getParent());
             }
 
-            // Output the rest to that file
+            // Output the rest to that file. The generated code is checked in, so it ends its lines with LF on every
+            // platform, not with the line separator of the one it is generated on (CRLF on Windows).
             try (BufferedWriter outputFileWriter = Files.newBufferedWriter(
                 outputFile.toPath(), StandardCharsets.UTF_8)) {
                 String line;
                 while ((line = input.readLine()) != null) {
                     outputFileWriter.write(line);
-                    outputFileWriter.newLine();
+                    outputFileWriter.write('\n');
                 }
                 outputFileWriter.flush();
             }
