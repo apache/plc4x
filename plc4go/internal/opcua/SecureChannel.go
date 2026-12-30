@@ -211,6 +211,16 @@ func (s *SecureChannel) goWithRecover(connection *Connection, errChan chan error
 	})
 }
 
+// binaryPayload is the content of the payload of a message the codec parsed (it parses the payload
+// as binary). The content is in the payload of the message, not in the message itself.
+func binaryPayload(payload readWriteModel.Payload) ([]byte, error) {
+	content, ok := payload.(readWriteModel.BinaryPayload)
+	if !ok {
+		return nil, errors.Errorf("unexpected payload %T", payload)
+	}
+	return content.GetPayload(), nil
+}
+
 func (s *SecureChannel) submit(ctx context.Context, codec *MessageCodec, errorDispatcher func(err error), consumer func(opcuaResponse []byte), buffer utils.WriteBufferByteBased) {
 	transactionId := s.channelTransactionManager.getTransactionIdentifier()
 
@@ -270,7 +280,12 @@ func (s *SecureChannel) submit(ctx context.Context, codec *MessageCodec, errorDi
 				s.log.Debug().Int32("requestId", requestId).Int32("transactionId", transactionId).Msg("Not relevant")
 				return false
 			} else {
-				messageBuffer = opcuaResponse.(readWriteModel.BinaryPayload).GetPayload()
+				payload, err := binaryPayload(opcuaResponse.GetMessage())
+				if err != nil {
+					s.log.Debug().Err(err).Msg("Not relevant")
+					return false
+				}
+				messageBuffer = payload
 				if !(s.senderSequenceNumber.Add(1) == (opcuaResponse.GetMessage().GetSequenceHeader().GetSequenceNumber())) {
 					s.log.Error().
 						Int32("senderSequenceNumber", s.senderSequenceNumber.Load()).
@@ -483,7 +498,12 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 				connection.fireConnectionError(err, errChan)
 				return nil
 			}
-			readBuffer := utils.NewReadBufferByteBased(opcuaOpenResponse.(readWriteModel.BinaryPayload).GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+			payload, err := binaryPayload(opcuaOpenResponse.GetMessage())
+			if err != nil {
+				connection.fireConnectionError(err, errChan)
+				return nil
+			}
+			readBuffer := utils.NewReadBufferByteBased(payload, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 			extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
 			if err != nil {
 				return errors.Wrap(err, "error parsing")
@@ -1127,7 +1147,11 @@ func (s *SecureChannel) keepAlive() {
 						s.log.Error().Err(err).Msg("the renewed secure channel is not adopted")
 						return err
 					}
-					readBuffer := utils.NewReadBufferByteBased(opcuaOpenResponse.(readWriteModel.BinaryPayload).GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+					payload, err := binaryPayload(opcuaOpenResponse.GetMessage())
+					if err != nil {
+						return err
+					}
+					readBuffer := utils.NewReadBufferByteBased(payload, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 					extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
 					if err != nil {
 						return errors.Wrap(err, "error parsing")

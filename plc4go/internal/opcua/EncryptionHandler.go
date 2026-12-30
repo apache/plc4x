@@ -130,15 +130,19 @@ func (h *EncryptionHandler) decodeMessage(ctx context.Context, pdu readWriteMode
 	case "None":
 		return pdu, nil
 	case "Basic256Sha256":
-		var message []byte
+		var payload readWriteModel.Payload
 		switch pduMessage := pdu.GetMessage().(type) {
 		case readWriteModel.OpcuaOpenResponse:
-			message = pduMessage.(readWriteModel.BinaryPayload).GetPayload()
+			payload = pduMessage.GetMessage()
 		case readWriteModel.OpcuaMessageResponse:
-			message = pduMessage.(readWriteModel.BinaryPayload).GetPayload()
+			payload = pduMessage.GetMessage()
 		default:
 			h.log.Trace().Type("pdu", pdu).Msg("unhandled type")
 			return pdu, nil
+		}
+		message, err := binaryPayload(payload)
+		if err != nil {
+			return nil, err
 		}
 		encryptedLength := int(pdu.GetLengthInBytes(ctx))
 		encryptedMessageLength := len(message) + 8
