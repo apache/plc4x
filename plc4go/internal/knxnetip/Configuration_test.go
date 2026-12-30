@@ -54,7 +54,7 @@ func TestParseFromOptions_everyOption(t *testing.T) {
 		"connection-type":          {"busmonitor"},
 		"request-timeout-ms":       {"2500"},
 		"nat-mode":                 {"true"},
-		"buildingKey":              {"0a0b0c0d"},
+		"building-key":             {"0a0b0c0d"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, uint8(2), configuration.groupAddressNumLevels)
@@ -77,6 +77,8 @@ func TestParseFromOptions_refusesWhatAnOptionDoesNotTake(t *testing.T) {
 		"nat-mode not a boolean":                {"nat-mode": {"maybe"}},
 		"nat-mode 1":                            {"nat-mode": {"1"}},
 		"nat-mode t":                            {"nat-mode": {"t"}},
+		"building-key not hex":                  {"building-key": {"secret"}},
+		"building-key odd length":               {"building-key": {"0a0"}},
 		"buildingKey not hex":                   {"buildingKey": {"secret"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -94,12 +96,12 @@ func TestParseFromOptions_reportsAnOptionNothingReads(t *testing.T) {
 	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
 		"knxproj-file-path": {"/tmp/x.knxproj"},
 		"traceEnabled":      {"true"},
-		"buildingKey":       {"0a0b0c0d"},
+		"building-key":      {"0a0b0c0d"},
 	})
 	require.NoError(t, err)
 	assert.Contains(t, logged.String(), "knxproj-file-path")
 	assert.NotContains(t, logged.String(), "traceEnabled")
-	assert.NotContains(t, logged.String(), "buildingKey")
+	assert.NotContains(t, logged.String(), "building-key")
 }
 
 // The driver refuses a connection string with a bad option before it opens anything.
@@ -130,17 +132,52 @@ func TestEveryDeclaredConnectionTypeIsKnown(t *testing.T) {
 	}
 }
 
-// Options that come after a refused one are not reported as unknown on top of the refusal.
+// Declared options that come after a refused one, building-key among them, are not reported as unknown on
+// top of the refusal.
 func TestParseFromOptions_aRefusedValueDoesNotMakeBuildingKeyUnknown(t *testing.T) {
 	var logged bytes.Buffer
 	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
 		"group-address-num-levels": {"7"},
+		"building-key":             {"0a0b0c0d"},
 		"buildingKey":              {"0a0b0c0d"},
 		"traceEnabled":             {"true"},
 	})
 	require.Error(t, err)
-	assert.NotContains(t, logged.String(), "buildingKey")
+	assert.NotContains(t, logged.String(), "not known")
 	assert.NotContains(t, logged.String(), "traceEnabled")
+}
+
+// buildingKey is the spelling plc4go read before knxnetip.options declared building-key. It still works,
+// with a warning that names building-key and does not show the key.
+func TestParseFromOptions_legacyBuildingKeySpelling(t *testing.T) {
+	var logged bytes.Buffer
+	options := map[string][]string{"buildingKey": {"0a0b0c0d"}}
+	configuration, err := ParseFromOptions(zerolog.New(&logged), options)
+	require.NoError(t, err)
+	assert.Equal(t, []byte{0x0a, 0x0b, 0x0c, 0x0d}, configuration.buildingKey)
+	assert.Contains(t, logged.String(), "deprecated")
+	assert.Contains(t, logged.String(), "building-key")
+	assert.NotContains(t, logged.String(), "not known")
+	assert.NotContains(t, logged.String(), "0a0b0c0d")
+	assert.Equal(t, map[string][]string{"buildingKey": {"0a0b0c0d"}}, options, "the caller's map is left as it is")
+}
+
+// When both spellings are given, buildingKey wins, as the old spellings of the ads driver do.
+func TestParseFromOptions_legacyBuildingKeyWinsWhenBothAreGiven(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"buildingKey":  {"0a0b"},
+		"building-key": {"0c0d"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []byte{0x0a, 0x0b}, configuration.buildingKey)
+}
+
+// A key that is not hex is refused without quoting it: the option is secret.
+func TestParseFromOptions_aBadBuildingKeyIsNotQuoted(t *testing.T) {
+	_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"building-key": {"zz-secret"}})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "z")
+	assert.NotContains(t, err.Error(), "secret")
 }
 
 // The layer's own name and spaces around the value were accepted before the options were generated;

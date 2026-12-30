@@ -395,6 +395,13 @@ Incompatible changes
   will be removed. request-timeout-ms ends at 2147483647 ms (about
   25 days), as in plc4j; plc4go took up to 4294967295 before.
 
+- plc4go KNXnet/IP: the key a browse authenticates at a device
+  with is the option building-key, declared in knxnetip.options.
+  buildingKey, its old name, still works, logs a deprecation
+  warning and will be removed; when both are given, buildingKey
+  wins. A key that is not hex is refused, as before, without
+  quoting it; an empty key now means no key.
+
 Bug Fixes
 ---------
 

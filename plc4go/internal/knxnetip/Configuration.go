@@ -50,7 +50,7 @@ type Configuration struct {
 
 // DefaultConfiguration is a connection without any options set.
 func DefaultConfiguration() Configuration {
-	configuration, err := parseConfiguration(spiOptions.NewOptionReader(zerolog.Nop(), nil), nil)
+	configuration, err := parseConfiguration(spiOptions.NewOptionReader(zerolog.Nop(), nil))
 	if err != nil {
 		// The defaults come from knxnetip.options, and TestParseFromOptions_defaults holds them to being valid.
 		panic(err)
@@ -63,60 +63,81 @@ func DefaultConfiguration() Configuration {
 //
 // What the options are called, their types, ranges and defaults is declared in knxnetip.options and read
 // by the generated ParseKnxnetIpOptions (knxnetip_options.go). What is left here is what the
-// specification cannot say: the TUNNEL_ spelling of connection-type, and buildingKey.
+// specification cannot say: the old spellings this driver took (the TUNNEL_ spelling of connection-type,
+// buildingKey for building-key) and the hex of building-key.
 func ParseFromOptions(localLog zerolog.Logger, options map[string][]string) (Configuration, error) {
-	reader := spiOptions.NewOptionReader(localLog, withLegacyConnectionType(localLog, options))
+	reader := spiOptions.NewOptionReader(localLog, withLegacySpellings(localLog, options))
 	// Deferred, so no return path can skip it.
 	defer reader.ReportUnknown("knxnet-ip")
-	return parseConfiguration(reader, options)
+	return parseConfiguration(reader)
 }
 
 // configurationOf is the configuration of the given options, or the defaults when they do not parse.
 // The driver refuses such options before it makes a connection (ParseFromOptions in GetConnection),
 // so the defaults only stand in for a Connection that was made without the driver.
 func configurationOf(options map[string][]string) Configuration {
-	reader := spiOptions.NewOptionReader(zerolog.Nop(), withLegacyConnectionType(zerolog.Nop(), options))
-	configuration, err := parseConfiguration(reader, options)
+	reader := spiOptions.NewOptionReader(zerolog.Nop(), withLegacySpellings(zerolog.Nop(), options))
+	configuration, err := parseConfiguration(reader)
 	if err != nil {
 		return DefaultConfiguration()
 	}
 	return configuration
 }
 
-// withLegacyConnectionType is the options with a connection-type written as this driver also took it,
-// the layer's own name (TUNNEL_RAW) or with spaces around it, rewritten to the declared value (RAW).
-// plc4j never took these spellings, and the options specification has no aliases, so they are kept
-// here: a connection string that uses one still means what it meant, with a warning that names the
-// declared spelling. The caller's map is left as it is.
-func withLegacyConnectionType(localLog zerolog.Logger, options map[string][]string) map[string][]string {
-	values := options["connection-type"]
-	if len(values) == 0 {
-		return options
+// legacyBuildingKey is the camel-case spelling of building-key this driver read before knxnetip.options
+// declared the option. plc4j never read it.
+const legacyBuildingKey = "buildingKey"
+
+// withLegacySpellings is the options with what this driver also took rewritten to the declared spelling,
+// each with a warning that names it: a connection-type written as the layer's own name (TUNNEL_RAW) or with
+// spaces around it becomes the declared value (RAW), and buildingKey becomes building-key. plc4j never took
+// these spellings, and the options specification has no aliases, so they are kept here: a connection string
+// that uses one still means what it meant. When buildingKey and building-key are both given, buildingKey
+// wins, as the old spellings of the ads driver do. The caller's map is left as it is.
+func withLegacySpellings(localLog zerolog.Logger, options map[string][]string) map[string][]string {
+	result, copied := options, false
+	copyOnce := func() {
+		if copied {
+			return
+		}
+		result, copied = make(map[string][]string, len(options)), true
+		for key, value := range options {
+			result[key] = value
+		}
 	}
-	declared := strings.TrimSpace(values[0])
-	if len(declared) > len("TUNNEL_") && strings.EqualFold(declared[:len("TUNNEL_")], "TUNNEL_") {
-		declared = declared[len("TUNNEL_"):]
+	if values := options["connection-type"]; len(values) > 0 {
+		declared := strings.TrimSpace(values[0])
+		if len(declared) > len("TUNNEL_") && strings.EqualFold(declared[:len("TUNNEL_")], "TUNNEL_") {
+			declared = declared[len("TUNNEL_"):]
+		}
+		if declared != values[0] {
+			localLog.Warn().Str("option", "connection-type").Str("value", values[0]).Str("use", declared).
+				Msg("This spelling of the value is deprecated and will be removed; plc4j does not read it")
+			copyOnce()
+			result["connection-type"] = append([]string{declared}, values[1:]...)
+		}
 	}
-	if declared == values[0] {
-		return options
+	if values, ok := options[legacyBuildingKey]; ok {
+		// The key itself is never logged: the option is secret.
+		localLog.Warn().Str("option", legacyBuildingKey).Str("use", "building-key").
+			Msg("This spelling of the option is deprecated and will be removed")
+		copyOnce()
+		result["building-key"] = values
+		delete(result, legacyBuildingKey)
 	}
-	localLog.Warn().Str("option", "connection-type").Str("value", values[0]).Str("use", declared).
-		Msg("This spelling of the value is deprecated and will be removed; plc4j does not read it")
-	result := make(map[string][]string, len(options))
-	for key, value := range options {
-		result[key] = value
-	}
-	result["connection-type"] = append([]string{declared}, values[1:]...)
 	return result
 }
 
-func parseConfiguration(reader *spiOptions.OptionReader, options map[string][]string) (Configuration, error) {
-	// traceEnabled is read where the connection is made, as in every driver. buildingKey is read below,
-	// after the declared options; ignored first, so a bad value of a declared option does not get it
-	// reported as unknown.
-	reader.Ignore("traceEnabled", "buildingKey")
+func parseConfiguration(reader *spiOptions.OptionReader) (Configuration, error) {
+	// traceEnabled is read where the connection is made, as in every driver.
+	reader.Ignore("traceEnabled")
 	parsed, err := ParseKnxnetIpOptions(reader)
 	if err != nil {
+		// The generated parser stops at the value it refuses; the declared options after it were not
+		// read, and reporting them as not known on top of the refusal would be wrong.
+		for _, declaration := range KnxnetIpOptionsDeclarations {
+			reader.Ignore(declaration.Name)
+		}
 		return Configuration{}, err
 	}
 	configuration := Configuration{
@@ -136,12 +157,12 @@ func parseConfiguration(reader *spiOptions.OptionReader, options map[string][]st
 		// TestEveryDeclaredConnectionTypeIsKnown checks.
 		return Configuration{}, errors.Errorf("connection-type %s has no tunnel layer", parsed.ConnectionType)
 	}
-	// buildingKey is a spelling only this driver has, which the options specification cannot declare
-	// (its names are lower case, words separated by '-'); it is read here until it is renamed.
-	if values := options["buildingKey"]; len(values) > 0 {
-		buildingKey, err := hex.DecodeString(values[0])
+	// building-key is a string in the specification; the key is its hex.
+	if parsed.BuildingKey != "" {
+		buildingKey, err := hex.DecodeString(parsed.BuildingKey)
 		if err != nil {
-			return Configuration{}, errors.Wrap(err, "buildingKey must be written in hex")
+			// Not wrapped: hex's error quotes the byte it refused, and the key is secret.
+			return Configuration{}, errors.New("building-key (or buildingKey) must be written in hex, two digits per byte")
 		}
 		configuration.buildingKey = buildingKey
 	}

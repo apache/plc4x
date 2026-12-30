@@ -52,11 +52,15 @@ type KnxnetIpOptions struct {
 	// NatMode is nat-mode.
 	// Use the NAT mode of KNXnet/IP: the requests name 0.0.0.0:0 as the client's endpoint, so the gateway answers to the address and port they came from instead of the client's local address. Needed when a NAT router sits between the client and the gateway.
 	NatMode bool
+
+	// BuildingKey is building-key.
+	// Key, written in hex, that a browse authenticates at a device with before it reads the device's tables.
+	BuildingKey string
 }
 
 // String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
 func (o KnxnetIpOptions) String() string {
-	return fmt.Sprintf("KnxnetIpOptions{GroupAddressNumLevels: %v, ConnectionType: %v, RequestTimeout: %v, NatMode: %v}", o.GroupAddressNumLevels, o.ConnectionType, o.RequestTimeout, o.NatMode)
+	return fmt.Sprintf("KnxnetIpOptions{GroupAddressNumLevels: %v, ConnectionType: %v, RequestTimeout: %v, NatMode: %v, BuildingKey: <redacted>}", o.GroupAddressNumLevels, o.ConnectionType, o.RequestTimeout, o.NatMode)
 }
 
 // DefaultKnxnetIpOptions are the options of a knxnet-ip connection string that sets none.
@@ -100,6 +104,9 @@ func ParseKnxnetIpOptions(reader *spiOptions.OptionReader) (KnxnetIpOptions, err
 		}
 		result.NatMode = parsed
 	}
+	if value := reader.Get("building-key"); value != "" {
+		result.BuildingKey = value
+	}
 	return result, nil
 }
 
@@ -112,6 +119,7 @@ var KnxnetIpOptionsDeclarations = []spiOptions.Declaration{
 	{Name: "connection-type", Type: "string", Default: "LINK_LAYER"},
 	{Name: "request-timeout-ms", Type: "duration", Default: "10000"},
 	{Name: "nat-mode", Type: "boolean", Default: "false"},
+	{Name: "building-key", Type: "string", Secret: true},
 }
 
 // KnxnetIpDefaultTransport is the transport a knxnet-ip connection string that names none uses.
