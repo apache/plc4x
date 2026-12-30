@@ -162,7 +162,7 @@ func (m *_PascalString) GetStringLength() int32 {
 	_ = ctx
 	stringValue := m.GetStringValue()
 	_ = stringValue
-	return int32(PascalLengthToUtf8Length(ctx, Utf8LengthToPascalLength(ctx, (*m.GetStringValue()))))
+	return int32(PascalLengthToUtf8Length(ctx, Utf8LengthToPascalLength(ctx, (m.GetStringValue()))))
 }
 
 ///////////////////////
@@ -274,7 +274,7 @@ func (m *_PascalString) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	if pushErr := writeBuffer.PushContext("PascalString"); pushErr != nil {
 		return errors.Wrap(pushErr, "Error pushing for PascalString")
 	}
-	sLength := int32(Utf8LengthToPascalLength(ctx, (*m.GetStringValue())))
+	sLength := int32(Utf8LengthToPascalLength(ctx, (m.GetStringValue())))
 	if err := WriteImplicitField(ctx, "sLength", sLength, WriteSignedInt(writeBuffer, 32)); err != nil {
 		return errors.Wrap(err, "Error serializing 'sLength' field")
 	}

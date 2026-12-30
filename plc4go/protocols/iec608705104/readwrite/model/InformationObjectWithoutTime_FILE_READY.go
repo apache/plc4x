@@ -84,6 +84,7 @@ func NewInformationObjectWithoutTime_FILE_READY(address uint32, nof NameOfFile, 
 		Frq:                                  frq,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

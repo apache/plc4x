@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_INTEGRATED_TOTALS(address uint32, bcr Binar
 		Bcr:                                  bcr,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

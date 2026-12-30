@@ -81,6 +81,7 @@ func NewInformationObjectWithTreeByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NU
 		Cp24Time2a: cp24Time2a,
 	}
 	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime)._SubType = _result
+	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

@@ -91,6 +91,7 @@ func NewInformationObjectWithSevenByteTime_PACKED_OUTPUT_CIRCUIT_INFORMATION_OF_
 		Cp56Time2a: cp56Time2a,
 	}
 	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime)._SubType = _result
+	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

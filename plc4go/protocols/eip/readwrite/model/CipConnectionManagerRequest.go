@@ -154,6 +154,7 @@ func NewCipConnectionManagerRequest(classSegment PathSegment, instanceSegment Pa
 		ConnectionPaths:           connectionPaths,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

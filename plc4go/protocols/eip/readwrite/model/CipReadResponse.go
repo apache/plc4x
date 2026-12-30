@@ -65,6 +65,7 @@ func NewCipReadResponse(status uint8, extStatus []uint16, data CIPData) *_CipRea
 		Data:                       data,
 	}
 	_result.CipServiceResponseContract.(*_CipServiceResponse)._SubType = _result
+	_result.CipServiceResponseContract.(*_CipServiceResponse).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

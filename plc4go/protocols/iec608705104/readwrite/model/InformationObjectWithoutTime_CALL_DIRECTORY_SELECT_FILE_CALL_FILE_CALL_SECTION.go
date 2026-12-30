@@ -84,6 +84,7 @@ func NewInformationObjectWithoutTime_CALL_DIRECTORY_SELECT_FILE_CALL_FILE_CALL_S
 		Scq:                                  scq,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

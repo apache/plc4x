@@ -91,6 +91,7 @@ func NewInformationObjectWithoutTime_LAST_SECTION_LAST_SEGMENT(address uint32, n
 		Chs:                                  chs,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

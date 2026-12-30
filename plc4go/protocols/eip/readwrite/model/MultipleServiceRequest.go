@@ -73,6 +73,7 @@ func NewMultipleServiceRequest(data Services) *_MultipleServiceRequest {
 		Data:                      data,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

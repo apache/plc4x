@@ -24,11 +24,14 @@ import (
 	"strconv"
 )
 
-func Utf8LengthToPascalLength(_ context.Context, stringValue string) int32 {
-	if stringValue == "" {
+// Utf8LengthToPascalLength is the length a PascalString writes for its value: -1 for a null
+// string (nil, no value at all), otherwise the number of UTF-8 bytes - 0 for an empty string, which
+// is a value and distinct from null. plc4j's helper does the same.
+func Utf8LengthToPascalLength(_ context.Context, stringValue *string) int32 {
+	if stringValue == nil {
 		return -1
 	}
-	return int32(len(stringValue))
+	return int32(len(*stringValue))
 }
 
 func PascalLengthToUtf8Length(_ context.Context, slength int32) int32 {

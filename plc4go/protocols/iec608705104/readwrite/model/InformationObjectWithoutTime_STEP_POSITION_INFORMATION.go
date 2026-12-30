@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_STEP_POSITION_INFORMATION(address uint32, v
 		Qds:                                  qds,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

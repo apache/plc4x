@@ -81,6 +81,7 @@ func NewInformationObjectWithSevenByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_N
 		Cp56Time2a: cp56Time2a,
 	}
 	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime)._SubType = _result
+	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

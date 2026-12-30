@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_BITSTRING_OF_32_BIT(address uint32, bsi Bin
 		Qds:                                  qds,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

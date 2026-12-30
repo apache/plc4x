@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_RESET_PROCESS_COMMAND(address uint32, qrp Q
 		Qrp:                                  qrp,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

@@ -69,6 +69,7 @@ func NewCipReadRequest(tag []byte, elementNb uint16) *_CipReadRequest {
 		ElementNb:                 elementNb,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

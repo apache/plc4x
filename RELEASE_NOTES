@@ -72,6 +72,13 @@ Bug Fixes
   such an array in an optional field still leaves the field
   absent. In plc4j a length above the int range is no longer
   narrowed to int before use.
+- plc4go OPC UA: serializing a request header panicked, as
+  every request header carries a null audit entry id and an
+  empty additional header: a null string, and a message built in
+  code two levels below its base type (also in EIP and
+  IEC 60870-5-104), were dereferenced as nil. Both serialize
+  now. An empty string is written with length 0 and a null one
+  with length -1, as in plc4j; an empty one was written as null.
 
 - plc4c: an array whose end is given by a length in bytes (the
   Modbus file record items, the S7 COTP parameters) or by a

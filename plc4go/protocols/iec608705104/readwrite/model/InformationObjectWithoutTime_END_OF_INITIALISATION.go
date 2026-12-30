@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_END_OF_INITIALISATION(address uint32, coi C
 		Coi:                                  coi,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

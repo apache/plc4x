@@ -77,6 +77,7 @@ func NewCipWriteRequest(tag []byte, dataType CIPDataTypeCode, elementNb uint16, 
 		Data:                      data,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

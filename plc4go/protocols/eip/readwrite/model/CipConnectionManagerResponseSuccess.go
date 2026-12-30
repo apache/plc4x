@@ -99,6 +99,8 @@ func NewCipConnectionManagerResponseSuccess(status uint8, extStatus []uint16, ot
 		Reply:                                reply,
 	}
 	_result.CipConnectionManagerResponseContract.(*_CipConnectionManagerResponse)._SubType = _result
+	_result.CipConnectionManagerResponseContract.(*_CipConnectionManagerResponse).CipServiceResponseContract.(*_CipServiceResponse)._SubType = _result
+	_result.CipConnectionManagerResponseContract.(*_CipConnectionManagerResponse).CipServiceResponseContract.(*_CipServiceResponse).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

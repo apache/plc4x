@@ -84,6 +84,7 @@ func NewInformationObjectWithSevenByteTime_BITSTRING_OF_32_BIT(address uint32, b
 		Cp56Time2a: cp56Time2a,
 	}
 	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime)._SubType = _result
+	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

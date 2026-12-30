@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_BITSTRING_32_BIT_COMMAND(address uint32, bs
 		Bsi:                                  bsi,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

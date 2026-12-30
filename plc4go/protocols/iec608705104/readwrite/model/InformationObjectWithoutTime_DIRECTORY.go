@@ -91,6 +91,7 @@ func NewInformationObjectWithoutTime_DIRECTORY(address uint32, nof NameOfFile, l
 		Cp56Time2a:                           cp56Time2a,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

@@ -59,6 +59,7 @@ func NewSetAttributeAllResponse(status uint8, extStatus []uint16) *_SetAttribute
 		CipServiceResponseContract: NewCipServiceResponse(status, extStatus),
 	}
 	_result.CipServiceResponseContract.(*_CipServiceResponse)._SubType = _result
+	_result.CipServiceResponseContract.(*_CipServiceResponse).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

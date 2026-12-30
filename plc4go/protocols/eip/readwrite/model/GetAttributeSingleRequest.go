@@ -82,6 +82,7 @@ func NewGetAttributeSingleRequest(classSegment PathSegment, instanceSegment Path
 		AttributeSegment:          attributeSegment,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

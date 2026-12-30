@@ -74,6 +74,7 @@ func NewInformationObjectWithoutTime_PARAMETER_OF_MEASURED_VALUES_SHORT_FLOATING
 		Qpm:                                  qpm,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

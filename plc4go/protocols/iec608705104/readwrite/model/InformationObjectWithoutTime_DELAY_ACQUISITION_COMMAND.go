@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_DELAY_ACQUISITION_COMMAND(address uint32, c
 		Cp16Time2a:                           cp16Time2a,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

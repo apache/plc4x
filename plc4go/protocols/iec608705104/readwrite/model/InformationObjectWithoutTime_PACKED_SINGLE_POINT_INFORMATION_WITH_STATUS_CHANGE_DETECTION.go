@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_PACKED_SINGLE_POINT_INFORMATION_WITH_STATUS
 		Qds:                                  qds,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

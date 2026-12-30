@@ -77,6 +77,7 @@ func NewInformationObjectWithTreeByteTime_EVENT_OF_PROTECTION_EQUIPMENT(address 
 		Cp24Time2a: cp24Time2a,
 	}
 	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime)._SubType = _result
+	_result.InformationObjectWithTreeByteTimeContract.(*_InformationObjectWithTreeByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

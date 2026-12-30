@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_SINGLE_POINT_INFORMATION(address uint32, si
 		Siq:                                  siq,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

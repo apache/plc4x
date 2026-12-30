@@ -84,6 +84,7 @@ func NewInformationObjectWithoutTime_ACK_FILE_ACK_SECTION(address uint32, nof Na
 		Afq:                                  afq,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

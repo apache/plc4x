@@ -69,6 +69,7 @@ func NewBinaryExtensionObjectWithMask(typeId ExpandedNodeId, encodingMask Extens
 		Body:                            body,
 	}
 	_result.ExtensionObjectWithMaskContract.(*_ExtensionObjectWithMask)._SubType = _result
+	_result.ExtensionObjectWithMaskContract.(*_ExtensionObjectWithMask).ExtensionObjectContract.(*_ExtensionObject)._SubType = _result
 	return _result
 }
 

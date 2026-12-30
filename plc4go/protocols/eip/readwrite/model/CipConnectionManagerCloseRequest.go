@@ -113,6 +113,7 @@ func NewCipConnectionManagerCloseRequest(requestPathSize uint8, classSegment Pat
 		ConnectionPaths:           connectionPaths,
 	}
 	_result.CipServiceRequestContract.(*_CipServiceRequest)._SubType = _result
+	_result.CipServiceRequestContract.(*_CipServiceRequest).CipServiceContract.(*_CipService)._SubType = _result
 	return _result
 }
 

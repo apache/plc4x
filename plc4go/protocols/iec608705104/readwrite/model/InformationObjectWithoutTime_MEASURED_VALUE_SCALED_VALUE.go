@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_MEASURED_VALUE_SCALED_VALUE(address uint32,
 		Qds:                                  qds,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_CLOCK_SYNCHRONISATION_COMMAND(address uint3
 		Cp56Time2a:                           cp56Time2a,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

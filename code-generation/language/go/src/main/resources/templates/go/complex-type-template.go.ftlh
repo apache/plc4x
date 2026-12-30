@@ -79,6 +79,18 @@ import (
   the caller instead of being read from the wire and are never serialized, and an implicit
   field is recomputed on serialization, so neither needs to be retained.
 -->
+<#-- Points the _SubType of every ancestor above the direct parent at the new instance. The direct
+     parent is set by the constructor itself; a parent that is a sub type in turn copied its own
+     (still unset) _SubType upwards when it was built, which left the grandparent's nil, and any
+     virtual field of the grandparent then dereferenced it. Parsing sets the whole chain already. -->
+<#macro setAncestorSubTypes path ancestor>
+<#if ancestor.parentType.isPresent()>
+<#local grandParent = ancestor.parentType.orElseThrow()>
+<#local grandParentPath = path + "." + grandParent.name + "Contract.(*_" + grandParent.name + ")">
+	${grandParentPath}._SubType = _result
+<@setAncestorSubTypes path=grandParentPath ancestor=grandParent/>
+</#if>
+</#macro>
 <#function retainedDiscriminators typeDefinition>
 	<#local retained = []>
 	<#if typeDefinition.isDiscriminatedParentTypeDefinition() && typeDefinition.switchField.isPresent()>
@@ -319,6 +331,9 @@ var _ ${type.getParentType().orElseThrow().name}Requirements = (*_${type.name})(
 	</#list>
 	}
 	_result.${type.parentType.orElseThrow().name}Contract.(*_${type.parentType.orElseThrow().name})._SubType=_result<#if type.isDiscriminatedParentTypeDefinition()>._SubType</#if>
+	<#if !type.isDiscriminatedParentTypeDefinition()>
+	<@setAncestorSubTypes path="_result." + type.parentType.orElseThrow().name + "Contract.(*_" + type.parentType.orElseThrow().name + ")" ancestor=type.parentType.orElseThrow()/>
+	</#if>
 	return _result
 <#else>
 	<@compress single_line=true>

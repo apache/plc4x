@@ -77,6 +77,7 @@ func NewInformationObjectWithoutTime_SET_POINT_COMMAND_NORMALISED_VALUE(address 
 		Qos:                                  qos,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

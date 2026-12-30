@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_DOUBLE_COMMAND(address uint32, dco DoubleCo
 		Dco:                                  dco,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

@@ -1417,6 +1417,13 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
                             sb.append("\"").append(encoding).append("\"");
                             break;
                     }
+                } else if (isOptionalSimpleField(va)) {
+                    // An optional field of a simple type is held as a pointer, nil when it is
+                    // absent. Dereferencing it here panicked on every absent value; the helper gets
+                    // the pointer instead and decides what an absent value means, as the Java
+                    // helper gets null (opcua's utf8LengthToPascalLength(null) is -1).
+                    tracer = tracer.dive("optional simple field as pointer");
+                    sb.append(toVariableExpression(field, typeReference, va, parserArguments, serializerArguments, serialize, true));
                 } else {
                     sb.append(toVariableExpression(field, typeReference, va, parserArguments, serializerArguments, serialize, suppressPointerAccess));
                 }
@@ -1441,6 +1448,22 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
         }
         sb.append(")");
         return tracer + sb.toString();
+    }
+
+    /**
+     * Whether the literal names an optional field of a simple type of the current type, used as it
+     * is (no child access). Such a field is generated as a pointer.
+     */
+    private boolean isOptionalSimpleField(VariableLiteral variableLiteral) {
+        if (variableLiteral.getChild().isPresent() || !thisType.isComplexTypeDefinition()) {
+            return false;
+        }
+        return thisType.asComplexTypeDefinition()
+            .orElseThrow(IllegalStateException::new)
+            .getPropertyFieldByName(variableLiteral.getName())
+            .flatMap(propertyField -> propertyField.asOptionalField())
+            .filter(optionalField -> !optionalField.getType().isComplexTypeReference())
+            .isPresent();
     }
 
     private String toCastVariableExpression(Field field, TypeReference typeReference, VariableLiteral variableLiteral, List<Argument> parserArguments, List<Argument> serializerArguments, boolean serialize, boolean suppressPointerAccess, Tracer tracer) {

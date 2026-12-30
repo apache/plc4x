@@ -63,6 +63,7 @@ func NewNullExtensionObjectWithMask(typeId ExpandedNodeId, encodingMask Extensio
 		ExtensionObjectWithMaskContract: NewExtensionObjectWithMask(typeId, encodingMask),
 	}
 	_result.ExtensionObjectWithMaskContract.(*_ExtensionObjectWithMask)._SubType = _result
+	_result.ExtensionObjectWithMaskContract.(*_ExtensionObjectWithMask).ExtensionObjectContract.(*_ExtensionObject)._SubType = _result
 	return _result
 }
 

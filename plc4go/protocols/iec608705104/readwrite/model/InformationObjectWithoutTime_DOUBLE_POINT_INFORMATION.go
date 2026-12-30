@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_DOUBLE_POINT_INFORMATION(address uint32, di
 		Diq:                                  diq,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

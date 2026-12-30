@@ -70,6 +70,7 @@ func NewInformationObjectWithoutTime_COUNTER_INTERROGATION_COMMAND(address uint3
 		Qcc:                                  qcc,
 	}
 	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime)._SubType = _result
+	_result.InformationObjectWithoutTimeContract.(*_InformationObjectWithoutTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 

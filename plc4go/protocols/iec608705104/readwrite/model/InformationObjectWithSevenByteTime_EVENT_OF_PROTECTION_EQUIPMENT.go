@@ -77,6 +77,7 @@ func NewInformationObjectWithSevenByteTime_EVENT_OF_PROTECTION_EQUIPMENT(address
 		Cp56Time2a: cp56Time2a,
 	}
 	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime)._SubType = _result
+	_result.InformationObjectWithSevenByteTimeContract.(*_InformationObjectWithSevenByteTime).InformationObjectContract.(*_InformationObject)._SubType = _result
 	return _result
 }
 
