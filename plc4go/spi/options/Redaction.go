@@ -38,7 +38,7 @@ import (
 // psk-identity is deliberately not matched: it says which key was refused, which is what an
 // operator needs when a handshake fails, and hiding it protects nothing.
 var (
-	secretName = regexp.MustCompile(`(?i)password|passwd|secret|token|psk-key|passphrase`)
+	secretName = regexp.MustCompile(`(?i)password|passwd|secret|token|psk-?key|building-?key|passphrase`)
 	// One parameter of a connection string: its separator, its name as written, and its value.
 	parameter = regexp.MustCompile(`([?&])([^=&]*)=([^&]*)`)
 	// Credentials in a URI authority have no parameter name to match, so they are removed
