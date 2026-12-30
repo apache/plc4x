@@ -330,24 +330,36 @@ public class SecureChannel {
         return null;
     }
 
-    private CompletableFuture<ActivateSessionResponse> onConnectActivateSessionRequest(CreateSessionResponse sessionResponse) {
+    CompletableFuture<ActivateSessionResponse> onConnectActivateSessionRequest(CreateSessionResponse sessionResponse) {
         LOGGER.debug("Sending activate session request to {}", this.driverContext.getEndpoint());
-        // Adopted whatever the channel policy says, because a user token can be encrypted to this
-        // even when the channel itself is not - the token carries a security policy of its own.
-        List<X509Certificate> serverChain =
-            getX509CertificateChain(sessionResponse.getServerCertificate().getStringValue());
-        if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
-            // Judged before it is adopted, since this becomes what we encrypt to and check
-            // signatures against. The issuers the server sent with it go into the check too:
-            // without them a chain reaching the anchor through intermediates cannot be validated.
-            try {
-                driverContext.getCertificateVerifier().checkCertificateChainTrusted(serverChain);
-            } catch (CertificateException e) {
-                throw new PlcRuntimeException(
-                    "The certificate in the create-session response is not trusted", e);
+        byte[] serverCertificate = sessionResponse.getServerCertificate().getStringValue();
+        if (conversation.getSecurityPolicy() == SecurityPolicy.NONE
+            && (serverCertificate == null || serverCertificate.length == 0)) {
+            // A server whose endpoint has the security policy None may send no certificate at all
+            // (GH-2830), and this channel neither needs nor checks one. What could still need it
+            // is a user token whose own policy encrypts or signs: encryptPassword and
+            // createUserTokenSignature refuse for want of a certificate, so nothing goes out
+            // unprotected that would have been protected.
+            conversation.setRemoteCertificate(null);
+        } else {
+            // Adopted whatever the channel policy says, because a user token can be encrypted to
+            // this even when the channel itself is not - the token carries a security policy of
+            // its own.
+            List<X509Certificate> serverChain = getX509CertificateChain(serverCertificate);
+            if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+                // Judged before it is adopted, since this becomes what we encrypt to and check
+                // signatures against. The issuers the server sent with it go into the check too:
+                // without them a chain reaching the anchor through intermediates cannot be
+                // validated.
+                try {
+                    driverContext.getCertificateVerifier().checkCertificateChainTrusted(serverChain);
+                } catch (CertificateException e) {
+                    throw new PlcRuntimeException(
+                        "The certificate in the create-session response is not trusted", e);
+                }
             }
+            conversation.setRemoteCertificate(serverChain.get(0));
         }
-        conversation.setRemoteCertificate(serverChain.get(0));
         conversation.setRemoteNonce(sessionResponse.getServerNonce().getStringValue());
 
         Entry<EndpointDescription, UserTokenPolicy> selectedEndpoint = selectEndpoint(sessionResponse.getServerEndpoints(),

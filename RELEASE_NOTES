@@ -70,6 +70,15 @@ Bug Fixes
   profinet driver, the connect now fails with such a GSDML
   configuration error, which before was only logged as a
   warning while the connect waited for discovery to time out.
+- plc4j OPC UA: with security-policy=NONE the driver could not
+  connect to a server that sends no certificate (an endpoint
+  with policy None only, e.g. a python asyncua server without
+  one): session activation failed with "The peer sent no
+  certificate where one was required". The certificate is now
+  only required where it is used: a signed or encrypted channel
+  (any security policy other than None), a password the token
+  policy says to encrypt, or a user certificate token, which
+  are still refused without one.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is

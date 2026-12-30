@@ -127,10 +127,17 @@ public class EncryptionHandler {
      */
     public SignatureData createUserTokenSignature(PrivateKey userPrivateKey, SecurityPolicy policy)
         throws GeneralSecurityException {
+        X509Certificate remoteCertificate = conversation.getRemoteCertificate();
+        if (remoteCertificate == null) {
+            // A server with no certificate (security policy None) leaves nothing to sign over:
+            // signing the nonce alone is not the proof the server checks (GH-2830).
+            throw new PlcRuntimeException("Cannot sign the user certificate identity token: the server"
+                + " sent no certificate to sign it over");
+        }
         byte[] serverNonce = conversation.getRemoteNonce();
         byte[] serverCertificate;
         try {
-            serverCertificate = conversation.getRemoteCertificate().getEncoded();
+            serverCertificate = remoteCertificate.getEncoded();
         } catch (Exception e) {
             serverCertificate = new byte[0];
         }
