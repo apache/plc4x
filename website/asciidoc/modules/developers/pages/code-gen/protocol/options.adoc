@@ -17,8 +17,8 @@
 
 = The options specification
 
-Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code from
-`modbus.options`; the other protocols and languages still declare their options by hand. This page describes
+Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
+what PLC4C has of it, from `modbus.options`; the other protocols and languages still declare their options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -281,6 +281,11 @@ declare" is checked by tests, and the generated code is made the only way in:
   declared for PLC4Net, when a hand-written file of the driver names a declared option, when a connection does not
   parse its own driver's options, and when a driver's default transport, transports and default ports are not the
   declared ones or a transport declared `not-in plc4net` is accepted.
+* *C*: CI regenerates `modbus_options.h`, and the driver's test (`plc4c/drivers/modbus/test/modbus_test.c`) fails
+  when the header's SHA-256 is not that of the specification (CMake computes it when it configures the test) and
+  when the driver's protocol code, default transport and default port are not the declared ones. The C output
+  refuses a specification in which a PLC4C driver would read an option: until PLC4C passes options to its
+  drivers, each one is declared `not-in plc4c`.
 * *Docs*: the website tables are still generated from the Java annotations. The Java generator appends an
   option-level `not-in` to the description ("Not available in plc4py: ..."), for each language that has the
   driver, which needs no change to the website generator. The reasons of `in` deviations and of transports a
@@ -414,6 +419,17 @@ The C# reader accepts what the Java one does: `plc4net/test/code-gen-test/Option
 `OptionsParserTest` and reads `modbus.options` and `test.options`. The generated `ModbusByteOrder` replaced the
 hand-written enum of the same name and members.
 
+=== Generated C
+
+PLC4C passes no connection-string options to its drivers yet (`plc4c_system_connect` hands `NULL` to the
+driver's configure function), so the C output has what a PLC4C driver has: the output flavor `configuration` of
+`CLanguageOutput` (`COptionsHelper`, `templates/c/options-template.h.ftlh`) writes
+`plc4c/generated-sources/modbus/include/modbus_options.h` with the SHA-256, and per driver PLC4C has its protocol
+code, default transport, the default port of that transport and of each transport it has (`..._DEFAULT_PORT`,
+`..._TRANSPORT_TCP_PORT`), as macros, and in comments what it does not have with the reason. The Modbus driver
+takes `protocol_code`, `default_transport_code` and `default_port` from it. An option that is not declared
+`not-in plc4c` makes the generation fail.
+
 === Tests of the generators
 
 `code-generation/protocol-test` carries `test.options`, which uses every part of the format (every type, a
@@ -444,22 +460,25 @@ The parser itself has unit tests in `protocol-base-mspec` (`OptionsParserTest`),
 == Worked example: `modbus.options`
 
 The complete file; the defaults and texts are those of the PLC4J annotations, so the generated tables equal
-those of before, apart from the lines that say what PLC4Py and PLC4Net do not have.
+those of before, apart from the lines that say what PLC4Py, PLC4Net and PLC4C do not have.
 
 ----
-[languages plc4j plc4go plc4py plc4net]
+[languages plc4j plc4go plc4py plc4net plc4c]
 
 [options modbus-tcp default-transport tcp
     [option 'request-timeout-ms' duration default '5000' range '1..'
         doc 'Default timeout for all types of requests.'
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'default-unit-identifier' int default '1' range '0..255'
         doc 'Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.'
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'ping-address' string default '4x00001:BOOL'
         doc 'Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).'
         [not-in plc4py reason 'plc4py connections have no ping yet']
         [in plc4net default 'holding-register:1:INT' reason 'plc4net cannot read a holding register as BOOL yet, so it pings with the same register read as INT']
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'default-payload-byte-order'
         enum ModbusByteOrder values 'BIG_ENDIAN' 'LITTLE_ENDIAN' 'BIG_ENDIAN_BYTE_SWAP' 'LITTLE_ENDIAN_BYTE_SWAP'
@@ -471,33 +490,39 @@ those of before, apart from the lines that say what PLC4Py and PLC4Net do not ha
             ' - BIG_ENDIAN_BYTE_SWAP'
             ' - LITTLE_ENDIAN_BYTE_SWAP'
             ''
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'max-coils-per-request' int default '2000' range '0..65535' since '0.13.0'
         doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
         [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
         [in plc4net reason 'uses the default for 0 and 2000 for anything above 2000, without a warning; plc4j passes the value on unchecked']
         [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'max-registers-per-request' int default '125' range '0..65535' since '0.13.0'
         doc 'Maximum number of registers addressable in one request (Defaults to 125)'
         [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
         [in plc4net reason 'uses the default for 0 and 125 for anything above 125, without a warning; plc4j passes the value on unchecked']
         [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'single-coil-write' boolean default 'false' since '1.1.0'
         doc 'Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).'
+        [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
 
     [transport tcp     port '502']
-    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']]
+    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']
+        [not-in plc4c reason 'plc4c has no TLS transport']]
     [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']
-        [not-in plc4net reason 'plc4net has no TLS-PSK transport']]
-    [transport udp     port '502' [not-in plc4py reason 'plc4py has no UDP transport']]
+        [not-in plc4net reason 'plc4net has no TLS-PSK transport'] [not-in plc4c reason 'plc4c has no TLS transport']]
+    [transport udp     port '502' [not-in plc4py reason 'plc4py has no UDP transport'] [not-in plc4c reason 'plc4c has no UDP transport']]
 ]
 
 // Same options as modbus-tcp; only the timeout text differs, because a serial line queues requests.
 [options modbus-rtu extends modbus-tcp default-transport serial
     [not-in plc4py reason 'plc4py has no Modbus RTU driver']
+    [not-in plc4c reason 'plc4c has no Modbus RTU driver']
 
     [override 'request-timeout-ms'
         doc 'Default timeout for all types of requests. The timeout covers the full time from submission including queueing; queued requests whose remaining budget falls below a small dispatch margin (at most a quarter of the timeout, capped at 50 ms) fail fast instead of being sent.'
@@ -512,6 +537,7 @@ those of before, apart from the lines that say what PLC4Py and PLC4Net do not ha
 
 [options modbus-ascii extends modbus-rtu default-transport serial
     [not-in plc4py reason 'plc4py has no Modbus ASCII driver']
+    [not-in plc4c reason 'plc4c has no Modbus ASCII driver']
 
     [transport serial]
     [transport tcp     port '502']
@@ -541,7 +567,7 @@ Each line becomes a deviation, a fix, or a decision when the protocol is migrate
 | |behaves differently |`max-coils-per-request`, `max-registers-per-request` (Go clamps); `single-coil-write`
 (Java: any other value is `false`; Go refuses it); `default-unit-identifier` above 255 and
 `request-timeout-ms=0` (Go refuses, Java accepts)
-| |other languages |PLC4C reads none. PLC4Py read `unit_identifier` and `byte_order` and none of the documented
+| |other languages |PLC4C reads none (declared `not-in plc4c`). PLC4Py read `unit_identifier` and `byte_order` and none of the documented
 names; it reads the documented ones since it generates its options, and the old two with a warning. PLC4Net also
 accepted `unit-identifier` and `request-timeout`, allowed only 1 to 247 as the unit identifier of RTU and ASCII,
 took the byte order in any case and wrote one coil with 0x05; since it generates its options it does what PLC4J
@@ -621,3 +647,8 @@ Later, not part of the pilot:
   default) and keeps the last of a repeated option (PLC4J and PLC4Go the first). `subscription-polling-interval-ms` is
   read by hand, as it is in the S7 and SLMP drivers. A request to a unit identifier outside 1 to 247 over RTU or
   ASCII is refused, although the option accepts 0 to 255.
+. *PLC4C Modbus.* Every option is declared `not-in plc4c`: `plc4c_system_connect` passes no options to a
+  driver's configure function (nor to a transport's), and the Modbus driver always uses unit identifier 1 (its
+  `request_timeout` field is set to 5000 and not used). Passing the options through the SPI comes first; then
+  `default-unit-identifier` has a field in the driver's configuration already. PLC4C has no UDP or TLS transport
+  and no Modbus RTU or ASCII driver.
