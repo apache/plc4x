@@ -46,7 +46,7 @@ namespace org.apache.plc4net.drivers.slmp.readwrite.model
             var headDeviceNumber = readBuffer.ReadUint("headDeviceNumber", 24);
             var deviceCode = (SlmpDeviceCode) readBuffer.ReadByte("deviceCode", 8);
             var numberOfPoints = readBuffer.ReadUshort("numberOfPoints", 16);
-            var writeData = readBuffer.ReadByteArray("writeData", (int) ((numberOfPoints * 2)) * 8);
+            var writeData = readBuffer.ReadByteArrayOfLength("writeData", (long) ((numberOfPoints * 2)));
             return new SlmpDeviceWriteBlock(headDeviceNumber, deviceCode, numberOfPoints, writeData);
         }
 

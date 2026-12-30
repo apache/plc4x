@@ -42,7 +42,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
         public static new ModbusPDUReadInputRegistersResponse StaticParse(ReadBuffer readBuffer, bool response)
         {
             var byteCount = readBuffer.ReadByte("byteCount", 8);
-            var value = readBuffer.ReadByteArray("value", (int) (byteCount) * 8);
+            var value = readBuffer.ReadByteArrayOfLength("value", (long) (byteCount));
             return new ModbusPDUReadInputRegistersResponse(value);
         }
 

@@ -306,6 +306,44 @@ namespace org.apache.plc4net.spi.generation
             return _reader.ReadBytes(bitLength / 8);
         }
 
+        /// <summary>
+        /// Reads a byte array whose size, in bytes, the message gives (an mspec <c>byte</c> array with a
+        /// <c>count</c> or <c>length</c>). A size that is negative or larger than what is left of the
+        /// buffer fails with a <see cref="ParseException"/> naming the array, before anything is read or
+        /// allocated.
+        /// </summary>
+        public byte[] ReadByteArrayOfLength(string logicalName, long byteLength)
+        {
+            CheckByteLength(logicalName, byteLength);
+            return _reader.ReadBytes((int) byteLength);
+        }
+
+        /// <summary>
+        /// Returns the position (in bits, see <see cref="GetPos"/>) at which an array whose size, in
+        /// bytes, the message gives (an mspec array with a <c>length</c>) ends. A size that is negative
+        /// or larger than what is left of the buffer fails with a <see cref="ParseException"/> naming
+        /// the array, before its first element is read.
+        /// </summary>
+        public int GetEndPosOfLength(string arrayName, long byteLength)
+        {
+            CheckByteLength(arrayName, byteLength);
+            return GetPos() + (int) byteLength * 8;
+        }
+
+        private void CheckByteLength(string name, long byteLength)
+        {
+            var bytesLeft = (_endBit - _reader.Position) / 8;
+            if (byteLength < 0)
+            {
+                throw new ParseException($"the length of {name} is negative: {byteLength} bytes");
+            }
+            if (byteLength > bytesLeft)
+            {
+                throw new ParseException(
+                    $"the length of {name} is {byteLength} bytes, but only {bytesLeft} bytes are left");
+            }
+        }
+
         private void EnsureReadable(int bitLength)
         {
             if (bitLength < 0 || bitLength > _endBit - _reader.Position)

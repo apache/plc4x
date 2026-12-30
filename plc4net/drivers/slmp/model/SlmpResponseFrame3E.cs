@@ -60,7 +60,7 @@ namespace org.apache.plc4net.drivers.slmp.readwrite.model
                 throw new ParseException($"Expected constant {RequestDestModuleStation} for 'requestDestModuleStation' but got {requestDestModuleStation}");
             var responseDataLength = readBuffer.ReadUshort("responseDataLength", 16);
             var endCode = readBuffer.ReadUshort("endCode", 16);
-            var responseData = readBuffer.ReadByteArray("responseData", (int) ((responseDataLength - 2)) * 8);
+            var responseData = readBuffer.ReadByteArrayOfLength("responseData", (long) ((responseDataLength - 2)));
             return new SlmpResponseFrame3E(endCode, responseData);
         }
 

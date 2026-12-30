@@ -553,7 +553,7 @@ namespace org.apache.plc4net.tools.codegen.output
 
             if (isByteArray && af.LoopType is ArrayField.Loop.Count or ArrayField.Loop.Length)
             {
-                c.Line($"var {name} = readBuffer.ReadByteArray(\"{af.Name}\", (int) ({r.Render(af.LoopExpression)}) * 8);");
+                c.Line($"var {name} = readBuffer.ReadByteArrayOfLength(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}));");
                 return;
             }
 
@@ -568,7 +568,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 : null;
             if (af.LoopType == ArrayField.Loop.Length)
             {
-                c.Line($"var _{name}End = readBuffer.GetPos() + (int) ({r.Render(af.LoopExpression)}) * 8;");
+                c.Line($"var _{name}End = readBuffer.GetEndPosOfLength(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}));");
                 c.Line($"while (readBuffer.GetPos() < _{name}End)");
             }
             else
@@ -1657,7 +1657,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 switch (f)
                 {
                     case ArrayField af:
-                        c.Line($"var {Camel(af.Name)} = readBuffer.ReadByteArray(\"{af.Name}\", (int) ({r.Render(af.LoopExpression)}) * 8);");
+                        c.Line($"var {Camel(af.Name)} = readBuffer.ReadByteArrayOfLength(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}));");
                         break;
                     default:
                         EmitDataIoFieldParse(c, f, r);

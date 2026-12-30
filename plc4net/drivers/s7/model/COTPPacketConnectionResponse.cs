@@ -47,7 +47,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var sourceReference = readBuffer.ReadUshort("sourceReference", 16);
             var protocolClass = (COTPProtocolClass) readBuffer.ReadByte("protocolClass", 8);
             var parameters = new System.Collections.Generic.List<COTPParameter>();
-            var _parametersEnd = readBuffer.GetPos() + (int) (((headerLength + 1) - ((readBuffer.GetPos() - _startPos) / 8))) * 8;
+            var _parametersEnd = readBuffer.GetEndPosOfLength("parameters", (long) (((headerLength + 1) - ((readBuffer.GetPos() - _startPos) / 8))));
             while (readBuffer.GetPos() < _parametersEnd)
             {
                 var _parametersBefore = readBuffer.GetPos();

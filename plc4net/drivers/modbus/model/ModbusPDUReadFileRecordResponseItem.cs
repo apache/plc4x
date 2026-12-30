@@ -41,7 +41,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
         {
             var dataLength = readBuffer.ReadByte("dataLength", 8);
             var referenceType = readBuffer.ReadByte("referenceType", 8);
-            var data = readBuffer.ReadByteArray("data", (int) ((dataLength - 1)) * 8);
+            var data = readBuffer.ReadByteArrayOfLength("data", (long) ((dataLength - 1)));
             return new ModbusPDUReadFileRecordResponseItem(referenceType, data);
         }
 

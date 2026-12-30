@@ -146,6 +146,15 @@ Bug Fixes
   nothing was read again and again. Such an element now ends the
   parse with an error that names the array.
 
+- plc4net: a byte array, or an array whose end is given by a
+  length in bytes, took its size from the message as an int
+  and multiplied it by 8 without a check: a size of 2^28 bytes
+  or more wrapped (2^29 + 1 bytes read a single byte), and a
+  negative size failed with an ArgumentOutOfRangeException
+  instead of a parse error. A size that is negative or larger
+  than what is left of the message now fails with a
+  ParseException that names the array, before anything is read.
+
 - plc4py: an array whose end is given by a length in bytes was
   read element by element until its end, so an element that read
   nothing or moved the read position back was read again and

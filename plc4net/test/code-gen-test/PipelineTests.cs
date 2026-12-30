@@ -147,7 +147,7 @@ namespace org.apache.plc4net.test.codegen
 
             // parse: byteCount read into a local, then used as the array length
             Assert.Contains("var byteCount = readBuffer.ReadByte(\"byteCount\", 8);", code);
-            Assert.Contains("readBuffer.ReadByteArray(\"value\", (int) (byteCount) * 8)", code);
+            Assert.Contains("readBuffer.ReadByteArrayOfLength(\"value\", (long) (byteCount))", code);
             // serialize: byteCount computed from the array, not stored
             Assert.Contains("writeBuffer.WriteByte(\"byteCount\", 8, (byte) (Value.Length));", code);
             Assert.DoesNotContain("public byte ByteCount", code);
@@ -334,6 +334,7 @@ namespace org.apache.plc4net.test.codegen
 ");
             var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
 
+            Assert.Contains("var _itemsEnd = readBuffer.GetEndPosOfLength(\"items\", (long) (len));", code);
             Assert.Contains("while (readBuffer.GetPos() < _itemsEnd)", code);
             Assert.Contains("var _itemsBefore = readBuffer.GetPos();", code);
             Assert.Contains("readBuffer.EnsureAdvanced(_itemsBefore, \"items\", items.Count - 1);", code);
@@ -421,7 +422,7 @@ namespace org.apache.plc4net.test.codegen
             var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/Composite.cs"];
 
             Assert.DoesNotContain("NotImplementedException", code);
-            Assert.Contains("readBuffer.ReadByteArray(\"groupAddress\", (int) (2) * 8)", code);
+            Assert.Contains("readBuffer.ReadByteArrayOfLength(\"groupAddress\", (long) (2))", code);
             Assert.Contains("_map[\"groupAddress\"] = new PlcRawByteArray(groupAddress);", code);
             Assert.Contains("writeBuffer.WriteByteArray(\"groupAddress\", _value.GetValue(\"groupAddress\")!.GetRaw())", code);
             Assert.Contains("lengthInBits += ((2) * 8);", code);
@@ -776,7 +777,7 @@ namespace org.apache.plc4net.test.codegen
             var code = new CSharpGenerator(model, "demo", "demo.readwrite")
                 .Generate()["model/Packet.cs"];
 
-            Assert.Contains("readBuffer.ReadByteArray(\"payload\", (int) (length) * 8)", code);
+            Assert.Contains("readBuffer.ReadByteArrayOfLength(\"payload\", (long) (length))", code);
             Assert.DoesNotContain("new byte[]()", code);
             Assert.DoesNotContain("payload.Add", code);
         }

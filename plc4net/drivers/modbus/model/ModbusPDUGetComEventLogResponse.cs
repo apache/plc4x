@@ -51,7 +51,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
             var status = readBuffer.ReadUshort("status", 16);
             var eventCount = readBuffer.ReadUshort("eventCount", 16);
             var messageCount = readBuffer.ReadUshort("messageCount", 16);
-            var events = readBuffer.ReadByteArray("events", (int) ((byteCount - 6)) * 8);
+            var events = readBuffer.ReadByteArrayOfLength("events", (long) ((byteCount - 6)));
             return new ModbusPDUGetComEventLogResponse(status, eventCount, messageCount, events);
         }
 

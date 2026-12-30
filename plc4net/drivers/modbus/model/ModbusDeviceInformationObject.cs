@@ -41,7 +41,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
         {
             var objectId = readBuffer.ReadByte("objectId", 8);
             var objectLength = readBuffer.ReadByte("objectLength", 8);
-            var data = readBuffer.ReadByteArray("data", (int) (objectLength) * 8);
+            var data = readBuffer.ReadByteArrayOfLength("data", (long) (objectLength));
             return new ModbusDeviceInformationObject(objectId, data);
         }
 

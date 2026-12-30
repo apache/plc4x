@@ -47,6 +47,55 @@ namespace org.apache.plc4net.spi.test.generation
         }
 
         [Fact]
+        public void A_byte_array_of_a_given_length_reads_that_many_bytes()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            Assert.Equal(new byte[] { 0x02, 0x03 }, rb.ReadByteArrayOfLength("items", 2));
+            Assert.Equal(24, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-1L)]
+        [InlineData(3L)]
+        // (int) n * 8 wraps to 8 for this size: it used to read a single byte.
+        [InlineData(0x20000001L)]
+        [InlineData(long.MaxValue)]
+        public void A_byte_array_length_outside_the_buffer_fails_before_reading(long byteLength)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.ReadByteArrayOfLength("items", byteLength));
+            Assert.Contains("items", e.Message);
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Fact]
+        public void The_end_of_an_array_of_a_given_length_is_a_bit_position()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            Assert.Equal(24, rb.GetEndPosOfLength("items", 2));
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-1L)]
+        [InlineData(3L)]
+        [InlineData(0x20000001L)]
+        public void An_array_length_outside_the_buffer_fails_before_the_first_element(long byteLength)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.GetEndPosOfLength("items", byteLength));
+            Assert.Contains("items", e.Message);
+        }
+
+        [Fact]
         public void An_array_element_that_moved_the_position_back_fails_the_array()
         {
             var rb = new ReadBuffer(new byte[] { 0x01, 0x02 });

@@ -41,7 +41,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
 
         public static S7PayloadUserDataItemCpuFunctionGetBlockInfoResponse StaticParse(ReadBuffer readBuffer, byte cpuFunctionGroup, byte cpuFunctionType, byte cpuSubfunction, DataTransportErrorCode returnCode, DataTransportSize transportSize, ushort dataLength)
         {
-            var items = readBuffer.ReadByteArray("items", (int) (dataLength) * 8);
+            var items = readBuffer.ReadByteArrayOfLength("items", (long) (dataLength));
             return new S7PayloadUserDataItemCpuFunctionGetBlockInfoResponse(returnCode, transportSize, dataLength, items);
         }
 

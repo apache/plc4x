@@ -46,7 +46,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
         public static SzlDataTreeItem StaticParse(ReadBuffer readBuffer)
         {
             var itemIndex = readBuffer.ReadUshort("itemIndex", 16);
-            var mlfb = readBuffer.ReadByteArray("mlfb", (int) (20) * 8);
+            var mlfb = readBuffer.ReadByteArrayOfLength("mlfb", (long) (20));
             var moduleTypeId = readBuffer.ReadUshort("moduleTypeId", 16);
             var ausbg = readBuffer.ReadUshort("ausbg", 16);
             var ausbe = readBuffer.ReadUshort("ausbe", 16);

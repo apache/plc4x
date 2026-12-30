@@ -44,7 +44,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var returnCode = (DataTransportErrorCode) readBuffer.ReadByte("returnCode", 8);
             var transportSize = (DataTransportSize) readBuffer.ReadByte("transportSize", 8);
             var dataLength = readBuffer.ReadUshort("dataLength", 16);
-            var data = readBuffer.ReadByteArray("data", (int) ((transportSize.GetSizeInBits() ? (int) System.Math.Ceiling((double) ((dataLength / 8.0))) : dataLength)) * 8);
+            var data = readBuffer.ReadByteArrayOfLength("data", (long) ((transportSize.GetSizeInBits() ? (int) System.Math.Ceiling((double) ((dataLength / 8.0))) : dataLength)));
             {
                 var _timesPadding = (int) ((!_lastItem ? (data.Length % 2) : 0));
                 while (_timesPadding-- > 0)

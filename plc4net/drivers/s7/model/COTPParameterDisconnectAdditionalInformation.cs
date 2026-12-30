@@ -39,7 +39,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
 
         public static new COTPParameterDisconnectAdditionalInformation StaticParse(ReadBuffer readBuffer, byte rest)
         {
-            var data = readBuffer.ReadByteArray("data", (int) (rest) * 8);
+            var data = readBuffer.ReadByteArrayOfLength("data", (long) (rest));
             return new COTPParameterDisconnectAdditionalInformation(data);
         }
 

@@ -54,7 +54,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
             var writeStartingAddress = readBuffer.ReadUshort("writeStartingAddress", 16);
             var writeQuantity = readBuffer.ReadUshort("writeQuantity", 16);
             var byteCount = readBuffer.ReadByte("byteCount", 8);
-            var value = readBuffer.ReadByteArray("value", (int) (byteCount) * 8);
+            var value = readBuffer.ReadByteArrayOfLength("value", (long) (byteCount));
             return new ModbusPDUReadWriteMultipleHoldingRegistersRequest(readStartingAddress, readQuantity, writeStartingAddress, writeQuantity, value);
         }
 

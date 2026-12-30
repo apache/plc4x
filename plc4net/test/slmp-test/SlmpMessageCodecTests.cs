@@ -107,6 +107,19 @@ namespace org.apache.plc4net.test.slmp
             Assert.Equal(0, transport.GetNumBytesAvailable());
         }
 
+        [Theory]
+        // responseDataLength 0 and 1 leave a negative number of response data bytes.
+        [InlineData("D00000FFFF030000000000")]
+        [InlineData("D00000FFFF030001000000")]
+        // responseDataLength 4 names two data bytes, one is there.
+        [InlineData("D00000FFFF03000400000034")]
+        public void A_response_data_length_outside_the_frame_fails_the_parse(string wire)
+        {
+            var e = Assert.Throws<ParseException>(
+                () => SlmpMessage.StaticParse(new ReadBuffer(Convert.FromHexString(wire))));
+            Assert.Contains("responseData", e.Message);
+        }
+
         [Fact]
         public void Maximum_response_length_is_representable_on_the_wire()
         {
