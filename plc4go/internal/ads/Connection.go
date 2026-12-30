@@ -127,6 +127,10 @@ func NewConnection(messageCodec spi.MessageCodec, configuration model.Configurat
 	}
 	tagHandler := NewTagHandlerWithDriverContext(driverContext)
 	valueHandler := NewValueHandlerWithDriverContext(driverContext, tagHandler, _options...)
+	// A value to write is made for what the write resolves its address to.
+	valueHandler.resolveSymbolicTag = func(tag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {
+		return connection.resolveSymbolicTag(context.Background(), tag)
+	}
 	connection.DefaultConnection = _default.NewDefaultConnection(connection,
 		append(_options,
 			_default.WithPlcTagHandler(tagHandler),

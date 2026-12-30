@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"math"
 	"runtime/debug"
-	"strings"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
@@ -248,33 +247,10 @@ func (m *Connection) decodeMultiReadResponse(tagNames []string, directAdsTags ma
 	return responseCodes, plcValues
 }
 
-// arrayItemTypeFor is the type of one element of a shape being decoded or encoded.
-//
-// A declared array names its element type in its own name ("ARRAY [0..9] OF DINT"), and that is
-// where the shape usually comes from. A shape can also come from the address instead - a
-// selection out of a location whose type is already the element type, as every direct array tag
-// is ("0x4020/0[0..3]:DINT" resolves to DINT). Such a type names no element type because it *is*
-// the element type, which is what the fallback says.
+// arrayItemTypeFor is the type of one element of a shape being decoded or encoded; see
+// DriverContext.arrayItemType.
 func (m *Connection) arrayItemTypeFor(dataType driverModel.AdsDataTypeTableEntry) (driverModel.AdsDataTypeTableEntry, error) {
-	name := dataType.GetSecondaryName()
-	// TwinCAT3 writes the whole declaration into the secondary name, so the element type is what
-	// follows " OF ". TwinCAT2 puts the declaration in the main name and leaves the element type
-	// alone in the secondary one, so there is nothing to strip.
-	itemTypeName := name
-	if separator := strings.Index(name, " OF "); separator >= 0 {
-		itemTypeName = name[separator+4:]
-	}
-	// The element of an ARRAY [..] OF STRING(n) is one of the primitives TwinCAT2 leaves out of
-	// the table, so the lookup has to be the one that synthesizes those.
-	if itemType, ok := m.driverContext.lookupDataType(itemTypeName); ok {
-		return itemType, nil
-	}
-	// Nothing named an element type, which is the address-derived shape the doc comment
-	// describes: the type is already the element type.
-	if !strings.Contains(name, " OF ") {
-		return dataType, nil
-	}
-	return nil, fmt.Errorf("couldn't resolve array item type %s", itemTypeName)
+	return m.driverContext.arrayItemType(dataType)
 }
 
 // The data type table is uploaded from the device, and decoding follows the names in it: a struct

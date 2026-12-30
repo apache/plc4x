@@ -797,6 +797,14 @@ Bug Fixes
   delivered its first element only; it is delivered as the list of
   its elements, as a read returns it.
 
+- plc4go ADS: writing an array by symbolic address (MAIN.arr), or
+  an element or a range of one (MAIN.arr[1], MAIN.arr[1..2],
+  .CURRENTPASSWORDS[1]), was refused before anything was sent:
+  the value was made for the array type rather than for its
+  elements, and for the whole array rather than for what the
+  address selects. It is written from the value a read of the
+  same address returns, or from a slice of plain values.
+
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.
