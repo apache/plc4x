@@ -65,6 +65,11 @@ type requestTransaction struct {
 	operation        pool.Runnable `ignore:"true"` // TODO: maybe we can treat this as a function some day if we are able to check the definition in gen
 	completionFuture atomic.Pointer[pool.CompletionFuture]
 
+	started            atomic.Bool `ignore:"true"`
+	futureMu           sync.Mutex  `ignore:"true"`
+	failedBeforeSubmit bool        `ignore:"true"`
+	failedErr          error       `ignore:"true"`
+
 	stateChangeMutex sync.Mutex
 	completed        bool
 
@@ -90,6 +95,32 @@ func (t *requestTransaction) getCompletionFuture() pool.CompletionFuture {
 		return nil
 	}
 	return *completionFutureLoaded
+}
+
+func (t *requestTransaction) setSubmittedFuture(completionFuture pool.CompletionFuture) {
+	t.futureMu.Lock()
+	if t.failedBeforeSubmit {
+		err := t.failedErr
+		t.futureMu.Unlock()
+		completionFuture.Cancel(true, err)
+		return
+	}
+	t.setCompletionFuture(completionFuture)
+	t.futureMu.Unlock()
+}
+
+func (t *requestTransaction) failStarted(err error) {
+	t.futureMu.Lock()
+	completionFuture := t.getCompletionFuture()
+	if completionFuture == nil {
+		t.failedBeforeSubmit = true
+		t.failedErr = err
+		t.setCompletionFuture(&completedFuture{err})
+		t.futureMu.Unlock()
+		return
+	}
+	t.futureMu.Unlock()
+	completionFuture.Cancel(true, err)
 }
 
 //
@@ -145,10 +176,17 @@ func (t *requestTransaction) AwaitCompletion(ctx context.Context) error {
 	timeout, cancelFunc := utils.WithNamedTimeout(ctx, "transaction completion timeout", time.Minute*30) // This is intentionally set very high
 	defer cancelFunc()
 	for t.getCompletionFuture() == nil {
-		time.Sleep(time.Millisecond * 10)
 		if err := timeout.Err(); err != nil {
 			log.Error().Msg("Timout after a long time. This means something is very of here")
 			return errors.Wrap(err, "Error waiting for completion future to be set")
+		}
+		timer := time.NewTimer(time.Millisecond * 10)
+		select {
+		case <-timeout.Done():
+			timer.Stop()
+			log.Error().Msg("Timout after a long time. This means something is very of here")
+			return errors.Wrap(timeout.Err(), "Error waiting for completion future to be set")
+		case <-timer.C:
 		}
 	}
 	if err := t.getCompletionFuture().AwaitCompletion(ctx); err != nil {
@@ -161,7 +199,16 @@ func (t *requestTransaction) AwaitCompletion(ctx context.Context) error {
 	stillActive := true
 	for first := true; stillActive; first = false {
 		if !first {
-			time.Sleep(time.Millisecond)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			timer := time.NewTimer(time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
 		}
 		stillActive = false
 		t.parent.runningRequestMutex.RLock()

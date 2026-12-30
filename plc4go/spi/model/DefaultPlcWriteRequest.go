@@ -149,6 +149,11 @@ func (d *DefaultPlcWriteRequest) Execute(ctx context.Context) <-chan apiModel.Pl
 func (d *DefaultPlcWriteRequest) ExecuteWithContextAndInterceptor(ctx context.Context) <-chan apiModel.PlcWriteRequestResult {
 	// Split the requests up into multiple ones.
 	writeRequests := d.writeRequestInterceptor.InterceptWriteRequest(ctx, d)
+	if len(writeRequests) == 0 && ctx != nil && ctx.Err() != nil {
+		resultChannel := make(chan apiModel.PlcWriteRequestResult, 1)
+		resultChannel <- NewDefaultPlcWriteRequestResult(d, nil, ctx.Err())
+		return resultChannel
+	}
 	// Shortcut for single-request-requests
 	if len(writeRequests) == 1 {
 		return d.writer.Write(ctx, writeRequests[0])

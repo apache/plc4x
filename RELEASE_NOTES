@@ -558,6 +558,44 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go SPI: the request transaction manager no longer holds its
+  worklog and running-request locks while submitting to the
+  executor, so a full executor queue no longer deadlocks running
+  transactions ending on the same manager or blocks Close.
+
+- plc4go SPI: RequestTransaction.AwaitCompletion now returns its
+  context error when the context ends while waiting for the
+  transaction to finish, instead of polling until something else
+  ends the transaction.
+
+- plc4go SPI: cancelling a pool completion future a second time
+  with an error of a different concrete type is now a no-op (the
+  first settle wins), instead of panicking in atomic.Value.Store.
+
+- plc4go SPI: the default message codec now removes an expectation
+  once its message handler has run even when the handler returns an
+  error, instead of keeping it registered and handing subsequent
+  messages or timeouts to it again.
+
+- plc4go SPI: DefaultCodec.Disconnect now fails all open
+  expectations and waits for spawned handlers even when closing the
+  underlying transport returns an error, instead of returning early
+  and leaving waiters hanging.
+
+- plc4go SPI: DefaultConnection.Connect now marks the connection
+  connected only when the message codec connects without error,
+  instead of reporting IsConnected true after a failed connect.
+
+- plc4go SPI: the default message codec now keeps reading the
+  transport while no expectation is registered, so late or stray
+  frames arriving while idle are drained instead of staying in the
+  socket buffer and answering the next request.
+
+- plc4go SPI: a multi-tag read or write request split by
+  SingleItemRequestInterceptor with a cancelled context now returns
+  the context error instead of succeeding with a nil error and an
+  empty response.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

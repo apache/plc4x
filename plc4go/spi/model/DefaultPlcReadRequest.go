@@ -128,6 +128,11 @@ func (d *DefaultPlcReadRequest) Execute(ctx context.Context) <-chan apiModel.Plc
 func (d *DefaultPlcReadRequest) ExecuteWithContextAndInterceptor(ctx context.Context) <-chan apiModel.PlcReadRequestResult {
 	// Split the requests up into multiple ones.
 	readRequests := d.readRequestInterceptor.InterceptReadRequest(ctx, d)
+	if len(readRequests) == 0 && ctx != nil && ctx.Err() != nil {
+		resultChannel := make(chan apiModel.PlcReadRequestResult, 1)
+		resultChannel <- NewDefaultPlcReadRequestResult(d, nil, ctx.Err())
+		return resultChannel
+	}
 
 	// Shortcut for single-request-requests
 	if len(readRequests) == 1 {

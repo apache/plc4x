@@ -180,26 +180,33 @@ func (m SingleItemRequestInterceptor) ProcessReadResponses(ctx context.Context, 
 	responseCodes := map[string]apiModel.PlcResponseCode{}
 	val := map[string]values.PlcValue{}
 	var collectedErrors []error
-	for _, readResult := range readResults {
-		if err := ctx.Err(); err != nil {
-			m.log.Warn().Err(err).Msg("aborting early")
-			collectedErrors = append(collectedErrors, err)
-			break
-		}
-		if err := readResult.GetErr(); err != nil {
-			m.log.Debug().Err(err).Msg("Error during read")
-			collectedErrors = append(collectedErrors, err)
-		}
-		// A sub-read can fail and still say how it went for its tag - a read the device never
-		// answered comes back as REQUEST_TIMEOUT next to its error - so its codes are kept too.
-		if response := readResult.GetResponse(); response != nil {
-			request := response.GetRequest()
-			if len(request.GetTagNames()) > 1 {
-				m.log.Error().Int("numberOfTags", len(request.GetTagNames())).Msg("We should only get 1")
+	if ctx != nil && ctx.Err() != nil {
+		m.log.Warn().Err(ctx.Err()).Msg("aborting early")
+		collectedErrors = append(collectedErrors, ctx.Err())
+	} else {
+		for _, readResult := range readResults {
+			if ctx != nil {
+				if err := ctx.Err(); err != nil {
+					m.log.Warn().Err(err).Msg("aborting early")
+					collectedErrors = append(collectedErrors, err)
+					break
+				}
 			}
-			for _, tagName := range request.GetTagNames() {
-				responseCodes[tagName] = response.GetResponseCode(tagName)
-				val[tagName] = response.GetValue(tagName)
+			if err := readResult.GetErr(); err != nil {
+				m.log.Debug().Err(err).Msg("Error during read")
+				collectedErrors = append(collectedErrors, err)
+			}
+			// A sub-read can fail and still say how it went for its tag - a read the device never
+			// answered comes back as REQUEST_TIMEOUT next to its error - so its codes are kept too.
+			if response := readResult.GetResponse(); response != nil {
+				request := response.GetRequest()
+				if len(request.GetTagNames()) > 1 {
+					m.log.Error().Int("numberOfTags", len(request.GetTagNames())).Msg("We should only get 1")
+				}
+				for _, tagName := range request.GetTagNames() {
+					responseCodes[tagName] = response.GetResponseCode(tagName)
+					val[tagName] = response.GetValue(tagName)
+				}
 			}
 		}
 	}
@@ -253,24 +260,31 @@ func (m SingleItemRequestInterceptor) ProcessWriteResponses(ctx context.Context,
 	m.log.Trace().Msg("Merging requests")
 	responseCodes := map[string]apiModel.PlcResponseCode{}
 	var collectedErrors []error
-	for _, writeResult := range writeResults {
-		if err := ctx.Err(); err != nil {
-			m.log.Warn().Err(err).Msg("aborting early")
-			collectedErrors = append(collectedErrors, err)
-			break
-		}
-		if err := writeResult.GetErr(); err != nil {
-			m.log.Debug().Err(err).Msg("Error during write")
-			collectedErrors = append(collectedErrors, err)
-		}
-		// A sub-write can fail and still say how it went for its tag - a write the device never
-		// answered comes back as REQUEST_TIMEOUT next to its error - so its codes are kept too.
-		if writeResult.GetResponse() != nil {
-			if len(writeResult.GetResponse().GetRequest().GetTagNames()) > 1 {
-				m.log.Error().Int("numberOfTags", len(writeResult.GetResponse().GetRequest().GetTagNames())).Msg("We should only get 1")
+	if ctx != nil && ctx.Err() != nil {
+		m.log.Warn().Err(ctx.Err()).Msg("aborting early")
+		collectedErrors = append(collectedErrors, ctx.Err())
+	} else {
+		for _, writeResult := range writeResults {
+			if ctx != nil {
+				if err := ctx.Err(); err != nil {
+					m.log.Warn().Err(err).Msg("aborting early")
+					collectedErrors = append(collectedErrors, err)
+					break
+				}
 			}
-			for _, tagName := range writeResult.GetResponse().GetRequest().GetTagNames() {
-				responseCodes[tagName] = writeResult.GetResponse().GetResponseCode(tagName)
+			if err := writeResult.GetErr(); err != nil {
+				m.log.Debug().Err(err).Msg("Error during write")
+				collectedErrors = append(collectedErrors, err)
+			}
+			// A sub-write can fail and still say how it went for its tag - a write the device never
+			// answered comes back as REQUEST_TIMEOUT next to its error - so its codes are kept too.
+			if writeResult.GetResponse() != nil {
+				if len(writeResult.GetResponse().GetRequest().GetTagNames()) > 1 {
+					m.log.Error().Int("numberOfTags", len(writeResult.GetResponse().GetRequest().GetTagNames())).Msg("We should only get 1")
+				}
+				for _, tagName := range writeResult.GetResponse().GetRequest().GetTagNames() {
+					responseCodes[tagName] = writeResult.GetResponse().GetResponseCode(tagName)
+				}
 			}
 		}
 	}

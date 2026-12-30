@@ -181,6 +181,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		return numBytesAvailable < 4
 	}); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if m.isFatalTransportError(err) {
 			return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
 		}

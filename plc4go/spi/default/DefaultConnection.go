@@ -161,7 +161,9 @@ func (d *defaultConnection) SetConnected(connected bool) {
 func (d *defaultConnection) Connect(ctx context.Context) error {
 	d.log.Trace().Msg("Connecting")
 	err := d.GetMessageCodec().Connect(ctx)
-	d.SetConnected(true)
+	if err == nil {
+		d.SetConnected(true)
+	}
 	return err
 }
 

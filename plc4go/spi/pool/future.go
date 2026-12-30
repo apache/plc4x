@@ -77,13 +77,15 @@ func (f *future) settle() {
 }
 
 func (f *future) Cancel(interrupt bool, err error) {
-	if err != nil {
-		f.err.Store(err)
-		f.errored.Store(true)
-	}
-	f.interruptRequested.Store(interrupt)
-	f.cancelRequested.Store(true)
-	f.settle()
+	f.settleOnce.Do(func() {
+		if err != nil {
+			f.err.Store(err)
+			f.errored.Store(true)
+		}
+		f.interruptRequested.Store(interrupt)
+		f.cancelRequested.Store(true)
+		close(f.settledSignal())
+	})
 }
 
 func (f *future) complete() {

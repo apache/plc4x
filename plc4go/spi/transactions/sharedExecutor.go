@@ -98,10 +98,11 @@ type sharedExecutorGeneration struct {
 	stopped chan struct{}                  // closed once the executor stopped
 }
 
-// submit hands the transaction's operation to the shared executor, starting one if none runs, and makes the
-// manager one of its users. The caller holds the manager's workLogMutex and runningRequestMutex, and the
-// manager is not closed.
-func (s *sharedExecutorRegistry) submit(ctx context.Context, manager *requestTransactionManager, transaction *requestTransaction) pool.CompletionFuture {
+// prepareSubmit registers the manager as a user of the shared executor (starting one if none runs) and adds a
+// pending submission to its current generation. The caller holds the manager's workLogMutex and
+// runningRequestMutex, and the manager is not closed. The returned submission must be handed to submit outside
+// those locks.
+func (s *sharedExecutorRegistry) prepareSubmit(manager *requestTransactionManager, transaction *requestTransaction) *sharedSubmission {
 	s.mu.Lock()
 	if s.users == nil {
 		s.users = map[weak.Pointer[requestTransactionManager]]struct{}{}
@@ -126,21 +127,30 @@ func (s *sharedExecutorRegistry) submit(ctx context.Context, manager *requestTra
 		s.current = generation
 	}
 	submission := &sharedSubmission{generation: generation, transaction: transaction}
-	// Pending before it is submitted: a worker can run it before Submit returns.
+	// Pending before it is submitted: a worker can run it before Submit returns, and ShutdownSharedExecutor
+	// finds it once it took the manager's workLogMutex.
 	generation.mu.Lock()
 	generation.pending[submission] = struct{}{}
 	generation.mu.Unlock()
 	s.mu.Unlock()
+	return submission
+}
 
-	operation := transaction.operation
-	completionFuture := generation.executor.Submit(ctx, transaction.transactionId, func(ctx context.Context) {
-		if !submission.claim(startedClaim) {
+// submit hands the prepared submission to its generation's executor. Called outside the manager's locks so a
+// full executor queue cannot deadlock a running transaction ending on the same manager.
+func (s *sharedSubmission) submit(ctx context.Context) pool.CompletionFuture {
+	if claim := s.claimed.Load(); claim != nil && claim != startedClaim {
+		return &completedFuture{claim.err}
+	}
+	operation := s.transaction.operation
+	completionFuture := s.generation.executor.Submit(ctx, s.transaction.transactionId, func(ctx context.Context) {
+		if !s.claim(startedClaim) {
 			// Cancelled before a worker got to it.
 			return
 		}
 		operation(ctx)
 	})
-	return &sharedCompletionFuture{CompletionFuture: completionFuture, submission: submission}
+	return &sharedCompletionFuture{CompletionFuture: completionFuture, submission: s}
 }
 
 // release removes the manager from the users. The executor stops once the last one is gone. The caller holds
@@ -312,14 +322,11 @@ func (f *sharedCompletionFuture) Cancel(interrupt bool, err error) {
 }
 
 // AwaitCompletion reports the error of the cancellation that kept the operation from running, also when the
-// executor's future settled without one.
+// executor's future settled without one or failed with an executor shutdown error after the claim.
 func (f *sharedCompletionFuture) AwaitCompletion(ctx context.Context) error {
 	err := f.CompletionFuture.AwaitCompletion(ctx)
-	if err != nil {
-		return err
-	}
 	if claim := f.submission.claimed.Load(); claim != nil && claim != startedClaim {
 		return claim.err
 	}
-	return nil
+	return err
 }

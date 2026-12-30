@@ -34,7 +34,6 @@ import (
 // Connect marks the connection connected whether the codec connected or not (bacnetip, firmata and
 // iec608705104 connect through it). A connection whose codec failed to connect reports IsConnected true.
 func Test_defaultConnection_Connect_aFailedCodecConnectLeavesTheConnectionUnconnected(t *testing.T) {
-	t.Skip("fails until the fix lands: Connect sets connected also when the codec failed to connect")
 	codec := NewMockMessageCodec(t)
 	codec.EXPECT().Connect(mock.Anything).Return(errors.New("connection refused"))
 	requirements := NewMockDefaultConnectionRequirements(t)

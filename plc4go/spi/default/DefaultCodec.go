@@ -214,16 +214,17 @@ func (m *defaultCodec) Disconnect() error {
 	m.log.Trace().Msg("Waiting for worker to shutdown")
 	m.activeWorker.Wait()
 	m.log.Trace().Msg("worker shut down")
+	var closeErr error
 	if m.transportInstance != nil {
 		m.log.Trace().Msg("closing transport instance")
 		if err := m.transportInstance.Close(); err != nil {
-			return errors.Wrap(err, "error closing transport instance")
+			closeErr = errors.Wrap(err, "error closing transport instance")
 		}
 	}
 	m.failAllExpectations(errors.New("disconnected"))
 	m.wg.Wait()
 	m.log.Trace().Msg("disconnected")
-	return nil
+	return closeErr
 }
 
 func (m *defaultCodec) IsRunning() bool {
@@ -341,7 +342,8 @@ func (m *defaultCodec) HandleMessages(message spi.Message) bool {
 						m.log.Error().Err(err).Msg("Got an error handling error on expectation")
 					}
 				})
-				return false
+				messageHandled = true
+				return true
 			}
 			m.log.Trace().Msg("message handled")
 			messageHandled = true
@@ -494,33 +496,34 @@ mainLoop:
 	for m.isRunActive(ctx) {
 		const cycleTime = 10 * time.Millisecond
 		if processingTime := time.Since(lastLoopTime); processingTime < cycleTime {
-			// Ensure that we leave at least 10ms between loops to not burn cycles
+			// Ensure that we leave at least 10ms between loops to not burn cycles,
+			// waking early if a new expectation arrives or the run ends.
 			sleepTime := cycleTime - processingTime
 			workerLog.Trace().Dur("sleepTime", sleepTime).Msg("sleeping")
-			time.Sleep(sleepTime)
+			timer := time.NewTimer(sleepTime)
+			select {
+			case <-m.notifyReceiveWorker:
+				timer.Stop()
+				workerLog.Trace().Msg("waking up because of notification")
+			case <-ctx.Done():
+				timer.Stop()
+				workerLog.Trace().Msg("context done, exiting receive work")
+				return
+			case <-timer.C:
+			}
 		} else {
 			workerLog.Debug().Dur("processingTime", processingTime).Dur("cycleTime", cycleTime).Msg("no need to sleep")
+			select {
+			case <-m.notifyReceiveWorker:
+			default:
+			}
 		}
 		workerLog.Trace().Msg("receive mainloop cycle")
 		lastLoopTime = time.Now()
 
-		// Guard against empty expectations
-		m.expectationsChangeMutex.RLock()
-		numberOfExpectations := len(m.expectations)
-		m.expectationsChangeMutex.RUnlock()
-		if numberOfExpectations <= 0 && m.customMessageHandling == nil {
-			workerLog.Trace().Msg("no available expectations")
-			timer := time.NewTimer(30 * time.Second)
-			select {
-			case <-m.notifyReceiveWorker:
-				workerLog.Trace().Msg("waking up because of notification")
-			case <-ctx.Done():
-				workerLog.Trace().Msg("context done, exiting receive work")
-				return
-			case <-timer.C:
-				workerLog.Trace().Msg("waking up for next receive")
-				continue mainLoop
-			}
+		if m.DefaultCodecRequirements == nil {
+			workerLog.Trace().Msg("no codec requirements, skipping receive")
+			continue mainLoop
 		}
 
 		workerLog.Trace().Msg("Receiving message")

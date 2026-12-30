@@ -38,7 +38,6 @@ import (
 // The shared executor has the same shape at a larger scale (NumCPU workers, a queue of 100, all managers of
 // the process on it).
 func TestRequestTransactionManager_aFullExecutorQueueDoesNotBlockEndingARunningTransaction(t *testing.T) {
-	t.Skip("fails until the fix lands: processWorklog holds the manager's locks while it waits for room in the executor's queue")
 	executor := pool.NewFixedSizeExecutor(1, 1, options.WithCustomLogger(produceTestingLogger(t)))
 	executor.Start()
 	// Stopping waits for the worker; when the worker hangs, the test must still end.

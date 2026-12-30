@@ -38,7 +38,6 @@ import (
 // zero results collects no error, and the caller gets a result with Err nil and a response without any of its
 // tags. The cancellation is lost; nothing was read or written.
 func TestExecuteWithContextAndInterceptor_aCancelledMultiTagRequestReportsTheCancellation(t *testing.T) {
-	t.Skip("fails until the fix lands: a cancelled multi-tag request split by the interceptor ends with Err nil")
 	interceptor := interceptors.NewSingleItemRequestInterceptor(
 		NewDefaultPlcReadRequest, NewDefaultPlcWriteRequest, NewDefaultPlcReadResponse, NewDefaultPlcWriteResponse,
 		options.WithCustomLogger(zerolog.Nop()))

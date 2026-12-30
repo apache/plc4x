@@ -20,7 +20,6 @@
 package _default
 
 import (
-	"io"
 	"sync/atomic"
 	"testing"
 
@@ -39,9 +38,8 @@ import (
 // expectationsChangeMutex: the receive worker and Disconnect hang), and the expectation's timeout runs the error
 // handler a second time.
 func Test_defaultCodec_HandleMessages_anExpectationWhoseHandlerFailedIsDone(t *testing.T) {
-	t.Skip("fails until the fix lands: an expectation stays registered after its message handler failed")
 	codec := buildDefaultCodec(NewMockDefaultCodecRequirements(t), NewMockTransportInstance(t),
-		options.WithCustomLogger(zerolog.New(io.Discard))).(*defaultCodec)
+		options.WithCustomLogger(zerolog.Nop())).(*defaultCodec)
 	var handled, errored atomic.Int32
 	codec.Expect(t.Context(), "request",
 		func(spi.Message) bool { return true },

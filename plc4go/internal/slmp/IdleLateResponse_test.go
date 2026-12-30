@@ -43,7 +43,6 @@ import (
 // (DefaultCodec.ReceiveWork sleeps until one is), so the late frame stays in the socket buffer and the next request
 // takes it as its answer: the read reports OK with the value of an earlier request.
 func TestSendTransactedRequestAndWait_aResponseThatArrivedWhileIdleIsNotTheNextAnswer(t *testing.T) {
-	t.Skip("fails until the fix lands: a frame that arrives while no request waits is read only once the next request waits, and answers it")
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })

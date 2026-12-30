@@ -38,7 +38,6 @@ import (
 // transport fails it returns before failing them: the expire worker is gone too, so their error handlers never
 // run and a caller waiting for its answer through them waits for good (or for its own context).
 func Test_defaultCodec_Disconnect_failsTheExpectationsAlsoWhenClosingTheTransportFails(t *testing.T) {
-	t.Skip("fails until the fix lands: Disconnect returns before failing the expectations when the transport's Close fails")
 	requirements := NewMockDefaultCodecRequirements(t)
 	requirements.EXPECT().Receive(mock.Anything).RunAndReturn(func(ctx context.Context) (spi.Message, error) {
 		<-ctx.Done()

@@ -150,7 +150,7 @@ func (m *TransportInstance) IsConnected() bool {
 
 func (m *TransportInstance) GetNumBytesAvailableInBuffer() (uint32, error) {
 	if !m.IsConnected() {
-		panic(errors.New("working on a unconnected connection"))
+		return 0, errors.New("working on a unconnected connection")
 	}
 	return m.availableBytes(), nil
 }
@@ -207,7 +207,7 @@ func (m *TransportInstance) PeekReadableBytes(ctx context.Context, numBytes uint
 	var err error
 	if availableBytes < numBytes {
 		m.log.Trace().Msg("not enough bytes available")
-		return m.readBuffer[:], bufio.ErrBufferFull
+		return m.peek(), bufio.ErrBufferFull
 	}
 	m.log.Trace().Msg("enough bytes available")
 	peekAble := m.peek()
@@ -254,19 +254,25 @@ func (m *TransportInstance) Write(ctx context.Context, data []byte) error {
 	if !m.IsConnected() {
 		return errors.New("working on a unconnected connection")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if m.simulatedLatency > 0 {
+		m.log.Trace().Dur("simulatedLatency", m.simulatedLatency).Msg("Sleeping simulatedLatency")
+		timer := time.NewTimer(m.simulatedLatency)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 	if m.writeInterceptor != nil {
 		m.log.Trace().
 			Hex("data", data).
 			Str("hexDump", hex.Dump(data)).
 			Msg("Passing data to write interceptor")
 		m.writeInterceptor(m, data)
-	}
-	m.log.Trace().Dur("simulatedLatency", m.simulatedLatency).Msg("Sleeping simulatedLatency")
-	timer := time.NewTimer(m.simulatedLatency)
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
 	}
 	m.log.Trace().
 		Hex("data", data).

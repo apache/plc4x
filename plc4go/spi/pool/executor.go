@@ -38,8 +38,9 @@ var defaultExecutorNameUsage atomic.Uint64
 type executor struct {
 	name string
 
-	running  bool
-	shutdown bool
+	running      bool
+	shutdown     bool
+	shuttingDown atomic.Bool `ignore:"true"`
 
 	worker       []*worker
 	workerNumber atomic.Uint32
@@ -113,9 +114,13 @@ func (e *executor) Submit(ctx context.Context, workItemId int32, runnable Runnab
 	}
 	e.log.Trace().Int32("workItemId", workItemId).Msg("Submitting runnable")
 	completionFuture := &future{}
-	if e.shutdown {
+	if e.shuttingDown.Load() || (e.ctx != nil && e.ctx.Err() != nil) {
 		completionFuture.Cancel(false, errors.New("executor in shutdown"))
 		return completionFuture
+	}
+	var stopCh <-chan struct{}
+	if e.ctx != nil {
+		stopCh = e.ctx.Done()
 	}
 	select {
 	case e.workItems <- workItem{
@@ -123,9 +128,14 @@ func (e *executor) Submit(ctx context.Context, workItemId int32, runnable Runnab
 		runnable:         runnable,
 		completionFuture: completionFuture,
 	}:
+		if e.shuttingDown.Load() || (e.ctx != nil && e.ctx.Err() != nil) {
+			completionFuture.Cancel(false, errors.New("executor in shutdown"))
+		}
 		e.log.Trace().Msg("Item added")
 	case <-ctx.Done():
 		completionFuture.Cancel(false, ctx.Err())
+	case <-stopCh:
+		completionFuture.Cancel(false, errors.New("executor in shutdown"))
 	}
 
 	e.log.Trace().Int32("workItemId", workItemId).Msg("runnable queued")
@@ -141,6 +151,7 @@ func (e *executor) Start() {
 	}
 	e.running = true
 	e.shutdown = false
+	e.shuttingDown.Store(false)
 	e.log.Debug().Int("nWorkers", len(e.worker)).Msg("Starting nWorkers workers")
 	for i := 0; i < len(e.worker); i++ {
 		_worker := e.worker[i]
@@ -160,6 +171,7 @@ func (e *executor) Stop() {
 		return
 	}
 	e.shutdown = true
+	e.shuttingDown.Store(true)
 	for i := 0; i < len(e.worker); i++ {
 		e.log.Debug().Int("workerId", i).Msg("stopping worker")
 		e.worker[i].stop(true)

@@ -171,20 +171,27 @@ func (r *requestTransactionManager) submitTransaction(transaction *requestTransa
 }
 
 func (r *requestTransactionManager) processWorklog() {
+	type pendingSubmit struct {
+		transaction *requestTransaction
+		submission  *sharedSubmission
+		ctx         context.Context
+	}
 	// Write lock: this takes transactions out of the work log, and two callers at once (two transactions ending)
-	// must not start the same one twice.
+	// must not start the same one twice. Never hold these locks across executor.Submit: a full executor queue
+	// blocks Submit, while the running operation that would drain it needs runningRequestMutex to end.
 	r.workLogMutex.Lock()
-	defer r.workLogMutex.Unlock()
 	r.runningRequestMutex.Lock()
-	defer r.runningRequestMutex.Unlock()
 	if r.closedLocked() {
 		// Nothing is started any more, and a closed manager does not become a user of the shared executor again.
+		r.runningRequestMutex.Unlock()
+		r.workLogMutex.Unlock()
 		return
 	}
 	r.log.Debug().
 		Int("workLogLen", r.workLog.Len()).
 		Int("numberOfConcurrentRequests", r.numberOfConcurrentRequests).
 		Msg("Processing work log with size of workLogLen (numberOfConcurrentRequests concurrent requests allowed)")
+	var toSubmit []pendingSubmit
 	for len(r.runningRequests) < r.numberOfConcurrentRequests && r.workLog.Len() > 0 {
 		front := r.workLog.Front()
 		if front == nil {
@@ -196,17 +203,29 @@ func (r *requestTransactionManager) processWorklog() {
 			Interface("next", next).
 			Int("nRunningRequests", len(r.runningRequests)).
 			Msg("Handling next. (Adding to running requests (length: nRunningRequests))")
-		r.runningRequests = append(r.runningRequests, next)
-		// The executor can start the operation before Submit returns. The future is stored under
-		// runningRequestMutex, which failRequest takes before it reads the future.
-		var completionFuture pool.CompletionFuture
-		if r.executor != nil {
-			completionFuture = r.executor.Submit(r.ctx, next.transactionId, next.operation)
-		} else {
-			completionFuture = r.sharedExecutorRegistry().submit(r.ctx, r, next)
-		}
-		next.setCompletionFuture(completionFuture)
 		r.workLog.Remove(front)
+		r.runningRequests = append(r.runningRequests, next)
+		next.started.Store(true)
+		item := pendingSubmit{
+			transaction: next,
+			ctx:         r.ctx,
+		}
+		if r.executor == nil {
+			item.submission = r.sharedExecutorRegistry().prepareSubmit(r, next)
+		}
+		toSubmit = append(toSubmit, item)
+	}
+	r.runningRequestMutex.Unlock()
+	r.workLogMutex.Unlock()
+
+	for _, item := range toSubmit {
+		var completionFuture pool.CompletionFuture
+		if item.submission != nil {
+			completionFuture = item.submission.submit(item.ctx)
+		} else {
+			completionFuture = r.executor.Submit(item.ctx, item.transaction.transactionId, item.transaction.operation)
+		}
+		item.transaction.setSubmittedFuture(completionFuture)
 	}
 }
 
@@ -247,13 +266,13 @@ func (r *requestTransactionManager) getNumberOfActiveRequests() int {
 }
 
 func (r *requestTransactionManager) failRequest(transaction *requestTransaction, err error) error {
-	// processWorklog adds a transaction to the running ones and stores its completion future under the same locks,
-	// but the operation can already run, and fail the transaction, while it does. Under these locks a transaction
-	// is either started, with its future, or waits in the work log, or was never submitted.
+	// processWorklog removes a transaction from the work log, adds it to the running ones and marks it started
+	// under these locks, then submits it outside them. Under these locks a transaction is either started (its
+	// future already stored or on its way), or waits in the work log, or was never submitted.
 	r.workLogMutex.Lock()
 	r.runningRequestMutex.Lock()
-	completionFuture := transaction.getCompletionFuture()
-	if completionFuture == nil {
+	unstarted := !transaction.started.Load() && transaction.getCompletionFuture() == nil
+	if unstarted {
 		// Not started: it never starts now, holds no slot, and its future carries the error.
 		for element := r.workLog.Front(); element != nil; element = element.Next() {
 			if element.Value.(*requestTransaction) == transaction {
@@ -265,10 +284,10 @@ func (r *requestTransactionManager) failRequest(transaction *requestTransaction,
 	}
 	r.runningRequestMutex.Unlock()
 	r.workLogMutex.Unlock()
-	if completionFuture == nil {
+	if unstarted {
 		return nil
 	}
-	completionFuture.Cancel(true, err)
+	transaction.failStarted(err)
 	return r.endRequest(transaction)
 }
 

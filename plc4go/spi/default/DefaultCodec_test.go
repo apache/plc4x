@@ -1284,6 +1284,7 @@ func Test_defaultCodec_ReceiveWork(t *testing.T) {
 			},
 			setup: func(t *testing.T, fields *fields) {
 				requirements := NewMockDefaultCodecRequirements(t)
+				requirements.EXPECT().Receive(mock.Anything).Return(nil, nil).Maybe()
 				fields.DefaultCodecRequirements = requirements
 				fields.ctx, fields.ctxCancel = context.WithTimeout(t.Context(), 2*time.Second)
 			},

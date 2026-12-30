@@ -33,7 +33,6 @@ import (
 // context: a caller that gave up (cbus Reader.createMessageTransactionAndWait passes the read's context) stays
 // blocked until something else ends the transaction, and then gets nil instead of the context's error.
 func TestRequestTransaction_AwaitCompletionReturnsWhenTheContextEnds(t *testing.T) {
-	t.Skip("fails until the fix lands: AwaitCompletion ignores its context while it waits for the transaction to end")
 	manager := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
 	t.Cleanup(func() { _ = manager.Close() })
 

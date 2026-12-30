@@ -35,7 +35,6 @@ import (
 // its own error (a *errors.withStack, a TransportError, ErrSharedExecutorShutdown). Cancel is public on
 // CompletionFuture, and settle() is written for a second settle; the second Store is not.
 func TestFuture_cancelTwiceWithErrorsOfDifferentTypesDoesNotPanic(t *testing.T) {
-	t.Skip("fails until the fix lands: a second Cancel with an error of another type panics in atomic.Value.Store")
 	f := &future{}
 	f.Cancel(false, context.Canceled)
 	require.NotPanics(t, func() {
