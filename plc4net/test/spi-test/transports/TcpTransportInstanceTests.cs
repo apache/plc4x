@@ -280,11 +280,16 @@ namespace org.apache.plc4net.spi.test.transports
             probe.Start();
             var closedPort = ((IPEndPoint) probe.LocalEndpoint).Port;
             probe.Stop();
+            // Windows retries a connect that is answered with a reset and reports the refusal only after about
+            // two seconds, later than the default connect timeout of 1000 ms. This test is about the refusal, so
+            // its deadline leaves the operating system time to report it; the timeout has its own message.
+            var configuration = new TcpTransportConfiguration { ConnectTimeout = 30000 };
 
             var e = Assert.Throws<TransportException>(() => new TcpTransportInstance(
-                new IPEndPoint(IPAddress.Loopback, closedPort), new TcpTransportConfiguration()));
+                new IPEndPoint(IPAddress.Loopback, closedPort), configuration));
 
             Assert.Contains($"Failed to connect to 127.0.0.1:{closedPort}", e.Message);
+            Assert.DoesNotContain("timed out", e.Message);
             Assert.IsType<SocketException>(e.InnerException);
         }
 
