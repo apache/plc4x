@@ -281,6 +281,11 @@ Bug Fixes
   incoming L_Data.ind without an extended data frame ended the
   tunnelling handler, so no group value of the connection was
   processed after it; such a frame is now skipped.
+- plc4go S7: a PLC whose setup communication reply offers 0
+  parallel jobs (max AMQ callee 0) stopped every later read and
+  write of all S7 connections of the same driver; each waited
+  until its context ended. At least one request at a time is
+  now allowed.
 
 ==============================================================
 Apache PLC4X 1.0.0

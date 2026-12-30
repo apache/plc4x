@@ -257,8 +257,9 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 			// Update the number of concurrent requests to the negotiated number.
 			// I have never seen anything else than equal values for caller and
 			// callee, but if they were different, we're only limiting the outgoing
-			// requests.
-			c.tm.SetNumberOfConcurrentRequests(int(c.driverContext.MaxAmqCallee))
+			// requests. With 0 parallel jobs from the PLC no request would ever start, so
+			// at least one is allowed (plc4j's request throttle never goes below 1 either).
+			c.tm.SetNumberOfConcurrentRequests(max(1, int(c.driverContext.MaxAmqCallee)))
 
 			// Detect the controller type (unless it was pinned by the user) and derive
 			// whether the device supports the S7Comm UserData services. Probe failures are
