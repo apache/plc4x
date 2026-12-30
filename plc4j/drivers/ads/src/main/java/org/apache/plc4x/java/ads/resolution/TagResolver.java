@@ -350,17 +350,31 @@ public final class TagResolver {
             dataType.getMainName(), PlcValueType.List, 0, remaining);
     }
 
+    /**
+     * The member of a struct with the given name. IEC 61131-3 identifiers are case insensitive and
+     * TwinCAT 2 upper cases them, so a member is found whatever the case of the name; a member
+     * spelled exactly as asked for wins.
+     *
+     * @return the member, or {@code null} if the struct has none of that name.
+     */
+    public static AdsDataTypeTableEntry childByName(AdsDataTypeTableEntry dataType, String name) {
+        AdsDataTypeTableEntry caseInsensitiveMatch = null;
+        for (AdsDataTypeTableEntry c : dataType.getChildren()) {
+            if (c.getMainName().equals(name)) {
+                return c;
+            }
+            if (caseInsensitiveMatch == null && c.getMainName().equalsIgnoreCase(name)) {
+                caseInsensitiveMatch = c;
+            }
+        }
+        return caseInsensitiveMatch;
+    }
+
     private ResolvedAdsTag resolveChild(long indexGroup, long indexOffset,
                                         AdsDataTypeTableEntry dataType,
                                         AddressParser.AddressPart child,
                                         List<ArrayInfo> selection) {
-        AdsDataTypeTableEntry fieldEntry = null;
-        for (AdsDataTypeTableEntry c : dataType.getChildren()) {
-            if (c.getMainName().equals(child.baseSegment())) {
-                fieldEntry = c;
-                break;
-            }
-        }
+        AdsDataTypeTableEntry fieldEntry = childByName(dataType, child.baseSegment());
         if (fieldEntry == null) {
             throw new PlcInvalidTagException(
                 "Field '" + child.baseSegment() + "' not found in struct " + dataType.getMainName());

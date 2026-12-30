@@ -468,4 +468,44 @@ class TagResolverTest {
         assertEquals(PlcValueType.DINT, shaped.plcValueType());
         assertTrue(shaped.remainingArrayInfo().isEmpty());
     }
+
+    /**
+     * GH-2903: IEC 61131-3 identifiers are case insensitive. TwinCAT 3 keeps a name as declared,
+     * TwinCAT 2 upper cases it, so a symbol, a struct member and a type name are found whatever
+     * their case once the tables are the driver's case-insensitive ones.
+     */
+    @Test
+    void symbolsMembersAndTypesResolveWhateverTheirCase() {
+        TagResolver caseInsensitive = new TagResolver(
+            CaseInsensitiveNameTable.of(symbols), CaseInsensitiveNameTable.of(types));
+
+        ResolvedAdsTag scalar = caseInsensitive.resolve(new SymbolicAdsTag("main.G_S32", null, List.of()));
+        assertEquals(0x100, scalar.indexOffset());
+        assertEquals(PlcValueType.DINT, scalar.plcValueType());
+
+        ResolvedAdsTag member = caseInsensitive.resolve(new SymbolicAdsTag("MAIN.G_SIMPLE.S8", null, List.of()));
+        assertEquals(0x400, member.indexOffset());
+        assertEquals(PlcValueType.SINT, member.plcValueType());
+
+        // A symbol whose type name differs in case from the one in the type table (TwinCAT 2
+        // upper cases type names, a hand-written table may not).
+        symbols.put("MAIN.G_PLANT2", symbol("MAIN.G_PLANT2", "TPLANT", 0x4040, 0x600, 40));
+        ResolvedAdsTag nested = new TagResolver(CaseInsensitiveNameTable.of(symbols), CaseInsensitiveNameTable.of(types))
+            .resolve(new SymbolicAdsTag("main.g_plant2.CHANNELS[2].ID", null, List.of()));
+        assertEquals(0x600 + 20, nested.indexOffset());
+
+        assertThrows(PlcInvalidTagException.class,
+            () -> caseInsensitive.resolve(new SymbolicAdsTag("MAIN.g_s33", null, List.of())));
+    }
+
+    @Test
+    void anExactlySpelledMemberWinsOverOneThatDiffersOnlyInCase() {
+        AdsDataTypeTableEntry twoSpellings = struct("TTwo", 4, List.of(
+            field("Value", "INT", 0, 2),
+            field("value", "INT", 2, 2)));
+        assertEquals(0, TagResolver.childByName(twoSpellings, "Value").getOffset());
+        assertEquals(2, TagResolver.childByName(twoSpellings, "value").getOffset());
+        assertEquals(0, TagResolver.childByName(twoSpellings, "VALUE").getOffset());
+        assertNull(TagResolver.childByName(twoSpellings, "values"));
+    }
 }

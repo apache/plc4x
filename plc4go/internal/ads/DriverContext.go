@@ -44,9 +44,14 @@ type DriverContext struct {
 	onlineVersion uint32
 	// The tables are replaced as a whole when they are loaded again, never changed in place;
 	// tablesMutex guards which ones are current.
-	tablesMutex             sync.RWMutex
-	dataTypeTable           map[string]driverModel.AdsDataTypeTableEntry
-	symbolTable             map[string]driverModel.AdsSymbolTableEntry
+	tablesMutex   sync.RWMutex
+	dataTypeTable map[string]driverModel.AdsDataTypeTableEntry
+	symbolTable   map[string]driverModel.AdsSymbolTableEntry
+	// foldedDataTypes and foldedSymbols index the two tables by the case folded name (see
+	// foldName). setTables builds them with the tables; a table set any other way has none, and
+	// is then searched entry by entry instead.
+	foldedDataTypes         map[string]driverModel.AdsDataTypeTableEntry
+	foldedSymbols           map[string]driverModel.AdsSymbolTableEntry
 	awaitSetupComplete      bool
 	awaitDisconnectComplete bool
 	// skipSymbolAndDataTypeTables is set when the connection was configured not to upload the
@@ -62,11 +67,14 @@ type DriverContext struct {
 // only where it is needed rather than wherever a lookup happens to miss. Without the tables
 // there is nothing to look up, and the primitive a direct address names is synthesized on
 // either version.
+//
+// Type names are identifiers too, so a name that differs from the table's only in case is found as
+// well (see lookupSymbol for why); the spelling the table holds exactly wins.
 func (d *DriverContext) lookupDataType(name string) (driverModel.AdsDataTypeTableEntry, bool) {
 	d.tablesMutex.RLock()
-	dataTypeTable := d.dataTypeTable
+	dataTypeTable, foldedDataTypes := d.dataTypeTable, d.foldedDataTypes
 	d.tablesMutex.RUnlock()
-	if entry, ok := dataTypeTable[name]; ok {
+	if entry, ok := lookupName(dataTypeTable, foldedDataTypes, name); ok {
 		return entry, true
 	}
 	if d.isTwinCat2 || d.skipSymbolAndDataTypeTables {
@@ -93,49 +101,87 @@ func (d *DriverContext) checkSymbolTableLoaded() error {
 
 // lookupSymbol resolves a symbol name against the uploaded symbol table.
 //
-// IEC 61131-3 identifiers are case insensitive, and a TwinCAT 2 device publishes every symbol
-// name in upper case, so an address written the way the variable is declared ("MAIN.myBool")
-// does not match the table verbatim. An exact match always wins, and the fallback is reached
-// only on a device that reported itself as TwinCAT 2, so lookup on TwinCAT 3 is unchanged.
+// IEC 61131-3 identifiers are case insensitive. A TwinCAT 3 device keeps a name as the program
+// declares it ("MAIN.myBool"), a TwinCAT 2 device publishes every one in upper case, so no one
+// spelling of an address would match both tables verbatim. A name that differs from the table's
+// only in case is therefore found too, on either version. An exact match always wins, so every
+// address that resolved before resolves to the same symbol.
 func (m *DriverContext) lookupSymbol(name string) (driverModel.AdsSymbolTableEntry, bool) {
-	symbolTable := m.getSymbolTable()
-	if entry, ok := symbolTable[name]; ok {
-		return entry, true
-	}
-	if m.isTwinCat2 {
-		for symbolName, entry := range symbolTable {
-			if strings.EqualFold(symbolName, name) {
-				return entry, true
-			}
-		}
-	}
-	return nil, false
+	m.tablesMutex.RLock()
+	symbolTable, foldedSymbols := m.symbolTable, m.foldedSymbols
+	m.tablesMutex.RUnlock()
+	return lookupName(symbolTable, foldedSymbols, name)
 }
 
 // childByName finds a member of a struct by name, case insensitively for the same reason as
-// lookupSymbol and under the same condition. Exact matches are preferred.
+// lookupSymbol. Exact matches are preferred.
 func (m *DriverContext) childByName(dataType driverModel.AdsDataTypeTableEntry, name string) (driverModel.AdsDataTypeTableEntry, bool) {
 	for _, child := range dataType.GetChildren() {
 		if child.GetMainName() == name {
 			return child, true
 		}
 	}
-	if m.isTwinCat2 {
-		for _, child := range dataType.GetChildren() {
-			if strings.EqualFold(child.GetMainName(), name) {
-				return child, true
-			}
+	for _, child := range dataType.GetChildren() {
+		if strings.EqualFold(child.GetMainName(), name) {
+			return child, true
 		}
 	}
 	return nil, false
 }
 
+// foldName is the key a name is compared by when its case does not matter. strings.ToLower does
+// not depend on a locale.
+func foldName(name string) string {
+	return strings.ToLower(name)
+}
+
+// foldedIndex indexes a table by the folded names of its entries. Of two names that fold alike -
+// which IEC 61131-3 does not allow in one scope - the one sorting first is kept, so the choice
+// does not depend on the order the map is walked in.
+func foldedIndex[T any](table map[string]T) map[string]T {
+	folded := make(map[string]T, len(table))
+	keptName := make(map[string]string, len(table))
+	for name, entry := range table {
+		key := foldName(name)
+		if kept, ok := keptName[key]; ok && kept < name {
+			continue
+		}
+		keptName[key] = name
+		folded[key] = entry
+	}
+	return folded
+}
+
+// lookupName finds a name in a table: exactly as written first, then with its case folded. A table
+// without a folded index is searched entry by entry.
+func lookupName[T any](table map[string]T, folded map[string]T, name string) (T, bool) {
+	if entry, ok := table[name]; ok {
+		return entry, true
+	}
+	if folded != nil {
+		entry, ok := folded[foldName(name)]
+		return entry, ok
+	}
+	key := foldName(name)
+	var found T
+	foundName, ok := "", false
+	for tableName, entry := range table {
+		if foldName(tableName) == key && (!ok || tableName < foundName) {
+			found, foundName, ok = entry, tableName, true
+		}
+	}
+	return found, ok
+}
+
 // setTables makes the given tables the current ones.
 func (m *DriverContext) setTables(dataTypeTable map[string]driverModel.AdsDataTypeTableEntry, symbolTable map[string]driverModel.AdsSymbolTableEntry) {
+	foldedDataTypes, foldedSymbols := foldedIndex(dataTypeTable), foldedIndex(symbolTable)
 	m.tablesMutex.Lock()
 	defer m.tablesMutex.Unlock()
 	m.dataTypeTable = dataTypeTable
 	m.symbolTable = symbolTable
+	m.foldedDataTypes = foldedDataTypes
+	m.foldedSymbols = foldedSymbols
 }
 
 // getSymbolTable returns the current symbol table, which is never changed in place.

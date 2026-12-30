@@ -32,6 +32,7 @@ import org.apache.plc4x.java.spi.drivers.model.DefaultArrayInfo;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -154,7 +155,7 @@ public class DirectAdsTag implements AdsTag {
         long indexGroup = parseUint32("indexGroup", indexGroupString, indexGroupStringHex);
         long indexOffset = parseUint32("indexOffset", indexOffsetString, indexOffsetStringHex);
 
-        String adsDataTypeString = matcher.group("adsDataType");
+        String adsDataTypeString = canonicalTypeName(matcher.group("adsDataType"));
 
         int[] selection = selectionOf(matcher, address);
         // An index offset is a byte offset; the selection counts elements. They are the same
@@ -186,6 +187,30 @@ public class DirectAdsTag implements AdsTag {
                 + " of type '" + typeName + "' is only known to the device, so the element's offset"
                 + " cannot be computed here. Address the element directly instead.");
         }
+    }
+
+    /**
+     * A type name is an identifier, and IEC 61131-3 identifiers are case insensitive: "int" names
+     * INT. A name that only upper cased is one of the types ADS or PLC4X define is spelled that
+     * way; any other name - a type the device defines - is kept as written, and the data type
+     * table finds it whatever its case.
+     */
+    static String canonicalTypeName(String typeName) {
+        String upper = typeName.toUpperCase(Locale.ROOT);
+        if (upper.equals(typeName)) {
+            return typeName;
+        }
+        for (AdsDataType adsDataType : AdsDataType.values()) {
+            if (adsDataType.name().equals(upper)) {
+                return upper;
+            }
+        }
+        for (PlcValueType plcValueType : PlcValueType.values()) {
+            if (plcValueType.name().equals(upper)) {
+                return upper;
+            }
+        }
+        return typeName;
     }
 
     public static boolean matches(String address) {

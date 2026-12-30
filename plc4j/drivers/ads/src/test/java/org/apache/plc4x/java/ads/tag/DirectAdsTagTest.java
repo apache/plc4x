@@ -120,4 +120,22 @@ class DirectAdsTagTest {
         tag.serialize(buffer);
         assertNotNull(buffer.getBytes());
     }
+
+    /**
+     * GH-2903: the type of a direct address is an identifier, so "int" names INT - for its value
+     * type, which a write builds its value from, and for the size a selection is placed with.
+     * A type the device defines keeps the spelling written; the data type table finds it.
+     */
+    @Test
+    void typeNameIsFoldedForTheTypesAdsAndPlc4xDefine() {
+        DirectAdsTag lower = DirectAdsTag.of("0x4040/0x10:int");
+        assertEquals("INT", lower.getPlcDataType());
+        assertEquals(PlcValueType.INT, lower.getPlcValueType());
+
+        // A selection is placed with the element size: [3] of DINT is 12 bytes in.
+        assertEquals(12, DirectAdsTag.of("0x4020/0[3]:dint").getIndexOffset());
+
+        assertEquals("st_IssueSpecificTypes", DirectAdsTag.of("0x4040/0x10:st_IssueSpecificTypes").getPlcDataType());
+        assertEquals("INT", DirectAdsTag.of("0x4040/0x10:INT").getPlcDataType());
+    }
 }

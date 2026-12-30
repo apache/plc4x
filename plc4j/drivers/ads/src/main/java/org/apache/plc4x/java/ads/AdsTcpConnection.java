@@ -25,6 +25,7 @@ import org.apache.plc4x.java.ads.discovery.readwrite.Constants;
 import org.apache.plc4x.java.ads.model.AdsSubscriptionHandle;
 import org.apache.plc4x.java.ads.readwrite.*;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeArrayInfo;
+import org.apache.plc4x.java.ads.resolution.CaseInsensitiveNameTable;
 import org.apache.plc4x.java.ads.resolution.ResolvedAdsTag;
 import org.apache.plc4x.java.ads.resolution.TagResolver;
 import org.apache.plc4x.java.ads.resolution.ValueDecoder;
@@ -331,9 +332,11 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                             return CompletableFuture.failedFuture(new RuntimeException(e));
                         }
                     }
-                    // Replaced as a whole: what the device no longer declares is gone.
-                    dataTypeTable = newDataTypeTable;
-                    symbolTable = newSymbolTable;
+                    // Replaced as a whole: what the device no longer declares is gone. Both are
+                    // looked up without regard to case, as IEC 61131-3 compares identifiers:
+                    // TwinCAT 2 upper cases every name, TwinCAT 3 keeps the declared spelling.
+                    dataTypeTable = CaseInsensitiveNameTable.of(newDataTypeTable);
+                    symbolTable = CaseInsensitiveNameTable.of(newSymbolTable);
                     return CompletableFuture.completedFuture(null);
                 });
             });
@@ -625,10 +628,10 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     private long computeDirectSize(String typeName, int stringLength, int numberOfElements) {
         Optional<AdsDataTypeTableEntry> dt = getDataTypeTableEntry(typeName);
         long size = dt.map(AdsDataTypeTableEntry::getSize).orElseGet(() -> {
-            if ("STRING".equals(typeName)) return (long) (stringLength + 1);
-            if ("WSTRING".equals(typeName)) return (long) (stringLength + 1) * 2;
+            if ("STRING".equalsIgnoreCase(typeName)) return (long) (stringLength + 1);
+            if ("WSTRING".equalsIgnoreCase(typeName)) return (long) (stringLength + 1) * 2;
             try {
-                return (long) AdsDataType.valueOf(typeName).getNumBytes();
+                return (long) AdsDataType.valueOf(typeName.toUpperCase(Locale.ROOT)).getNumBytes();
             } catch (IllegalArgumentException ignored) {
                 return 0L;
             }
@@ -1462,16 +1465,15 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                 return new DirectAdsTag(currentGroup, currentOffset, adsDataTypeTableEntry.getMainName(), 1);
             }
         }
-        for (AdsDataTypeTableEntry child : adsDataTypeTableEntry.getChildren()) {
-            if (child.getMainName().equals(remainingAddressParts.getFirst())) {
-                Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(child.getSecondaryName());
-                if (opt.isEmpty()) {
-                    throw new PlcRuntimeException("Could not resolve data type " + child.getSecondaryName());
-                }
-                return resolveDirectAdsTagForSymbolicNameFromDataType(
-                    remainingAddressParts.subList(1, remainingAddressParts.size()),
-                    currentGroup, currentOffset + child.getOffset(), opt.get());
+        AdsDataTypeTableEntry child = TagResolver.childByName(adsDataTypeTableEntry, remainingAddressParts.getFirst());
+        if (child != null) {
+            Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(child.getSecondaryName());
+            if (opt.isEmpty()) {
+                throw new PlcRuntimeException("Could not resolve data type " + child.getSecondaryName());
             }
+            return resolveDirectAdsTagForSymbolicNameFromDataType(
+                remainingAddressParts.subList(1, remainingAddressParts.size()),
+                currentGroup, currentOffset + child.getOffset(), opt.get());
         }
         throw new PlcRuntimeException(String.format("Couldn't find child with name '%s' for type '%s'",
             remainingAddressParts.getFirst(), adsDataTypeTableEntry.getMainName()));
@@ -1490,7 +1492,9 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
      * symbol is declared with. The name comes from the device: a STRING(n) or WSTRING(n) that is
      * malformed or longer than a value can hold has no entry.
      */
-    static Optional<AdsDataTypeTableEntry> synthesizePrimitiveEntry(String name) {
+    static Optional<AdsDataTypeTableEntry> synthesizePrimitiveEntry(String typeName) {
+        // Type names are identifiers, so "int" names INT (as IEC 61131-3 compares them).
+        String name = typeName.toUpperCase(Locale.ROOT);
         try {
             AdsDataType adsDataType;
             int numBytes;

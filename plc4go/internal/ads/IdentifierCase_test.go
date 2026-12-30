@@ -66,7 +66,7 @@ func connectionWithUpperCaseSymbol() *Connection {
 	return &Connection{
 		log: zerolog.Nop(),
 		driverContext: &DriverContext{
-			// The fallback is only reached on a device that reported itself as TwinCAT 2.
+			// A TwinCAT 2 device, whose tables hold every name in upper case.
 			isTwinCat2: true,
 			dataTypeTable: map[string]driverModel.AdsDataTypeTableEntry{
 				"BOOL": boolType, "FB_TEST": block,
@@ -144,18 +144,74 @@ func TestIdentifierCase_childByName(t *testing.T) {
 	assert.False(t, found)
 }
 
-// On a device that is not TwinCAT 2 nothing falls back: the table is matched as it is
-// written, which is what TwinCAT 3 does today.
-func TestIdentifierCase_noFallbackWhenNotTwinCat2(t *testing.T) {
+// GH-2903: TwinCAT 3 keeps the spelling a program declares, so an address written in another case
+// resolves there too, not only on TwinCAT 2. The spelling the table holds still resolves to the
+// same place.
+func TestIdentifierCase_resolvesWhateverTheSpellingOnTwinCat3(t *testing.T) {
 	connection := connectionWithUpperCaseSymbol()
 	connection.driverContext.isTwinCat2 = false
 
-	_, err := connection.resolveSymbolicTag(context.Background(),
-		model.SymbolicPlcTag{SymbolicAddress: "main.fbtest.mybool"})
-	assert.Error(t, err, "a lower case spelling must not resolve on TwinCAT 3")
+	for _, address := range []string{"MAIN.FBTEST.MYBOOL", "main.fbtest.mybool"} {
+		tag, err := connection.resolveSymbolicTag(context.Background(),
+			model.SymbolicPlcTag{SymbolicAddress: address})
+		require.NoError(t, err, address)
+		assert.Equal(t, uint32(0x4020), tag.IndexGroup)
+		assert.Equal(t, uint32(104), tag.IndexOffset)
+	}
+}
 
-	tag, err := connection.resolveSymbolicTag(context.Background(),
-		model.SymbolicPlcTag{SymbolicAddress: "MAIN.FBTEST.MYBOOL"})
-	require.NoError(t, err, "the spelling the table holds still resolves")
-	assert.Equal(t, uint32(104), tag.IndexOffset)
+// Tables loaded from the device are indexed by their folded names when they are set, rather than
+// searched entry by entry on every miss. Symbol and data type names are both found whatever
+// their case, an exact spelling wins, and a name that differs by more than case is not found.
+func TestIdentifierCase_tablesSetFromTheDeviceAreIndexedByFoldedName(t *testing.T) {
+	declared := connectionWithUpperCaseSymbol().driverContext
+	driverContext := &DriverContext{}
+	dataTypes := map[string]driverModel.AdsDataTypeTableEntry{}
+	for name, entry := range declared.dataTypeTable {
+		dataTypes[name] = entry
+	}
+	symbols := map[string]driverModel.AdsSymbolTableEntry{}
+	for name, entry := range declared.symbolTable {
+		symbols[name] = entry
+	}
+	lowerCased := driverModel.NewAdsSymbolTableEntryBuilder().
+		WithGroup(0x4030).
+		WithName("MAIN.fbtest").
+		WithDataTypeName("FB_TEST").
+		MustBuild()
+	symbols["MAIN.fbtest"] = lowerCased
+	driverContext.setTables(dataTypes, symbols)
+	require.NotNil(t, driverContext.foldedSymbols)
+	require.NotNil(t, driverContext.foldedDataTypes)
+
+	dataType, ok := driverContext.lookupDataType("fb_Test")
+	require.True(t, ok)
+	assert.Equal(t, "FB_TEST", dataType.GetMainName())
+
+	symbol, ok := driverContext.lookupSymbol("MAIN.FBTEST")
+	require.True(t, ok)
+	assert.Equal(t, uint32(0x4020), symbol.GetGroup())
+	symbol, ok = driverContext.lookupSymbol("MAIN.fbtest")
+	require.True(t, ok)
+	assert.Equal(t, uint32(0x4030), symbol.GetGroup())
+	// Of the two spellings that fold alike, the one sorting first answers for the others.
+	symbol, ok = driverContext.lookupSymbol("main.FbTest")
+	require.True(t, ok)
+	assert.Equal(t, uint32(0x4020), symbol.GetGroup())
+
+	_, ok = driverContext.lookupSymbol("MAIN.OTHER")
+	assert.False(t, ok)
+	_, ok = driverContext.lookupDataType("FB_TESTS")
+	assert.False(t, ok)
+}
+
+// The type of a direct address is an identifier as well: "int" names INT, as it does in plc4j.
+func TestIdentifierCase_directAddressTypeWhateverItsCase(t *testing.T) {
+	for _, address := range []string{"0x4040/0x6E694:INT", "0x4040/0x6E694:int", "0x4040/0x6E694:Int"} {
+		tag, err := NewTagHandler().ParseTag(address)
+		require.NoError(t, err, address)
+		direct, ok := tag.(model.DirectPlcTag)
+		require.True(t, ok, "%T", tag)
+		assert.Equal(t, "INT", direct.ValueType.String(), address)
+	}
 }

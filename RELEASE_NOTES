@@ -67,6 +67,15 @@ Bug Fixes
   an unsigned number. A byte array size from the message that is
   too large to address now fails with a parse error instead of
   an ArithmeticException.
+- plc4j, plc4go ADS: symbol, struct member and data type names
+  are found whatever their case, as IEC 61131-3 compares
+  identifiers: TwinCAT 3 keeps the declared spelling, TwinCAT 2
+  upper cases every name, so no one spelling of an address
+  worked on both. A name spelled exactly as the device reports
+  it still wins. plc4go did this on TwinCAT 2 only; the type of a
+  direct address ("0x4040/0x10:int") is now accepted in any case
+  too.
+
 - plc4j event pump: a TagBatch built its read request once and
   kept executing it, although the request belongs to the
   connection that built it. With a connection factory that hands

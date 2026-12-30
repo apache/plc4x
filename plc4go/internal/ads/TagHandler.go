@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
@@ -161,6 +162,12 @@ func (m TagHandler) ParseTag(query string) (apiModel.PlcTag, error) {
 			return nil, errors.Errorf("Missing ads data type")
 		}
 		plcValueType, ok := apiValues.PlcValueTypeByName(adsDataTypeName)
+		if !ok {
+			// A type name is an identifier, and IEC 61131-3 identifiers are case insensitive:
+			// "int" names INT, as it does in plc4j.
+			adsDataTypeName = strings.ToUpper(adsDataTypeName)
+			plcValueType, ok = apiValues.PlcValueTypeByName(adsDataTypeName)
+		}
 		if !ok {
 			return nil, fmt.Errorf("invalid ads data type")
 		}

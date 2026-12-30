@@ -74,4 +74,16 @@ class AdsWriteSizeTest {
         assertTrue(AdsTcpConnection.synthesizePrimitiveEntry("WSTRING(1073741824)").isEmpty());
         assertTrue(AdsTcpConnection.synthesizePrimitiveEntry("ST_Unknown").isEmpty());
     }
+
+    /**
+     * GH-2903: the type of a direct address is an identifier, so "int" names INT. TwinCAT 3 keeps
+     * the declared spelling of a type and TwinCAT 2 upper cases it, so no one spelling would
+     * work on both otherwise.
+     */
+    @Test
+    void aPrimitiveTypeIsSynthesizedWhateverTheCaseOfItsName() {
+        assertEquals(2, AdsTcpConnection.synthesizePrimitiveEntry("int").orElseThrow().getSize());
+        assertEquals("INT", AdsTcpConnection.synthesizePrimitiveEntry("Int").orElseThrow().getMainName());
+        assertEquals(81, AdsTcpConnection.synthesizePrimitiveEntry("string(80)").orElseThrow().getSize());
+    }
 }
