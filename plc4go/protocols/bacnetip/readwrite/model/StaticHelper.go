@@ -29,8 +29,23 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
+// maxEnumeratedLength is the most bytes an enumerated value takes: its value is an unsigned 32 bit number.
+const maxEnumeratedLength = 4
+
+// enumeratedBitLength returns the bits of an enumerated value of actualLength bytes, or an error when the
+// length from the tag header does not fit an unsigned 32 bit number.
+func enumeratedBitLength(actualLength uint32) (uint8, error) {
+	if actualLength > maxEnumeratedLength {
+		return 0, errors.Errorf("enumerated value of %d bytes exceeds the maximum of %d bytes", actualLength, maxEnumeratedLength)
+	}
+	return uint8(actualLength * 8), nil
+}
+
 func ReadEnumGenericFailing(ctx context.Context, readBuffer utils.ReadBuffer, actualLength uint32, template any) (any, error) {
-	bitsToRead := (uint8)(actualLength * 8)
+	bitsToRead, err := enumeratedBitLength(actualLength)
+	if err != nil {
+		return nil, err
+	}
 	rawValue, err := readBuffer.ReadUint32("value", bitsToRead)
 	if err != nil {
 		return nil, err
@@ -253,7 +268,10 @@ func ReadEnumGenericFailing(ctx context.Context, readBuffer utils.ReadBuffer, ac
 }
 
 func ReadEnumGeneric(ctx context.Context, readBuffer utils.ReadBuffer, actualLength uint32, template any) (any, error) {
-	bitsToRead := (uint8)(actualLength * 8)
+	bitsToRead, err := enumeratedBitLength(actualLength)
+	if err != nil {
+		return nil, err
+	}
 	rawValue, err := readBuffer.ReadUint32("value", bitsToRead)
 	if err != nil {
 		return nil, err
@@ -359,9 +377,19 @@ func ReadProprietaryEnumGeneric(ctx context.Context, readBuffer utils.ReadBuffer
 	if !shouldRead {
 		return uint32(0), nil
 	}
-	// We need to reset our reader to the position we read before
-	readBuffer.Reset(readBuffer.GetPos() - uint32(actualLength))
-	bitsToRead := (uint8)(actualLength * 8)
+	// The value field right before this one read the same actualLength bytes (ReadEnumGeneric): go
+	// back to where that field started and read them again. A length that ReadEnumGeneric would not
+	// have read in full, or that reaches before the start of the data, would move the position back
+	// past that field.
+	bitsToRead, err := enumeratedBitLength(actualLength)
+	if err != nil {
+		return nil, err
+	}
+	pos := readBuffer.GetPos()
+	if actualLength > pos {
+		return nil, errors.Errorf("enumerated value of %d bytes starts before the data", actualLength)
+	}
+	readBuffer.Reset(pos - actualLength)
 	return readBuffer.ReadUint32("proprietaryValue", bitsToRead)
 }
 

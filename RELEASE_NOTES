@@ -65,6 +65,12 @@ Bug Fixes
   Firmata), whose LLDP parser ended a truncated last entry as
   an empty one. A counted array still accepts empty elements
   but fails on an element that moves the position back.
+- plc4go BACnet/IP: an enumerated value whose tag declared a
+  length of more than 4 bytes was read with a truncated bit
+  length, and the re-read of a vendor proprietary value went
+  back by the declared length, past the start of the value. It
+  now fails with an error; values of up to 4 bytes read as
+  before.
 - plc4j and plc4go ADS: the interval of a subscription was sent
   to the device in milliseconds, but TwinCAT reads the cycle
   time of a notification in units of 100 ns, so a 500 ms
