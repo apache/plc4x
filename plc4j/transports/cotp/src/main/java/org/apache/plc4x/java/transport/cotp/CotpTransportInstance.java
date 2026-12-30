@@ -82,11 +82,13 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
         super(configuration, auditLog);
         this.payloadBuffer = new RingBuffer(DEFAULT_BUFFER_SIZE);
 
+        TcpTransportInstance tcp = null;
         try {
             // Create underlying TCP transport
             TcpTransport tcpTransportFactory = new TcpTransport();
-            this.tcpTransport = (TcpTransportInstance) tcpTransportFactory.createTransportInstance(
+            tcp = (TcpTransportInstance) tcpTransportFactory.createTransportInstance(
                 host + ":" + port, configuration, auditLog);
+            this.tcpTransport = tcp;
 
             // Set up async event propagation from the TCP layer
             setupAsyncEventPropagation();
@@ -98,7 +100,17 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
             String errorMsg = String.format("Failed to establish COTP connection to %s:%d - %s",
                 host, port, e.getMessage());
             getAuditLog().write(AuditLogEventType.ERROR, "Error in constructor: " + errorMsg);
-            throw new TransportException("Failed to establish COTP connection", e);
+            TransportException failure = new TransportException("Failed to establish COTP connection", e);
+            // Nobody gets hold of this instance, so nobody else can close the TCP connection the
+            // handshake failed on: left open, its socket and read thread stay until the peer hangs up.
+            if (tcp != null) {
+                try {
+                    tcp.close();
+                } catch (Exception closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw failure;
         }
     }
 

@@ -219,6 +219,13 @@ Bug Fixes
   stay written, so a retry writes them again. A setter on a
   connected entity that the device rejects now says "Unable to
   write" rather than "Unable to read".
+- plc4j COTP transport (S7): when the COTP handshake failed (no
+  Connection Confirm within handshake-timeout-ms, or a TPDU
+  error from the device), the TCP connection it was made on was
+  left open, with its socket and read thread, until the device
+  closed it. A client retrying such a connection collected one
+  per attempt. The TCP connection is now closed when the
+  handshake fails.
 
 ==============================================================
 Apache PLC4X 1.0.0
