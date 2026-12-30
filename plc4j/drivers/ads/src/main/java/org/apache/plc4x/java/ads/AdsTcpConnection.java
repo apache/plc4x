@@ -111,6 +111,12 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     private String adsVersion;
     private String deviceName;
     /**
+     * Whether the device reported major version 2 (TwinCAT 2). It has no online change counter
+     * ("TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt" is a TwinCAT 3 symbol), so only its
+     * symbol version tells when the tables are to be loaded again.
+     */
+    private volatile boolean twinCat2;
+    /**
      * How many times in a row the tables are loaded again because the device changed its program
      * while they were being loaded, before the driver stops and reports it.
      */
@@ -214,29 +220,15 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             adsVersion = String.format("%d.%d.%d", readDeviceInfoResponse.getMajorVersion(),
                 readDeviceInfoResponse.getMinorVersion(), readDeviceInfoResponse.getVersion());
             deviceName = new String(readDeviceInfoResponse.getDevice()).trim();
-
-            // Read online version (sym-by-name "TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt")
-            AmsPacket readOnlineVersionRequest = new AdsReadWriteRequest(
-                getConfiguration().getTargetAmsNetId(), getConfiguration().getTargetAmsPort(),
-                getConfiguration().getSourceAmsNetId(), getConfiguration().getSourceAmsPort(), ReturnCode.OK, getInvokeId(),
-                ReservedIndexGroups.ADSIGRP_SYM_VALBYNAME.getValue(), 0L, 4L, null,
-                "TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt".getBytes(StandardCharsets.UTF_8));
-            return sendAmsRequest(readOnlineVersionRequest, AdsReadWriteResponse.class);
-        }).thenCompose(readOnlineVersionResponse -> {
-            if (readOnlineVersionResponse.getResult() != ReturnCode.OK) {
-                return CompletableFuture.failedFuture(new PlcConnectionException(
-                    "Error reading online version number. Got: " + readOnlineVersionResponse.getResult()));
+            // Keyed on a measured 2 rather than on "not 3", so that any other device keeps the
+            // TwinCAT 3 path (plc4go does the same).
+            twinCat2 = readDeviceInfoResponse.getMajorVersion() == 2;
+            if (twinCat2) {
+                LOGGER.debug("TwinCAT 2 device: tracking program changes by the symbol version only");
+                return CompletableFuture.completedFuture(null);
             }
-            try {
-                long version = decodeOnlineVersion(readOnlineVersionResponse.getData());
-                synchronized (versionLock) {
-                    onlineVersion = version;
-                    reportedOnlineVersion = version;
-                }
-            } catch (BufferException e) {
-                return CompletableFuture.failedFuture(new PlcConnectionException(
-                    "Error parsing online version number response.", e));
-            }
+            return readOnlineVersion();
+        }).thenCompose(unused -> {
             // Read symbol version (Group 0xF008, Offset 0, length 1)
             AmsPacket readSymbolVersionRequest = new AdsReadRequest(
                 getConfiguration().getTargetAmsNetId(), getConfiguration().getTargetAmsPort(),
@@ -261,6 +253,35 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             }
             LOGGER.debug("Fetching sizes of symbol and datatype table sizes.");
             return readSymbolTableAndDatatypeTable().thenCompose(unused -> subscribeToVersionChanges());
+        });
+    }
+
+    /**
+     * Reads the online change counter (sym-by-name
+     * "TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt") into the online version.
+     */
+    private CompletableFuture<Void> readOnlineVersion() {
+        AmsPacket readOnlineVersionRequest = new AdsReadWriteRequest(
+            getConfiguration().getTargetAmsNetId(), getConfiguration().getTargetAmsPort(),
+            getConfiguration().getSourceAmsNetId(), getConfiguration().getSourceAmsPort(), ReturnCode.OK, getInvokeId(),
+            ReservedIndexGroups.ADSIGRP_SYM_VALBYNAME.getValue(), 0L, 4L, null,
+            "TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt".getBytes(StandardCharsets.UTF_8));
+        return sendAmsRequest(readOnlineVersionRequest, AdsReadWriteResponse.class).thenCompose(readOnlineVersionResponse -> {
+            if (readOnlineVersionResponse.getResult() != ReturnCode.OK) {
+                return CompletableFuture.failedFuture(new PlcConnectionException(
+                    "Error reading online version number. Got: " + readOnlineVersionResponse.getResult()));
+            }
+            try {
+                long version = decodeOnlineVersion(readOnlineVersionResponse.getData());
+                synchronized (versionLock) {
+                    onlineVersion = version;
+                    reportedOnlineVersion = version;
+                }
+            } catch (BufferException e) {
+                return CompletableFuture.failedFuture(new PlcConnectionException(
+                    "Error parsing online version number response.", e));
+            }
+            return CompletableFuture.completedFuture(null);
         });
     }
 
@@ -344,17 +365,19 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     }
 
     /**
-     * Subscribes, once per connection, to the online version (counting online changes) and the
-     * symbol version (counting downloads) of the device, which tell when the tables are to be
+     * Subscribes, once per connection, to the online version (counting online changes; not on
+     * TwinCAT 2, which has none) and the symbol version (counting downloads) of the device, which tell when the tables are to be
      * loaded again.
      */
     private CompletableFuture<Void> subscribeToVersionChanges() {
         LinkedHashMap<String, PlcSubscriptionTag> subTags = new LinkedHashMap<>();
-        subTags.put("onlineVersion", new DefaultPlcSubscriptionTag(
-            PlcSubscriptionType.CHANGE_OF_STATE,
-            new SymbolicAdsTag("TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt",
-                PlcValueType.UDINT, Collections.emptyList()),
-            java.time.Duration.ofMillis(1000)));
+        if (!twinCat2) {
+            subTags.put("onlineVersion", new DefaultPlcSubscriptionTag(
+                PlcSubscriptionType.CHANGE_OF_STATE,
+                new SymbolicAdsTag("TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt",
+                    PlcValueType.UDINT, Collections.emptyList()),
+                java.time.Duration.ofMillis(1000)));
+        }
         subTags.put("symbolVersion", new DefaultPlcSubscriptionTag(
             PlcSubscriptionType.CHANGE_OF_STATE,
             new DirectAdsTag(0xF008, 0x0000, "USINT", 1),
@@ -1512,7 +1535,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             }
             return Optional.of(new AdsDataTypeTableEntry(
                 128L, 1L, 0L, 0L, (long) numBytes, 0L,
-                AdsDatatypeId.enumForValue(adsDataType.getValue()),
+                adsTypeIdOf(adsDataType),
                 false, false, false, false, false, false, false, false, false, false, false, false,
                 false, false, false, false, false, false, false, false, false, false, false,
                 0, 0,
@@ -1522,6 +1545,35 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * The ADS type id of a primitive, which the device would have put in its table entry. The
+     * {@link AdsDataType} numbering is PLC4X's own and is not the {@link AdsDatatypeId} one: a
+     * TwinCAT 2 device uploads no entries for its primitives, so a symbol or member of type INT16,
+     * BOOL or REAL resolves to the entry made here, and tag resolution reads its id. CHAR and
+     * WCHAR, which the entries of STRING(n) and WSTRING(n) are made with, keep the id equal to
+     * their number (ADST_STRING, ADST_WSTRING), which tag resolution reads as a string. A bare
+     * STRING or WSTRING keeps the id it had too (ADST_REAL80, ADST_BIT, by number), which nothing
+     * reads: its name resolves the value type first, and only the ids of CHAR and WCHAR make a
+     * string tag.
+     */
+    static AdsDatatypeId adsTypeIdOf(AdsDataType adsDataType) {
+        return switch (adsDataType) {
+            case BOOL, BIT -> AdsDatatypeId.ADST_BIT;
+            case SINT, INT8 -> AdsDatatypeId.ADST_INT8;
+            case BIT8, BYTE, BITARR8, USINT, UINT8 -> AdsDatatypeId.ADST_UINT8;
+            case INT, INT16 -> AdsDatatypeId.ADST_INT16;
+            case WORD, BITARR16, UINT, UINT16 -> AdsDatatypeId.ADST_UINT16;
+            case DINT, INT32 -> AdsDatatypeId.ADST_INT32;
+            case DWORD, BITARR32, UDINT, UINT32, TIME, DATE, TIME_OF_DAY, TOD, DATE_AND_TIME, DT ->
+                AdsDatatypeId.ADST_UINT32;
+            case LINT, INT64 -> AdsDatatypeId.ADST_INT64;
+            case ULINT, UINT64, LTIME -> AdsDatatypeId.ADST_UINT64;
+            case REAL, FLOAT -> AdsDatatypeId.ADST_REAL32;
+            case LREAL, DOUBLE -> AdsDatatypeId.ADST_REAL64;
+            default -> AdsDatatypeId.enumForValue(adsDataType.getValue());
+        };
     }
 
     private byte[] getNullByteTerminatedArray(String value) {

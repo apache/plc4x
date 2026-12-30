@@ -37,9 +37,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * A TwinCAT 3 device behind the test transport: it answers the requests of the connect handshake,
- * table uploads, notification subscriptions and writes, and sends notifications when told to. Its
- * symbol and data type tables, versions and hooks can be changed while it runs.
+ * A TwinCAT 3 device (with {@link #majorVersion} 2 a TwinCAT 2 one) behind the test transport: it
+ * answers the requests of the connect handshake, table uploads, notification subscriptions and
+ * writes, and sends notifications when told to. Its symbol and data type tables, versions and
+ * hooks can be changed while it runs.
  */
 final class FakeAdsDevice implements AutoCloseable {
 
@@ -54,6 +55,11 @@ final class FakeAdsDevice implements AutoCloseable {
     volatile List<AdsDataTypeTableEntry> dataTypes = new ArrayList<>();
     volatile List<AdsSymbolTableEntry> symbols = new ArrayList<>();
     volatile long onlineVersion = 1;
+    /**
+     * The major version the device info reports: 3 for TwinCAT 3. A device set to 2 behaves as
+     * TwinCAT 2 does and has no online change counter to be read by name.
+     */
+    volatile short majorVersion = 3;
     volatile int symbolVersion = 1;
     /** Whether reading the table sizes fails, which fails loading the tables. */
     volatile boolean failTableUploads;
@@ -118,9 +124,9 @@ final class FakeAdsDevice implements AutoCloseable {
         if (request instanceof AdsReadDeviceInfoRequest) {
             send(new AdsReadDeviceInfoResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId,
-                ReturnCode.OK, (short) 3, (short) 1, 4024, new byte[16]));
+                ReturnCode.OK, majorVersion, (short) 1, 4024, new byte[16]));
         } else if (request instanceof AdsReadWriteRequest readWrite) {
-            if (readWrite.getIndexGroup() == ReservedIndexGroups.ADSIGRP_SYM_VALBYNAME.getValue()) {
+            if (readWrite.getIndexGroup() == ReservedIndexGroups.ADSIGRP_SYM_VALBYNAME.getValue() && majorVersion != 2) {
                 send(readWriteResponse(request, ReturnCode.OK, uint32(onlineVersion)));
             } else {
                 send(readWriteResponse(request, ReturnCode.ADSERR_DEVICE_SYMBOLNOTFOUND, new byte[0]));

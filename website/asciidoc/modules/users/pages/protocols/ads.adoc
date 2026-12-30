@@ -70,6 +70,12 @@ does not need to be given. `target-ams-net-id`, `target-ams-port`, `source-ams-n
 ads:tcp://192.168.23.20:48898?target-ams-port=851&source-ams-port=65534&source-ams-net-id=192.168.23.220.1.1&target-ams-net-id=192.168.23.20.1.1
 ----
 
+Both drivers connect to TwinCAT 2 and TwinCAT 3 devices. A device whose device info reports
+major version 2 is treated as TwinCAT 2: it has no online change counter, so a new program is
+noticed through the symbol version alone, and the primitive types it leaves out of its data
+type table (`INT16` for `INT` and the like) are filled in by the driver. The PLC runtime of
+TwinCAT 2 is usually at AMS port 801.
+
 == Connection String Options
 
 include::partial$ads.adoc[]

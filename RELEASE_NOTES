@@ -31,6 +31,16 @@ New Features
   TwinCAT 2 symbols typed with primitives, were not listed
   before.
 
+- plc4j ADS: connects to TwinCAT 2 devices, as plc4go does. A
+  device whose device info reports major version 2 is not asked
+  for the online change counter, which only TwinCAT 3 has (the
+  connection failed with "Error reading online version
+  number"); program downloads are still noticed through the
+  symbol version. Symbols and struct members of a primitive
+  type TwinCAT 2 leaves out of its data type table (INT16,
+  BOOL, REAL and the like) resolve instead of failing with a
+  NullPointerException.
+
 - plc4j, plc4go Modbus: the single-coil-write connection option
   (default false) writes exactly one coil with function code 0x05
   (write single coil) instead of 0x0F, for devices that do not
