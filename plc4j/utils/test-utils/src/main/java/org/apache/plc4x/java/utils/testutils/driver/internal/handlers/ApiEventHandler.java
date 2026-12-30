@@ -34,6 +34,7 @@ import org.dom4j.Element;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -295,7 +296,7 @@ public class ApiEventHandler {
             }
             default -> {
                 // For unknown types, just use the type name
-                element.addAttribute("dataType", plcValueType.name().toLowerCase());
+                element.addAttribute("dataType", plcValueType.name().toLowerCase(Locale.ROOT));
             }
         }
     }

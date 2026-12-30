@@ -26,6 +26,7 @@ import org.apache.plc4x.java.spi.buffers.api.Message;
 import java.math.BigInteger;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 
 public class StaticHelper {
 
@@ -193,7 +194,7 @@ public class StaticHelper {
     }
 
     public static String CAPITALIZE(String str) {
-        return str.substring(0, 1).toUpperCase() + str.substring(1);
+        return str.substring(0, 1).toUpperCase(Locale.ROOT) + str.substring(1);
     }
 
     /**

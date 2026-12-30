@@ -1037,7 +1037,7 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
         if (dptId == null) {
             return null;
         }
-        String body = dptId.toUpperCase().startsWith("DPT") ? dptId.substring(3) : dptId;
+        String body = dptId.toUpperCase(Locale.ROOT).startsWith("DPT") ? dptId.substring(3) : dptId;
         int dot = body.indexOf('.');
         int mainNum;
         Integer subNum = null;

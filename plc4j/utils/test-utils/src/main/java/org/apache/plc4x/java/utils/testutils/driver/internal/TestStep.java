@@ -30,6 +30,7 @@ import org.dom4j.Element;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -68,7 +69,7 @@ public class TestStep implements LocationAware {
         StepType stepType;
 
         try {
-            stepType = StepType.valueOf(stepTypeName.toUpperCase().replace("-", "_"));
+            stepType = StepType.valueOf(stepTypeName.toUpperCase(Locale.ROOT).replace("-", "_"));
         } catch (IllegalArgumentException e) {
             throw new DriverTestsuiteException("Unknown step type: " + stepTypeName);
         }

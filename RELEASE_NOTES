@@ -700,6 +700,14 @@ Bug Fixes
   control system 0x26, testing 0xFA, reserved ids) fails to
   parse, as it does in plc4go, instead of arriving without its
   SAL data.
+- plc4j: names were converted to upper or lower case with the
+  default locale, so under a Turkish or Azerbaijani locale an "i"
+  became a dotted capital I and names compared with fixed ones no
+  longer matched: every driver testsuite failed with "Unknown
+  step type", GSDML data types were not found, and data types
+  written in lower case were not recognized in ab-eth, knxnetip,
+  opcua, simulated and slmp. These conversions now use
+  Locale.ROOT.
 
 - plc4j Firmata: the driver advertises port 3030 as the default
   port of its tcp transport (defaultPorts), the port it connects

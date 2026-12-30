@@ -105,7 +105,7 @@ public class ProfinetConfiguration implements Configuration {
         public ProfinetDevices convert(String value) {
 
             // Split up the connection string into its individual segments.
-            value = value.toUpperCase();
+            value = value.toUpperCase(Locale.ROOT);
             Matcher matcher = DEVICE_NAME_ARRAY_PATTERN.matcher(value);
 
             if (!matcher.matches()) {

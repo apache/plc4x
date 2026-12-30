@@ -526,7 +526,7 @@ public class ProfinetDeviceContext {
 
         List<ProfinetInterfaceSubmoduleItem> interfaceSubModules = deviceAccessItem.getSystemDefinedSubmoduleList().getInterfaceSubmodules();
         if (interfaceSubModules != null && interfaceSubModules.size() > 0) {
-            if (interfaceSubModules.get(0).getApplicationRelations().getStartupMode() != null && interfaceSubModules.get(0).getApplicationRelations().getStartupMode().toLowerCase().contains("advanced")) {
+            if (interfaceSubModules.get(0).getApplicationRelations().getStartupMode() != null && interfaceSubModules.get(0).getApplicationRelations().getStartupMode().toLowerCase(Locale.ROOT).contains("advanced")) {
                 this.nonLegacyStartupMode = true;
                 this.frameId = 0x8001;
             }

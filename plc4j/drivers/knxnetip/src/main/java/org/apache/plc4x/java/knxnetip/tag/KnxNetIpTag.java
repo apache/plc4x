@@ -25,6 +25,7 @@ import org.apache.plc4x.java.api.types.PlcValueType;
 import org.apache.plc4x.java.knxnetip.ets.model.GroupAddress;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -84,7 +85,7 @@ public class KnxNetIpTag implements PlcTag {
         this.mainGroup = mainGroup;
         this.middleGroup = middleGroup;
         this.subGroup = subGroup;
-        this.dptId = dptId == null ? null : dptId.toUpperCase();
+        this.dptId = dptId == null ? null : dptId.toUpperCase(Locale.ROOT);
     }
 
     /**

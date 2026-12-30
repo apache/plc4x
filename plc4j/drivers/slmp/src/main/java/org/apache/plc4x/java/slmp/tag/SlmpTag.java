@@ -31,6 +31,7 @@ import org.apache.plc4x.java.spi.drivers.model.DefaultArrayInfo;
 import java.io.Serializable;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -84,7 +85,7 @@ public class SlmpTag implements PlcTag, Serializable {
             throw ArrayNotationParser.invalidAddress(addressString,
                 "{device}{address}[selection]:{TYPE} - for example D100[0..3]:INT");
         }
-        String deviceToken = matcher.group("device").toUpperCase();
+        String deviceToken = matcher.group("device").toUpperCase(Locale.ROOT);
         SlmpDeviceCode device;
         int radix = switch (deviceToken) {
             case "D" -> {
@@ -125,7 +126,7 @@ public class SlmpTag implements PlcTag, Serializable {
             dataType = SlmpDataType.WORD;
         } else {
             try {
-                dataType = SlmpDataType.valueOf(datatypeToken.toUpperCase());
+                dataType = SlmpDataType.valueOf(datatypeToken.toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 throw new PlcInvalidTagException("Unsupported SLMP data type '" + datatypeToken
                     + "' (supported: WORD, INT, UINT, DINT, UDINT, REAL)");
@@ -195,7 +196,7 @@ public class SlmpTag implements PlcTag, Serializable {
     @Override
     public String getAddressString() {
         String addr = (deviceCode == SlmpDeviceCode.W)
-            ? "0x" + Integer.toHexString(deviceNumber).toUpperCase()
+            ? "0x" + Integer.toHexString(deviceNumber).toUpperCase(Locale.ROOT)
             : Integer.toString(deviceNumber);
         StringBuilder sb = new StringBuilder(deviceCode.name()).append(addr);
         sb.append(ArrayNotationParser.render(getArrayInfo()));

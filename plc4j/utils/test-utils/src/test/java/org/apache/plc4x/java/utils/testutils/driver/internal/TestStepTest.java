@@ -28,6 +28,8 @@ import org.dom4j.Element;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Locale;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
@@ -54,6 +56,22 @@ class TestStepTest {
         TestStep step = TestStep.parseTestStep("", stepElement, "BIG_ENDIAN");
         assertNotNull(step);
         assertEquals(StepType.INCOMING_PLC_BYTES, step.getType());
+    }
+
+    @Test
+    void testParseStepUnderTurkishLocale() {
+        // In Turkish, "i".toUpperCase() is a dotted capital I (U+0130), which no step type name contains.
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            Element stepElement = DocumentHelper.createElement("incoming-plc-bytes");
+            stepElement.setText("010203");
+
+            TestStep step = TestStep.parseTestStep("", stepElement, "BIG_ENDIAN");
+            assertEquals(StepType.INCOMING_PLC_BYTES, step.getType());
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     @Test

@@ -24,6 +24,7 @@ import org.apache.plc4x.java.api.messages.PlcDiscoveryItemHandler;
 import org.apache.plc4x.java.profinet.config.ProfinetDevices;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class ProfinetDeviceMessageHandler implements PlcDiscoveryItemHandler {
@@ -36,7 +37,7 @@ public class ProfinetDeviceMessageHandler implements PlcDiscoveryItemHandler {
 
     @Override
     public void handle(PlcDiscoveryItem discoveryItem) {
-        String deviceName = discoveryItem.getOptions().get("deviceName").toUpperCase();
+        String deviceName = discoveryItem.getOptions().get("deviceName").toUpperCase(Locale.ROOT);
         if (devices.containsKey(deviceName)) {
             devices.get(deviceName).handle(discoveryItem);
         }

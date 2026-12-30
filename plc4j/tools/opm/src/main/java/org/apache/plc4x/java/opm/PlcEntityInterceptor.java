@@ -49,6 +49,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -404,7 +405,7 @@ public class PlcEntityInterceptor {
                                                   String address, AliasRegistry registry, Map<String, Instant> lastFetched) throws OPMException {
         String s = m.getName().substring(prefixLength);
         // First char to lower
-        String variable = s.substring(0, 1).toLowerCase().concat(s.substring(1));
+        String variable = s.substring(0, 1).toLowerCase(Locale.ROOT).concat(s.substring(1));
         LOGGER.trace("Looking for tag with name {} after invocation of getter {}", variable, m.getName());
         PlcTag annotation;
         Field field;
@@ -456,7 +457,7 @@ public class PlcEntityInterceptor {
                                             String address, AliasRegistry registry, Map<String, Instant> lastFetched, Object object) throws OPMException {
         String s = m.getName().substring(3);
         // First char to lower
-        String variable = s.substring(0, 1).toLowerCase().concat(s.substring(1));
+        String variable = s.substring(0, 1).toLowerCase(Locale.ROOT).concat(s.substring(1));
         LOGGER.trace("Looking for tag with name {} after invokation of getter {}", variable, m.getName());
         PlcTag annotation;
         Field field;

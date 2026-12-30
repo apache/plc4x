@@ -18,6 +18,7 @@
  */
 package org.apache.plc4x.java.opcua.tag;
 
+import java.util.Locale;
 import java.util.Map;
 import org.apache.commons.lang3.EnumUtils;
 import org.apache.plc4x.java.api.exceptions.PlcInvalidTagException;
@@ -116,7 +117,7 @@ public class OpcuaTag implements PlcSubscriptionTag {
         String namespaceString = matcher.group("namespace");
         Integer namespace = namespaceString != null ? Integer.parseInt(namespaceString) : 0;
 
-        String dataTypeString = matcher.group("datatype") != null ? matcher.group("datatype").toUpperCase() : "NULL";
+        String dataTypeString = matcher.group("datatype") != null ? matcher.group("datatype").toUpperCase(Locale.ROOT) : "NULL";
         if (!EnumUtils.isValidEnum(OpcuaDataType.class, dataTypeString)) {
             throw new PlcUnsupportedDataTypeException("Datatype " + dataTypeString + " is unsupported by this protocol");
         }

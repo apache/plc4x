@@ -168,11 +168,11 @@ public class DriverTestsuite {
             String byteOrder = ByteOrderBigEndian.NAME;
             String byteOrderAttr = root.attributeValue("byteOrder");
             if (byteOrderAttr != null) {
-                byteOrder = byteOrderAttr.toUpperCase();
+                byteOrder = byteOrderAttr.toUpperCase(Locale.ROOT);
             } else {
                 String byteOrderStr = extractOptionalText(root, "byte-order");
                 if (byteOrderStr != null) {
-                    byteOrder = byteOrderStr.toUpperCase();
+                    byteOrder = byteOrderStr.toUpperCase(Locale.ROOT);
                 }
             }
 

@@ -36,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -257,7 +258,7 @@ public class RawSocketTransportInstance extends BaseTransportInstance<RawSocketT
 
         // Filter by destination MAC address (our local address)
         if (!config.promiscuousMode) {
-            filter.append(String.format(" and ether dst %s", localMac.toString().replace('-', ':').toLowerCase()));
+            filter.append(String.format(" and ether dst %s", localMac.toString().replace('-', ':').toLowerCase(Locale.ROOT)));
         }
 
         // Optionally filter by source MAC address (remote address)

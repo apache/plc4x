@@ -341,7 +341,7 @@ public class ApiResponseHandler {
             }
             default -> {
                 // For unknown types, just use the type name
-                element.addAttribute("dataType", plcValueType.name().toLowerCase());
+                element.addAttribute("dataType", plcValueType.name().toLowerCase(Locale.ROOT));
             }
         }
     }

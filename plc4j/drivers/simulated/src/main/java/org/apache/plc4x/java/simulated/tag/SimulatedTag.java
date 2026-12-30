@@ -30,6 +30,7 @@ import org.apache.plc4x.java.spi.drivers.model.DefaultArrayInfo;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -119,7 +120,7 @@ public class SimulatedTag implements PlcTag {
 
             PlcValueType dataType;
             try {
-                dataType = PlcValueType.valueOf(matcher.group("dataType").toUpperCase());
+                dataType = PlcValueType.valueOf(matcher.group("dataType").toUpperCase(Locale.ROOT));
             } catch (Exception e) {
                 throw new PlcInvalidTagException("Invalid data type: " + matcher.group("dataType"));
             }

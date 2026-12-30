@@ -24,6 +24,7 @@ import org.w3c.dom.Element;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 
 public class ProfinetModuleItem implements ProfinetDeviceItem {
 
@@ -71,7 +72,7 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
     }
 
     private static int getLengthSimpleType(String dataType) {
-        ProfinetDataType dt = ProfinetDataType.firstEnumForFieldConversion(dataType.toUpperCase());
+        ProfinetDataType dt = ProfinetDataType.firstEnumForFieldConversion(dataType.toUpperCase(Locale.ROOT));
         if (dt == null) {
             throw new UnsupportedOperationException("Data type " + dataType + " not supported");
         }

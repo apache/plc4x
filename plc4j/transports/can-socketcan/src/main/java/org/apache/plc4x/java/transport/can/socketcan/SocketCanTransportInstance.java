@@ -32,6 +32,7 @@ import tel.schich.javacan.CanFrame;
 import tel.schich.javacan.RawCanChannel;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -125,7 +126,7 @@ public class SocketCanTransportInstance extends BaseTransportInstance<SocketCanT
      * @throws TransportException if the platform is not Linux
      */
     protected void validatePlatform() throws TransportException {
-        String osName = System.getProperty("os.name", "").toLowerCase();
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (!osName.contains("linux")) {
             throw new TransportException(
                     "SocketCAN transport is only available on Linux. Current OS: " + System.getProperty("os.name"));

@@ -116,6 +116,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
@@ -578,7 +579,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         }
         // Look up the symbolic path; a selection is never part of the symbol's name.
         String symbolicAddress =
-            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase();
+            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase(Locale.ROOT);
         Optional<UmasUnlocatedVariableReference> symbolOpt = Optional.ofNullable(symbolTable.get(symbolicAddress));
         if (symbolOpt.isEmpty()) {
             LOGGER.warn("Read tag '{}': symbol '{}' not found in symbol table", tagName, symbolicAddress);
@@ -622,7 +623,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         if (UmasDataType.isDefined((short) dataTypeId)
                 && UmasDataType.enumForValue((short) dataTypeId) == UmasDataType.STRING) {
             int stringSize = Optional.ofNullable(dataTypeSizes.get(dataTypeId))
-                .or(() -> Optional.ofNullable(symbolSizes.get(symbol.getValue().toLowerCase())))
+                .or(() -> Optional.ofNullable(symbolSizes.get(symbol.getValue().toLowerCase(Locale.ROOT))))
                 .orElse(DEFAULT_STRING_BUFFER_SIZE);
             return new VariableReadRequestReference(
                 (byte) 1, (byte) 1, symbol.getBlock(),
@@ -725,7 +726,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             return PlcResponseCode.UNSUPPORTED;
         }
         String symbolicAddress =
-            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase();
+            ArrayNotationParser.addressPart(symbolicTag.getSymbolicAddress()).toLowerCase(Locale.ROOT);
         Optional<UmasUnlocatedVariableReference> symbolOpt = Optional.ofNullable(symbolTable.get(symbolicAddress));
         if (symbolOpt.isEmpty()) {
             return PlcResponseCode.NOT_FOUND;
@@ -978,7 +979,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         LOGGER.info("Data dictionary: downloaded {} symbols", symbols.size());
 
         for (UmasUnlocatedVariableReference symbol : symbols) {
-            symbolTable.put(symbol.getValue().toLowerCase(), symbol);
+            symbolTable.put(symbol.getValue().toLowerCase(Locale.ROOT), symbol);
         }
         computeSymbolSizes();
         dictionaryLoaded = true;
@@ -1134,7 +1135,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
 
     /** Whether the last download listed a symbol of that name. For tests. */
     boolean knowsSymbol(String name) {
-        return symbolTable.containsKey(name.toLowerCase());
+        return symbolTable.containsKey(name.toLowerCase(Locale.ROOT));
     }
 
     /** How many of the project's own types the last download resolved. For tests. */

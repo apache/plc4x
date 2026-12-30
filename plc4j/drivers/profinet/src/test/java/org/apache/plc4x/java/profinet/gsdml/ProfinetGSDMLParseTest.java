@@ -26,6 +26,7 @@ import org.junit.jupiter.api.TestInstance;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,6 +49,22 @@ public class ProfinetGSDMLParseTest {
     @Test
     public void readGsdmlFile()  {
         assertEquals(this.gsdml.getProfileBody().getDeviceIdentity().getVendorName().getValue(), "Apache PLC4X");
+    }
+
+    @Test
+    public void inputDataLengthUnderTurkishLocale() {
+        // GSDML spells data types in mixed case ("Unsigned8", "OctetString"); upper-casing them under a
+        // Turkish default locale turns "i" into a dotted capital I (U+0130), which no data type matches.
+        ProfinetModuleItem module = this.gsdml.getProfileBody().getApplicationProcess().getModuleList().get(2);
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.ENGLISH);
+            int expected = module.getInputDataLength();
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertEquals(expected, module.getInputDataLength());
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     @Test

@@ -69,6 +69,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -283,7 +284,7 @@ public class ProfinetConnection extends ConnectionBase<ProfinetConfiguration> {
             for (String fieldName : subscriptionRequest.getTagNames()) {
                 PlcSubscriptionTag subscriptionTag = subscriptionRequest.getTag(fieldName);
                 DefaultPlcSubscriptionTag fieldDefault = (DefaultPlcSubscriptionTag) subscriptionTag;
-                String deviceString = fieldDefault.getAddressString().split("\\.")[0].toUpperCase();
+                String deviceString = fieldDefault.getAddressString().split("\\.")[0].toUpperCase(Locale.ROOT);
                 ProfinetDevice device = devices.get(deviceString);
                 if (device == null) {
                     values.put(fieldName, new DefaultPlcResponseItem<>(PlcResponseCode.INVALID_ADDRESS, null));
