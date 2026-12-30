@@ -139,8 +139,8 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 
 	if securityPolicy := configuration.SecurityPolicy; securityPolicy != "" && securityPolicy != "None" {
 		connectionLog.Trace().Str("securityPolicy", securityPolicy).Msg("working with security policy")
-		if err := configuration.openKeyStore(); err != nil {
-			return nil, errors.Wrap(err, "error opening key store")
+		if err := configuration.loadClientCertificate(); err != nil {
+			return nil, errors.Wrap(err, "error loading the client certificate")
 		}
 	} else {
 		connectionLog.Trace().Msg("no security policy")

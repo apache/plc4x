@@ -68,7 +68,7 @@ func newServerCertificate(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
 }
 
 func newCredentialsTestChannel(log zerolog.Logger, configuration Configuration, serverCertificate *x509.Certificate) *SecureChannel {
-	encryptionHandler := NewEncryptionHandler(log, nil, nil, "None")
+	encryptionHandler := NewEncryptionHandler(log, nil)
 	encryptionHandler.setServerCertificate(serverCertificate)
 	return &SecureChannel{
 		configuration:     configuration,

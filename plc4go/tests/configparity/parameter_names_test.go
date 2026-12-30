@@ -181,17 +181,15 @@ var comparedDrivers = map[string]comparedDriver{
 			"transport-code":   "not a device setting: as protocol-code, for the transport",
 			"transport-config": "not a device setting: as protocol-code, for the transport's own configuration string",
 			// Certificate handling.
-			"message-security":         "plc4go derives the message security mode from whether the policy encrypts (SignAndEncrypt or None) and cannot be told a different one",
 			"tls.trust-store-password": "plc4go reads a trust store of PEM or DER certificates (tls.trust-store-type pem or der), which has no password",
-			"tls.keystore-type":        "plc4go reads a PEM key store only, so there is no type to choose",
-			"generated-key-size":       "plc4go's generated client key is a fixed 4096-bit RSA key (CertificateGenerator.go)",
+			"tls.keystore-type":        "plc4go reads a PEM key store (certificates and an unencrypted key) only, so there is no type to choose",
+			"generated-key-size":       "plc4go's generated client key is a fixed 2048-bit RSA key (CertificateGenerator.go)",
 			// Features plc4go's opcua does not have.
 			"browse-max-references-per-node": "plc4go's opcua has no browser",
 			"browse-max-total-nodes":         "plc4go's opcua has no browser",
 			"browse-max-depth":               "plc4go's opcua has no browser",
 			"subscription-queue-size":        "plc4go's opcua subscriber does not set a server-side queue depth",
 			// Timings plc4go fixes rather than configures.
-			"channel-lifetime-ms":     "plc4go's secure channel uses DEFAULT_CONNECTION_LIFETIME and whatever the server revises it to",
 			"min-channel-lifetime-ms": "no configurable lifetime here, so no floor to put under it",
 			"session-timeout-ms":      "plc4go's session timeout is not configurable",
 			"handshake-timeout-ms":    "plc4go does not bound the open-channel/create-session/close steps separately",

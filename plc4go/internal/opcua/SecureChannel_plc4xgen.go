@@ -52,7 +52,7 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	if err := writeBuffer.WriteString("sessionName", uint32(len(d.sessionName)*8), d.sessionName, utils.WithEncoding("UTF-8")); err != nil {
 		return err
 	}
-	if err := writeBuffer.WriteByteArray("clientNonce", d.clientNonce); err != nil {
+	if err := writeBuffer.WriteByteArray("sessionNonce", d.sessionNonce); err != nil {
 		return err
 	}
 
@@ -131,6 +131,10 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	}
 
 	if err := writeBuffer.WriteString("securityPolicy", uint32(len(d.securityPolicy)*8), d.securityPolicy, utils.WithEncoding("UTF-8")); err != nil {
+		return err
+	}
+
+	if err := writeBuffer.WriteString("messageSecurityMode", uint32(len(d.messageSecurityMode.String())*8), d.messageSecurityMode.String(), utils.WithEncoding("UTF-8")); err != nil {
 		return err
 	}
 
@@ -315,10 +319,6 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		}
 	}
 	if err := writeBuffer.PopContext("endpoints", utils.WithRenderAsList(true)); err != nil {
-		return err
-	}
-
-	if err := writeBuffer.WriteInt32("senderSequenceNumber", 32, d.senderSequenceNumber.Load()); err != nil {
 		return err
 	}
 	if err := writeBuffer.PopContext("SecureChannel"); err != nil {

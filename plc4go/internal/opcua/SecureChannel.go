@@ -21,6 +21,7 @@ package opcua
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/x509"
 	"encoding/binary"
@@ -75,13 +76,14 @@ var (
 	APPLICATION_URI             = readWriteModel.NewPascalString(new("urn:apache:plc4x:client"))
 	PRODUCT_URI                 = readWriteModel.NewPascalString(new("urn:apache:plc4x:client"))
 	APPLICATION_TEXT            = readWriteModel.NewPascalString(new("OPCUA client for the Apache PLC4X:PLC4J project"))
-	DEFAULT_CONNECTION_LIFETIME = uint32(36000000)
+	DEFAULT_CONNECTION_LIFETIME = uint32(3600000) // ms, as plc4j's channel-lifetime-ms
 )
 
 //go:generate go tool plc4xGenerator -type=SecureChannel
 type SecureChannel struct {
-	sessionName            string
-	clientNonce            []byte
+	sessionName string
+	// sessionNonce is the client nonce of CreateSession, which the server signs over.
+	sessionNonce           []byte
 	requestHandleGenerator atomic.Uint32
 	policyId               readWriteModel.PascalString
 	tokenType              readWriteModel.UserTokenType `stringer:"true"`
@@ -96,10 +98,15 @@ type SecureChannel struct {
 	username                string
 	password                string `secret:"true"`
 	securityPolicy          string
-	publicCertificate       readWriteModel.PascalByteString
-	thumbprint              readWriteModel.PascalByteString
-	isEncrypted             bool
-	senderCertificate       []byte
+	// policy is the security policy of the channel, nil for None; messageSecurityMode its mode.
+	policy              *securityPolicy                    `ignore:"true"`
+	messageSecurityMode readWriteModel.MessageSecurityMode `stringer:"true"`
+	publicCertificate   readWriteModel.PascalByteString
+	thumbprint          readWriteModel.PascalByteString
+	// isEncrypted says that the security policy is not None: the channel is signed, and encrypted
+	// unless the message security mode is Sign.
+	isEncrypted       bool
+	senderCertificate []byte
 	// serverCertificateChain is the certificate of the CreateSession response, with any issuers
 	// sent along.
 	serverCertificateChain    []*x509.Certificate
@@ -121,7 +128,6 @@ type SecureChannel struct {
 	sendBufferSize            int
 	maxMessageSize            int
 	endpoints                 []string
-	senderSequenceNumber      atomic.Int32
 
 	wg sync.WaitGroup // use to track spawned go routines
 
@@ -130,15 +136,14 @@ type SecureChannel struct {
 
 func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Configuration) *SecureChannel {
 	s := &SecureChannel{
-		configuration:       configuration,
-		endpoint:            readWriteModel.NewPascalString(&configuration.Endpoint),
-		username:            configuration.Username,
-		password:            configuration.Password,
-		securityPolicy:      "http://opcfoundation.org/UA/SecurityPolicy#" + configuration.SecurityPolicy,
-		sessionName:         "UaSession:" + *APPLICATION_TEXT.GetStringValue() + ":" + utils.RandomString(20),
-		authenticationToken: readWriteModel.NewNodeIdTwoByte(0),
-		// The client nonce is key-derivation material and therefore must come from a CSPRNG.
-		clientNonce:               utils.RandomBytes(NONCE_LENGTH),
+		configuration:             configuration,
+		endpoint:                  readWriteModel.NewPascalString(&configuration.Endpoint),
+		username:                  configuration.Username,
+		password:                  configuration.Password,
+		securityPolicy:            securityPolicyNoneUri,
+		messageSecurityMode:       readWriteModel.MessageSecurityMode_messageSecurityModeNone,
+		sessionName:               "UaSession:" + *APPLICATION_TEXT.GetStringValue() + ":" + utils.RandomString(20),
+		authenticationToken:       readWriteModel.NewNodeIdTwoByte(0),
 		keyStoreFile:              configuration.KeyStoreFile,
 		channelTransactionManager: NewSecureChannelTransactionManager(log),
 		log:                       log,
@@ -147,13 +152,29 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 	s.channelId.Store(1)
 	s.tokenId.Store(1)
 	s.lifetime.Store(DEFAULT_CONNECTION_LIFETIME)
+	if configuration.ChannelLifetime > 0 {
+		s.lifetime.Store(configuration.ChannelLifetime)
+	}
 	ckp := configuration.Ckp
-	if configuration.SecurityPolicy == "Basic256Sha256" {
+	// ParseFromOptions checked the policy; one it did not see (a hand-made Configuration) that is
+	// unknown makes the connect fail (onConnect), never a channel with less protection.
+	policy, policyErr := securityPolicyByName(configuration.SecurityPolicy)
+	if policyErr != nil || policy != nil {
+		s.policy = policy
+		if policy != nil {
+			s.securityPolicy = policy.uri
+		} else {
+			s.securityPolicy = configuration.SecurityPolicy
+		}
+		s.messageSecurityMode = configuration.messageSecurityMode()
 		// From server-certificate-file: without it no channel is opened (errNoChannelCertificate).
 		s.senderCertificate = configuration.SenderCertificate
-		s.encryptionHandler = NewEncryptionHandler(s.log, ckp, s.senderCertificate, configuration.SecurityPolicy)
-		certificate := ckp.getCertificate()
-		s.publicCertificate = readWriteModel.NewPascalByteString(int32(len(certificate.Raw)), certificate.Raw)
+		s.encryptionHandler = NewEncryptionHandler(s.log, s.senderCertificate)
+		s.publicCertificate = NULL_BYTE_STRING
+		if ckp != nil {
+			s.ckp = *ckp
+			s.publicCertificate = readWriteModel.NewPascalByteString(int32(len(ckp.getEncodedChain())), ckp.getEncodedChain())
+		}
 		s.isEncrypted = true
 
 		s.thumbprint = configuration.Thumbprint
@@ -163,7 +184,7 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 			s.thumbprint = readWriteModel.NewPascalByteString(int32(len(digest)), digest[:])
 		}
 	} else {
-		s.encryptionHandler = NewEncryptionHandler(s.log, ckp, s.senderCertificate, configuration.SecurityPolicy)
+		s.encryptionHandler = NewEncryptionHandler(s.log, s.senderCertificate)
 		s.publicCertificate = NULL_BYTE_STRING
 		s.thumbprint = NULL_BYTE_STRING
 		s.isEncrypted = false
@@ -222,11 +243,11 @@ func binaryPayload(payload readWriteModel.Payload) ([]byte, error) {
 	return content.GetPayload(), nil
 }
 
+// submit sends a service request and hands the body of its answer to consumer. The codec secures
+// both and puts the chunks of the answer together (channelSecurity), and checks their sequence
+// numbers; an answer the server abandons (an Abort chunk) fails the request.
 func (s *SecureChannel) submit(ctx context.Context, codec *MessageCodec, errorDispatcher func(err error), consumer func(opcuaResponse []byte), buffer utils.WriteBufferByteBased) {
 	transactionId := s.channelTransactionManager.getTransactionIdentifier()
-
-	//TODO: We need to split large messages up into chunks if it is larger than the sendBufferSize
-	//      This value is negotiated when opening a channel
 
 	messageRequest := readWriteModel.NewOpcuaMessageRequest(
 		readWriteModel.ChunkType_FINAL,
@@ -235,26 +256,12 @@ func (s *SecureChannel) submit(ctx context.Context, codec *MessageCodec, errorDi
 			s.tokenId.Load(),
 		),
 		readWriteModel.NewBinaryPayload(
+			// The codec numbers the chunks: the sequence number here is a placeholder.
 			readWriteModel.NewSequenceHeader(transactionId, transactionId),
 			buffer.GetBytes(),
 		),
 	)
-
-	var apu readWriteModel.OpcuaAPU
-	if s.isEncrypted {
-		message, err := s.encryptionHandler.encodeMessage(ctx, messageRequest, buffer.GetBytes())
-		if err != nil {
-			errorDispatcher(err)
-			return
-		}
-		apu, err = readWriteModel.OpcuaAPUParse(ctx, message, false, true)
-		if err != nil {
-			errorDispatcher(err)
-			return
-		}
-	} else {
-		apu = readWriteModel.NewOpcuaAPU(messageRequest)
-	}
+	apu := readWriteModel.NewOpcuaAPU(messageRequest)
 
 	requestConsumer := func(transactionId int32) {
 		var messageBuffer []byte
@@ -264,52 +271,29 @@ func (s *SecureChannel) submit(ctx context.Context, codec *MessageCodec, errorDi
 				s.log.Debug().Type("type", message).Msg("Not relevant")
 				return false
 			}
-			if decodedOpcuaAPU, err := s.encryptionHandler.decodeMessage(ctx, opcuaAPU); err != nil {
-				s.log.Debug().Err(err).Msg("error decoding")
-				return false
-			} else {
-				opcuaAPU = decodedOpcuaAPU.(readWriteModel.OpcuaAPU)
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			s.log.Trace().Interface("messagePDU", messagePDU).Msg("looking at messagePDU")
-			opcuaResponse, ok := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			if !ok {
+			opcuaResponse, ok := opcuaAPU.GetMessage().(readWriteModel.OpcuaMessageResponse)
+			if !ok || opcuaResponse.GetMessage() == nil || opcuaResponse.GetMessage().GetSequenceHeader() == nil {
 				s.log.Debug().Type("type", message).Msg("Not relevant")
 				return false
 			}
 			if requestId := opcuaResponse.GetMessage().GetSequenceHeader().GetRequestId(); requestId != transactionId {
 				s.log.Debug().Int32("requestId", requestId).Int32("transactionId", transactionId).Msg("Not relevant")
 				return false
-			} else {
-				payload, err := binaryPayload(opcuaResponse.GetMessage())
-				if err != nil {
-					s.log.Debug().Err(err).Msg("Not relevant")
-					return false
-				}
-				messageBuffer = payload
-				if !(s.senderSequenceNumber.Add(1) == (opcuaResponse.GetMessage().GetSequenceHeader().GetSequenceNumber())) {
-					s.log.Error().
-						Int32("senderSequenceNumber", s.senderSequenceNumber.Load()).
-						Int32("responseSequenceNumber", opcuaResponse.GetMessage().GetSequenceHeader().GetSequenceNumber()).
-						Msg("Sequence number isn't as expected, we might have missed a packet. - senderSequenceNumber != responseSequenceNumber")
-					errorDispatcher(errors.New("unexpected sequence number"))
-				}
 			}
+			payload, err := binaryPayload(opcuaResponse.GetMessage())
+			if err != nil {
+				s.log.Debug().Err(err).Msg("Not relevant")
+				return false
+			}
+			messageBuffer = payload
 			return true
 		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			opcuaAPU, _ = s.encryptionHandler.decodeMessage(ctx, opcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			s.log.Trace().Interface("messagePDU", messagePDU).Msg("looking at messagePDU")
-			opcuaResponse := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			if opcuaResponse.GetChunk() == (readWriteModel.ChunkType_FINAL) {
-				s.tokenId.Store(opcuaResponse.GetSecurityHeader().GetSecureTokenId())
-				s.channelId.Store(opcuaResponse.GetSecurityHeader().GetSecureChannelId())
-
-				consumer(messageBuffer)
-			} else {
-				s.log.Warn().Interface("chunk", opcuaResponse.GetChunk()).Msg("Message discarded")
+			opcuaResponse := message.(readWriteModel.OpcuaAPU).GetMessage().(readWriteModel.OpcuaMessageResponse)
+			if opcuaResponse.GetChunk() != readWriteModel.ChunkType_FINAL {
+				errorDispatcher(errors.New("the server abandoned its answer (an Abort chunk)"))
+				return nil
 			}
+			consumer(messageBuffer)
 			return nil
 		}, func(err error) error {
 			errorDispatcher(err)
@@ -331,15 +315,25 @@ func (s *SecureChannel) onConnect(ctx context.Context, connection *Connection) e
 	s.log.Debug().Msg("Opcua Driver running in ACTIVE mode.")
 	s.codec = connection.messageCodec // TODO: why would we need to set that?
 
+	security, err := s.newChannelSecurity()
+	if err != nil {
+		// Nothing goes out: the connection ends here.
+		errChan := make(chan error, 1)
+		connection.fireConnectionError(err, errChan)
+		return <-errChan
+	}
+	s.codec.setSecurity(security)
+
+	ownLimits := readWriteModel.NewOpcuaProtocolLimits(
+		DEFAULT_RECEIVE_BUFFER_SIZE,
+		DEFAULT_SEND_BUFFER_SIZE,
+		DEFAULT_MAX_MESSAGE_SIZE,
+		DEFAULT_MAX_CHUNK_COUNT,
+	)
 	hello := readWriteModel.NewOpcuaHelloRequest(
 		readWriteModel.ChunkType_FINAL,
 		VERSION,
-		readWriteModel.NewOpcuaProtocolLimits(
-			DEFAULT_RECEIVE_BUFFER_SIZE,
-			DEFAULT_SEND_BUFFER_SIZE,
-			DEFAULT_MAX_MESSAGE_SIZE,
-			DEFAULT_MAX_CHUNK_COUNT,
-		),
+		ownLimits,
 		s.endpoint,
 	)
 
@@ -364,6 +358,7 @@ func (s *SecureChannel) onConnect(ctx context.Context, connection *Connection) e
 			opcuaAPU := message.(readWriteModel.OpcuaAPU)
 			messagePDU := opcuaAPU.GetMessage()
 			opcuaAcknowledgeResponse := messagePDU.(readWriteModel.OpcuaAcknowledgeResponse)
+			security.negotiate(ownLimits, opcuaAcknowledgeResponse.GetLimits())
 			s.goWithRecover(connection, errChan, func() {
 				s.onConnectOpenSecureChannel(ctx, connection, okChan, errChan, opcuaAcknowledgeResponse)
 			})
@@ -389,13 +384,31 @@ func (s *SecureChannel) onConnect(ctx context.Context, connection *Connection) e
 	}
 }
 
-func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error, response readWriteModel.OpcuaAcknowledgeResponse) {
-	if s.isEncrypted && s.senderCertificate == nil {
-		connection.fireConnectionError(s.errNoChannelCertificate(), errChan)
-		return
+// newChannelSecurity is the secure conversation of the channel the configuration asks for.
+func (s *SecureChannel) newChannelSecurity() (*channelSecurity, error) {
+	if !s.isEncrypted {
+		return newChannelSecurity(s.log, nil, readWriteModel.MessageSecurityMode_messageSecurityModeNone, nil, nil, nil)
 	}
-	transactionId := s.channelTransactionManager.getTransactionIdentifier()
+	if s.policy == nil {
+		_, err := securityPolicyByName(s.configuration.SecurityPolicy)
+		return nil, err
+	}
+	if s.senderCertificate == nil {
+		return nil, s.errNoChannelCertificate()
+	}
+	if s.ckp.getKeyPair() == nil {
+		return nil, errors.Errorf("security policy %s needs a client certificate and its private key (tls.keystore)", s.policy.name)
+	}
+	serverCertificate, err := x509.ParseCertificate(s.senderCertificate)
+	if err != nil {
+		return nil, errors.Wrap(err, "error reading the server certificate")
+	}
+	return newChannelSecurity(s.log, s.policy, s.messageSecurityMode, s.ckp.getKeyPair(), s.ckp.getEncodedChain(), serverCertificate)
+}
 
+// openSecureChannelRequest is an OpenSecureChannel request to issue a channel (channel id 0) or to
+// renew the open one, with a fresh client nonce for a policy other than None, which it returns too.
+func (s *SecureChannel) openSecureChannelRequest(ctx context.Context, requestType readWriteModel.SecurityTokenRequestType, channelId int32, transactionId int32) (readWriteModel.OpcuaAPU, []byte, error) {
 	requestHeader := readWriteModel.NewRequestHeader(
 		s.getAuthenticationToken(),
 		s.getCurrentDateTime(),
@@ -405,129 +418,138 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 		REQUEST_TIMEOUT_LONG,
 		NULL_EXTENSION_OBJECT)
 
-	var openSecureChannelRequest readWriteModel.OpenSecureChannelRequest
-	if s.isEncrypted {
-		openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
-			requestHeader,
-			VERSION,
-			readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
-			readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt,
-			readWriteModel.NewPascalByteString(int32(len(s.clientNonce)), s.clientNonce),
-			s.lifetime.Load())
-	} else {
-		openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
-			requestHeader,
-			VERSION,
-			readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
-			readWriteModel.MessageSecurityMode_messageSecurityModeNone,
-			NULL_BYTE_STRING,
-			s.lifetime.Load())
+	var clientNonce []byte
+	nonce := NULL_BYTE_STRING
+	if s.policy != nil {
+		// Key derivation material: a fresh one from a CSPRNG for every request.
+		clientNonce = utils.RandomBytes(s.policy.nonceLength)
+		nonce = readWriteModel.NewPascalByteString(int32(len(clientNonce)), clientNonce)
 	}
-
-	identifier := openSecureChannelRequest.GetExtensionId()
-	expandedNodeId := readWriteModel.NewExpandedNodeId(
-		false, //Namespace Uri Specified
-		false, //Server Index Specified
-		readWriteModel.NewNodeIdFourByte(0, uint16(identifier)),
-		nil,
-		nil,
-	)
+	openSecureChannelRequest := readWriteModel.NewOpenSecureChannelRequest(
+		requestHeader,
+		VERSION,
+		requestType,
+		s.channelMode(),
+		nonce,
+		s.lifetime.Load())
 
 	extObject := readWriteModel.NewRootExtensionObject(
-		expandedNodeId,
+		readWriteModel.NewExpandedNodeId(
+			false, //Namespace Uri Specified
+			false, //Server Index Specified
+			readWriteModel.NewNodeIdFourByte(0, uint16(openSecureChannelRequest.GetExtensionId())),
+			nil,
+			nil,
+		),
 		openSecureChannelRequest,
 	)
 
 	buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
 	if err := extObject.SerializeWithWriteBuffer(ctx, buffer); err != nil {
-		s.log.Debug().Err(err).Msg("error serializing")
-		connection.fireConnectionError(err, errChan)
-		return
+		return nil, nil, errors.Wrap(err, "error serializing")
 	}
 
 	openRequest := readWriteModel.NewOpcuaOpenRequest(
 		readWriteModel.ChunkType_FINAL,
 		readWriteModel.NewOpenChannelMessageRequest(
-			0,
+			channelId,
 			readWriteModel.NewPascalString(&s.securityPolicy),
 			s.publicCertificate,
 			s.thumbprint),
 		readWriteModel.NewBinaryPayload(
+			// The codec numbers the chunk: the sequence number here is a placeholder.
 			readWriteModel.NewSequenceHeader(transactionId, transactionId),
 			buffer.GetBytes(),
 		),
 	)
+	return readWriteModel.NewOpcuaAPU(openRequest), clientNonce, nil
+}
 
-	var apu readWriteModel.OpcuaAPU
+// isOpenResponseTo says whether a message is the answer to the OpenSecureChannel request transactionId.
+func isOpenResponseTo(message spi.Message, transactionId int32) bool {
+	opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
+	if !ok {
+		return false
+	}
+	openResponse, ok := opcuaAPU.GetMessage().(readWriteModel.OpcuaOpenResponse)
+	return ok && openResponse.GetMessage() != nil && openResponse.GetMessage().GetSequenceHeader() != nil &&
+		openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
+}
 
-	if s.isEncrypted {
-		message, err := s.encryptionHandler.encodeMessage(ctx, openRequest, buffer.GetBytes())
-		if err != nil {
-			s.log.Debug().Err(err).Msg("error encoding")
-			connection.fireConnectionError(err, errChan)
-			return
+// adoptOpenResponse takes up the answer to OpenSecureChannel: the certificate it carries has to be
+// the one of the channel, and the token it gives is what the channel is secured with from now on,
+// its keys derived from clientNonce and the server nonce.
+func (s *SecureChannel) adoptOpenResponse(ctx context.Context, opcuaOpenResponse readWriteModel.OpcuaOpenResponse, clientNonce []byte) error {
+	if err := s.checkOpenResponseCertificate(opcuaOpenResponse); err != nil {
+		return err
+	}
+	payload, err := binaryPayload(opcuaOpenResponse.GetMessage())
+	if err != nil {
+		return err
+	}
+	readBuffer := utils.NewReadBufferByteBased(payload, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+	extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
+	if err != nil {
+		return errors.Wrap(err, "error parsing")
+	}
+	var response readWriteModel.OpenSecureChannelResponse
+	switch body := extensionObject.GetBody().(type) {
+	case readWriteModel.OpenSecureChannelResponse:
+		response = body
+	case readWriteModel.ServiceFault:
+		var statusCode uint32
+		if header, ok := body.GetResponseHeader().(readWriteModel.ResponseHeader); ok && header.GetServiceResult() != nil {
+			statusCode = header.GetServiceResult().GetStatusCode()
 		}
-		apu, err = readWriteModel.OpcuaAPUParse(ctx, message, false, true)
-		if err != nil {
-			s.log.Debug().Err(err).Msg("error parsing")
-			connection.fireConnectionError(err, errChan)
-			return
-		}
-	} else {
-		apu = readWriteModel.NewOpcuaAPU(openRequest)
+		statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
+		return errors.Errorf("the server answered OpenSecureChannel with %s (0x%x)", statusCodeByValue, statusCode)
+	default:
+		return errors.Errorf("unexpected answer %T to OpenSecureChannel", body)
+	}
+	token, ok := response.GetSecurityToken().(readWriteModel.ChannelSecurityToken)
+	if !ok {
+		return errors.New("the OpenSecureChannel response carries no security token")
+	}
+	var serverNonce []byte
+	if response.GetServerNonce() != nil {
+		serverNonce = response.GetServerNonce().GetStringValue()
+	}
+	if err := s.codec.security.Load().installToken(token.GetChannelId(), token.GetTokenId(), clientNonce, serverNonce); err != nil {
+		return errors.Wrap(err, "the OpenSecureChannel response is not taken up")
+	}
+	s.log.Debug().Uint32("channelId", token.GetChannelId()).Uint32("tokenId", token.GetTokenId()).Msg("Got Secure Response Connection Response")
+	s.tokenId.Store(token.GetTokenId())
+	s.channelId.Store(token.GetChannelId())
+	// The channel is renewed before the lifetime the server gave it ends, as in plc4j.
+	s.adoptLifetime(token.GetRevisedLifetime())
+	return nil
+}
+
+func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error, response readWriteModel.OpcuaAcknowledgeResponse) {
+	if s.isEncrypted && s.senderCertificate == nil {
+		connection.fireConnectionError(s.errNoChannelCertificate(), errChan)
+		return
+	}
+	transactionId := s.channelTransactionManager.getTransactionIdentifier()
+	apu, clientNonce, err := s.openSecureChannelRequest(ctx, readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue, 0, transactionId)
+	if err != nil {
+		// The transaction is still submitted, without a request: the ones after it wait for it.
+		s.log.Debug().Err(err).Msg("error building the OpenSecureChannel request")
+		connection.fireConnectionError(err, errChan)
 	}
 
 	requestConsumer := func(transactionId int32) {
+		if apu == nil {
+			return
+		}
 		if err := s.codec.SendRequest(ctx, "open_secure_channel", apu, func(message spi.Message) bool {
-			opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-			if !ok {
-				s.log.Debug().Type("type", message).Msg("Not relevant")
-				return false
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			openResponse, ok := messagePDU.(readWriteModel.OpcuaOpenResponse)
-			if !ok {
-				s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-				return false
-			}
-			return openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
+			return isOpenResponseTo(message, transactionId)
 		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			opcuaOpenResponse := messagePDU.(readWriteModel.OpcuaOpenResponse)
-			if err := s.checkOpenResponseCertificate(opcuaOpenResponse); err != nil {
+			opcuaOpenResponse := message.(readWriteModel.OpcuaAPU).GetMessage().(readWriteModel.OpcuaOpenResponse)
+			if err := s.adoptOpenResponse(ctx, opcuaOpenResponse, clientNonce); err != nil {
 				connection.fireConnectionError(err, errChan)
 				return nil
 			}
-			payload, err := binaryPayload(opcuaOpenResponse.GetMessage())
-			if err != nil {
-				connection.fireConnectionError(err, errChan)
-				return nil
-			}
-			readBuffer := utils.NewReadBufferByteBased(payload, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
-			extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
-			if err != nil {
-				return errors.Wrap(err, "error parsing")
-			}
-			//Store the initial sequence number from the server. there's no requirement for the server and client to use the same starting number.
-			s.senderSequenceNumber.Store(opcuaOpenResponse.GetMessage().GetSequenceHeader().GetSequenceNumber())
-
-			if fault, ok := extensionObject.GetBody().(readWriteModel.ServiceFault); ok {
-				statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
-				statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
-				s.log.Error().
-					Uint32("statusCode", statusCode).
-					Stringer("statusCodeByValue", statusCodeByValue).
-					Msg("Failed to connect to opc ua server for the following reason")
-				connection.fireConnectionError(errors.New("service fault received"), errChan)
-				return nil
-			}
-			s.log.Debug().Msg("Got Secure Response Connection Response")
-			openSecureChannelResponse := extensionObject.GetBody().(readWriteModel.OpenSecureChannelResponse)
-			s.tokenId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetTokenId())
-			s.channelId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetChannelId())
-			// The channel is renewed before the lifetime the server gave it ends, as in plc4j.
-			s.adoptLifetime(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetRevisedLifetime())
 			s.goWithRecover(connection, errChan, func() {
 				if s.discovery {
 					// As in plc4j: the endpoints are discovered on the channel just opened, and the
@@ -572,7 +594,12 @@ func (s *SecureChannel) onConnectCreateSessionRequest(ctx context.Context, conne
 
 	var discoveryUrls []readWriteModel.PascalString
 
-	clientDescription := readWriteModel.NewApplicationDescription(APPLICATION_URI,
+	// A server checks that the application URI is the one of the client certificate.
+	applicationUri := APPLICATION_URI
+	if s.isEncrypted && s.ckp.getCertificate() != nil && len(s.ckp.getCertificate().URIs) > 0 {
+		applicationUri = readWriteModel.NewPascalString(new(s.ckp.getCertificate().URIs[0].String()))
+	}
+	clientDescription := readWriteModel.NewApplicationDescription(applicationUri,
 		PRODUCT_URI,
 		applicationName,
 		readWriteModel.ApplicationType_applicationTypeClient,
@@ -580,14 +607,20 @@ func (s *SecureChannel) onConnectCreateSessionRequest(ctx context.Context, conne
 		NULL_STRING,
 		discoveryUrls)
 
+	// The server signs over the client certificate and this nonce: a fresh one per session.
+	s.sessionNonce = utils.RandomBytes(NONCE_LENGTH)
+	var clientCertificate readWriteModel.PascalByteString = NULL_BYTE_STRING
+	if s.isEncrypted {
+		clientCertificate = s.publicCertificate
+	}
 	createSessionRequest := readWriteModel.NewCreateSessionRequest(
 		requestHeader,
 		clientDescription,
 		NULL_STRING,
 		s.endpoint,
 		readWriteModel.NewPascalString(&s.sessionName),
-		readWriteModel.NewPascalByteString(int32(len(s.clientNonce)), s.clientNonce),
-		NULL_BYTE_STRING,
+		readWriteModel.NewPascalByteString(int32(len(s.sessionNonce)), s.sessionNonce),
+		clientCertificate,
 		120000,
 		0,
 	)
@@ -634,6 +667,10 @@ func (s *SecureChannel) onConnectCreateSessionRequest(ctx context.Context, conne
 
 		unknownExtensionObject := extensionObject.GetBody()
 		if responseMessage, ok := unknownExtensionObject.(readWriteModel.CreateSessionResponse); ok {
+			if err := s.checkServerSignature(responseMessage); err != nil {
+				connection.fireConnectionError(err, errChan)
+				return
+			}
 			s.authenticationToken = responseMessage.GetAuthenticationToken().GetNodeId()
 
 			s.goWithRecover(connection, errChan, func() {
@@ -700,7 +737,11 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 		REQUEST_TIMEOUT_LONG,
 		NULL_EXTENSION_OBJECT)
 
-	clientSignature := readWriteModel.NewSignatureData(NULL_STRING, NULL_BYTE_STRING)
+	clientSignature, err := s.clientSignature(sessionResponse)
+	if err != nil {
+		connection.fireConnectionError(err, errChan)
+		return
+	}
 
 	activateSessionRequest := readWriteModel.NewActivateSessionRequest(
 		requestHeader,
@@ -708,7 +749,8 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 		nil,
 		nil,
 		userIdentityToken,
-		clientSignature,
+		// A UserName or Anonymous token carries no signature of its own.
+		readWriteModel.NewSignatureData(NULL_STRING, NULL_BYTE_STRING),
 	)
 
 	identifier := activateSessionRequest.GetExtensionId()
@@ -734,6 +776,7 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 		message, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, utils.NewReadBufferByteBased(opcuaResponse, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian)), false)
 		if err != nil {
 			s.log.Error().Err(err).Msg("error parsing")
+			connection.fireConnectionError(err, errChan)
 			return
 		}
 		s.log.Trace().Interface("message", message).Msg("looking at message")
@@ -1028,134 +1071,22 @@ func (s *SecureChannel) keepAlive() {
 			}
 
 			transactionId := s.channelTransactionManager.getTransactionIdentifier()
-
-			requestHeader := readWriteModel.NewRequestHeader(
-				s.getAuthenticationToken(),
-				s.getCurrentDateTime(),
-				0, //RequestHandle
-				0,
-				NULL_STRING,
-				REQUEST_TIMEOUT_LONG,
-				NULL_EXTENSION_OBJECT,
-			)
-
-			var openSecureChannelRequest readWriteModel.OpenSecureChannelRequest
-			if s.isEncrypted {
-				openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
-					requestHeader,
-					VERSION,
-					readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew,
-					readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt,
-					readWriteModel.NewPascalByteString(int32(len(s.clientNonce)), s.clientNonce),
-					s.lifetime.Load())
-			} else {
-				openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
-					requestHeader,
-					VERSION,
-					readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew,
-					readWriteModel.MessageSecurityMode_messageSecurityModeNone,
-					NULL_BYTE_STRING,
-					s.lifetime.Load())
-			}
-			identifier := openSecureChannelRequest.GetExtensionId()
-			expandedNodeId := readWriteModel.NewExpandedNodeId(false, //Namespace Uri Specified
-				false, //Server Index Specified
-				readWriteModel.NewNodeIdFourByte(0, uint16(identifier)),
-				nil,
-				nil)
-
-			extObject := readWriteModel.NewRootExtensionObject(
-				expandedNodeId,
-				openSecureChannelRequest,
-			)
-
-			buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
-			if err := extObject.SerializeWithWriteBuffer(ctx, buffer); err != nil {
-				s.log.Error().Err(err).Msg("error serializing")
-				return
-			}
-
-			openRequest := readWriteModel.NewOpcuaOpenRequest(
-				readWriteModel.ChunkType_FINAL,
-				// A renewal of the open channel, as in plc4j, not a new one.
-				readWriteModel.NewOpenChannelMessageRequest(int32(s.channelId.Load()),
-					readWriteModel.NewPascalString(&s.securityPolicy),
-					s.publicCertificate,
-					s.thumbprint,
-				),
-				readWriteModel.NewBinaryPayload(
-					readWriteModel.NewSequenceHeader(transactionId, transactionId),
-					buffer.GetBytes(),
-				),
-			)
-
-			var apu readWriteModel.OpcuaAPU
-
-			if s.isEncrypted {
-				message, err := s.encryptionHandler.encodeMessage(ctx, openRequest, buffer.GetBytes())
-				if err != nil {
-					s.log.Error().Err(err).Msg("error encoding")
-					return
-				}
-				apu, err = readWriteModel.OpcuaAPUParse(ctx, message, false, true)
-				if err != nil {
-					s.log.Error().Err(err).Msg("error parsing")
-					return
-				}
-			} else {
-				apu = readWriteModel.NewOpcuaAPU(openRequest)
+			// A renewal of the open channel, as in plc4j, not a new one.
+			apu, clientNonce, err := s.openSecureChannelRequest(ctx, readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew, int32(s.channelId.Load()), transactionId)
+			if err != nil {
+				s.log.Error().Err(err).Msg("error building the renewal of the secure channel")
 			}
 
 			requestConsumer := func(transactionId int32) {
+				if apu == nil {
+					return
+				}
 				if err := s.codec.SendRequest(ctx, "keep_alive", apu, func(message spi.Message) bool {
-					opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-					if !ok {
-						s.log.Debug().Type("type", message).Msg("Not relevant")
-						return false
-					}
-					messagePDU := opcuaAPU.GetMessage()
-					openResponse, ok := messagePDU.(readWriteModel.OpcuaOpenResponse)
-					if !ok {
-						s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-						return false
-					}
-					return openResponse.GetMessage() != nil && openResponse.GetMessage().GetSequenceHeader() != nil &&
-						openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
+					return isOpenResponseTo(message, transactionId)
 				}, func(message spi.Message) error {
 					opcuaOpenResponse := message.(readWriteModel.OpcuaAPU).GetMessage().(readWriteModel.OpcuaOpenResponse)
-					if err := s.checkOpenResponseCertificate(opcuaOpenResponse); err != nil {
+					if err := s.adoptOpenResponse(ctx, opcuaOpenResponse, clientNonce); err != nil {
 						s.log.Error().Err(err).Msg("the renewed secure channel is not adopted")
-						return err
-					}
-					payload, err := binaryPayload(opcuaOpenResponse.GetMessage())
-					if err != nil {
-						return err
-					}
-					readBuffer := utils.NewReadBufferByteBased(payload, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
-					extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
-					if err != nil {
-						return errors.Wrap(err, "error parsing")
-					}
-
-					// The server counts the answer in its sequence numbers, as the first one.
-					s.senderSequenceNumber.Store(opcuaOpenResponse.GetMessage().GetSequenceHeader().GetSequenceNumber())
-
-					if fault, ok := extensionObject.GetBody().(readWriteModel.ServiceFault); ok {
-						statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
-						statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
-						s.log.Error().
-							Uint32("statusCode", statusCode).
-							Stringer("statusCodeByValue", statusCodeByValue).
-							Msg("Failed to connect to opc ua server for the following reason")
-					} else if openSecureChannelResponse, ok := extensionObject.GetBody().(readWriteModel.OpenSecureChannelResponse); ok {
-						s.log.Debug().Msg("Got Secure Response Connection Response")
-						if token, ok := openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken); ok {
-							s.tokenId.Store(token.GetTokenId())
-							s.channelId.Store(token.GetChannelId())
-							s.adoptLifetime(token.GetRevisedLifetime())
-						}
-					} else {
-						s.log.Error().Type("body", extensionObject.GetBody()).Msg("unexpected answer to the renewal of the channel")
 					}
 					return nil
 				}, func(err error) error {
@@ -1266,11 +1197,20 @@ func (s *SecureChannel) hasChannelPolicyAndMode(endpoint readWriteModel.Endpoint
 	if policy == nil || policy.GetStringValue() == nil || *policy.GetStringValue() != s.securityPolicy {
 		return false
 	}
-	mode := readWriteModel.MessageSecurityMode_messageSecurityModeNone
-	if s.isEncrypted {
-		mode = readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt
+	return endpoint.GetSecurityMode() == s.channelMode()
+}
+
+// channelMode is the message security mode of the channel; a channel made without one has None,
+// or with a security policy SignAndEncrypt.
+func (s *SecureChannel) channelMode() readWriteModel.MessageSecurityMode {
+	switch {
+	case s.messageSecurityMode != 0:
+		return s.messageSecurityMode
+	case s.isEncrypted:
+		return readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt
+	default:
+		return readWriteModel.MessageSecurityMode_messageSecurityModeNone
 	}
-	return endpoint.GetSecurityMode() == mode
 }
 
 // isEndpoint checks each component of the return endpoint description against the connection string.
@@ -1463,6 +1403,58 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 		), nil
 	}
 	return nil, errors.Errorf("user token type %s is not supported", tokenType)
+}
+
+// checkServerSignature checks, on a channel with a policy other than None, that the server proved
+// it holds the key of its certificate: the signature of CreateSession over the client certificate
+// and the client nonce (OPC UA Part 4, CreateSession), with the algorithm of the policy. The
+// certificate is checked to be the one of the channel when the session is activated
+// (adoptSessionCertificate); the signature is checked against that one.
+func (s *SecureChannel) checkServerSignature(response readWriteModel.CreateSessionResponse) error {
+	if !s.isEncrypted {
+		return nil
+	}
+	if nonce := response.GetServerNonce(); nonce == nil || len(nonce.GetStringValue()) < NONCE_LENGTH {
+		return errors.Errorf("the CreateSession response carries a server nonce shorter than %d bytes", NONCE_LENGTH)
+	}
+	signature, ok := response.GetServerSignature().(readWriteModel.SignatureData)
+	if !ok || signature.GetAlgorithm() == nil || signature.GetAlgorithm().GetStringValue() == nil || signature.GetSignature() == nil {
+		return errors.New("the CreateSession response carries no server signature")
+	}
+	if algorithm := *signature.GetAlgorithm().GetStringValue(); algorithm != s.policy.asymmetricSignatureAlgorithm {
+		return errors.Errorf("the server signed CreateSession with %q, not %q", algorithm, s.policy.asymmetricSignatureAlgorithm)
+	}
+	serverCertificate, err := x509.ParseCertificate(s.senderCertificate)
+	if err != nil {
+		return errors.Wrap(err, "error reading the server certificate")
+	}
+	serverKey, ok := serverCertificate.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return errors.New("the server certificate has no RSA key")
+	}
+	signed := append(append([]byte(nil), s.publicCertificate.GetStringValue()...), s.sessionNonce...)
+	if err := s.policy.asymmetricVerify(serverKey, signed, signature.GetSignature().GetStringValue()); err != nil {
+		return errors.New("the server signature of the CreateSession response is not valid")
+	}
+	return nil
+}
+
+// clientSignature is, on a channel with a policy other than None, the proof that the client holds
+// the key of its certificate: a signature over the server certificate and the server nonce of
+// CreateSession (OPC UA Part 4, ActivateSession). With None it is empty.
+func (s *SecureChannel) clientSignature(response readWriteModel.CreateSessionResponse) (readWriteModel.SignatureData, error) {
+	if !s.isEncrypted {
+		return readWriteModel.NewSignatureData(NULL_STRING, NULL_BYTE_STRING), nil
+	}
+	signed := append(append([]byte(nil), response.GetServerCertificate().GetStringValue()...), s.senderNonce...)
+	signature, err := s.policy.asymmetricSign(s.ckp.getKeyPair(), signed)
+	if err != nil {
+		return nil, errors.Wrap(err, "error signing the session")
+	}
+	return readWriteModel.NewSignatureData(
+		readWriteModel.NewPascalString(new(s.policy.asymmetricSignatureAlgorithm)),
+		readWriteModel.NewPascalByteString(int32(len(signature)), signature),
+	), nil
 }
 
 func (s *SecureChannel) getCurrentDateTime() int64 {

@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/binary"
 	"sync"
+	"sync/atomic"
 
 	"github.com/rs/zerolog"
 
@@ -40,6 +41,11 @@ type MessageCodec struct {
 	_default.DefaultCodec
 
 	stateChange sync.Mutex
+	// sendLock keeps the chunks of a message together and their sequence numbers in order.
+	sendLock sync.Mutex `ignore:"true"`
+	// security is the secure conversation of the channel, which the secure channel sets before it
+	// sends Hello; until then, frames pass as they are.
+	security atomic.Pointer[channelSecurity] `ignore:"true"`
 
 	passLogToModel bool `ignore:"true"`
 	log            zerolog.Logger
@@ -58,6 +64,11 @@ func NewMessageCodec(transportInstance transports.TransportInstance, _options ..
 	}
 	codec.DefaultCodec = _default.NewDefaultCodec(codec, transportInstance, _options...)
 	return codec
+}
+
+// setSecurity takes up the secure conversation of the channel for what is sent and received from now on.
+func (m *MessageCodec) setSecurity(security *channelSecurity) {
+	m.security.Store(security)
 }
 
 func (m *MessageCodec) GetCodec() spi.MessageCodec {
@@ -81,11 +92,21 @@ func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message
 	if err := opcuaApu.SerializeWithWriteBuffer(ctx, wbbb); err != nil {
 		return errors.Wrap(err, "error serializing request")
 	}
-	theBytes := wbbb.GetBytes()
 
+	m.sendLock.Lock()
+	defer m.sendLock.Unlock()
+	chunks := [][]byte{wbbb.GetBytes()}
+	if security := m.security.Load(); security != nil {
+		var err error
+		if chunks, err = security.encode(wbbb.GetBytes()); err != nil {
+			return errors.Wrap(err, "error securing request")
+		}
+	}
 	// Send it to the PLC
-	if err := m.GetTransportInstance().Write(ctx, theBytes); err != nil {
-		return errors.Wrap(err, "error sending request")
+	for _, chunk := range chunks {
+		if err := m.GetTransportInstance().Write(ctx, chunk); err != nil {
+			return errors.Wrap(err, "error sending request")
+		}
 	}
 	m.log.Trace().Msg("bytes written to transport instance")
 	return nil
@@ -130,8 +151,19 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "could not read %d bytes", readBytes)
 	}
+	frame := readBytes
+	if security := m.security.Load(); security != nil {
+		if frame, err = security.decode(readBytes); err != nil {
+			// The channel cannot go on: the error ends the connection.
+			return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
+		}
+	}
+	if frame == nil {
+		m.log.Trace().Msg("chunk collected, waiting for the rest of the message")
+		return nil, nil
+	}
 	ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
-	rbbb := utils.NewReadBufferByteBased(readBytes, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
+	rbbb := utils.NewReadBufferByteBased(frame, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 	opcuaAPU, err := readWriteModel.OpcuaAPUParseWithBuffer(ctxForModel, rbbb, true, true)
 	if err != nil {
 		return nil, errors.New("Could not parse pdu")

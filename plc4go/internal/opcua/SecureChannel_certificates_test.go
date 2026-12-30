@@ -62,7 +62,7 @@ func encryptedChannel(log zerolog.Logger, verifier certificateVerifier, channelC
 		configuration:     configuration,
 		securityPolicy:    basic256Sha256Uri,
 		isEncrypted:       true,
-		encryptionHandler: NewEncryptionHandler(log, nil, nil, "Basic256Sha256"),
+		encryptionHandler: NewEncryptionHandler(log, nil),
 		log:               log,
 	}
 	if channelCertificate != nil {

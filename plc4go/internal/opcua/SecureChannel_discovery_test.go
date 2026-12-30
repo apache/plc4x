@@ -163,8 +163,8 @@ func (f *fakeServer) waitFor(t *testing.T, count int, errChan chan error) error 
 }
 
 // With discovery and a security policy other than None but no server-certificate-file, the
-// connect fails as in plc4j. It says what is missing, and nothing goes out but the one Hello of
-// the connection: discovery no longer sends a Hello of its own on the same connection.
+// connect fails as in plc4j. It says what is missing, and nothing goes out: the channel cannot be
+// secured, so not even the Hello is sent.
 func TestConnection_connect_discoveryWithoutAServerCertificate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -187,7 +187,7 @@ func TestConnection_connect_discoveryWithoutAServerCertificate(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "server-certificate-file")
-	assert.Equal(t, []string{"Hello"}, server.saw())
+	assert.Empty(t, server.saw())
 	assert.False(t, transportInstance.IsConnected())
 }
 

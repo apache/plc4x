@@ -115,6 +115,14 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		return err
 	}
 
+	if err := writeBuffer.WriteString("messageSecurity", uint32(len(d.MessageSecurity)*8), d.MessageSecurity, utils.WithEncoding("UTF-8")); err != nil {
+		return err
+	}
+
+	if err := writeBuffer.WriteUint32("channelLifetime", 32, d.ChannelLifetime); err != nil {
+		return err
+	}
+
 	if err := writeBuffer.WriteString("keyStoreFile", uint32(len(d.KeyStoreFile)*8), d.KeyStoreFile, utils.WithEncoding("UTF-8")); err != nil {
 		return err
 	}
