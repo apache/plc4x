@@ -72,6 +72,10 @@ type securePeer struct {
 	tamperNextChunk    bool
 	// abortNext has the peer abandon its next answer with an Abort chunk (mode Sign only).
 	abortNext bool
+	// renewalHeld, if set, holds the answer to a renewal back until it is closed; the peer
+	// secures its next answers with the new token at once.
+	renewalHeld chan struct{}
+	held        sync.WaitGroup
 }
 
 func newSecurePeer(t *testing.T, policy *securityPolicy, mode readWriteModel.MessageSecurityMode) *securePeer {
@@ -255,6 +259,16 @@ func (p *securePeer) open(transportInstance *test.TransportInstance, message rea
 	require.NoError(p.t, err)
 	// The token is taken up before the client gets the answer, as the client may use it at once.
 	require.NoError(p.t, p.security.installToken(7, tokenId, clientNonce, serverNonce))
+	p.peerLock.Lock()
+	held := p.renewalHeld
+	p.peerLock.Unlock()
+	if renewal && held != nil {
+		p.held.Go(func() {
+			<-held
+			transportInstance.FillReadBuffer(chunks[0])
+		})
+		return
+	}
 	transportInstance.FillReadBuffer(chunks[0])
 }
 
@@ -528,6 +542,46 @@ func TestConnection_secured_endsOnAChunkThatFailsTheChecks(t *testing.T) {
 	}
 	assert.Eventually(t, func() bool { return !connection.messageCodec.IsRunning() }, 3*time.Second, 10*time.Millisecond, "the connection ends")
 	require.NoError(t, connection.Close())
+}
+
+// A close while a renewal is in flight: the server already secures its answers with the token it
+// issued, so the close waits for the answer that brings that token before it closes the session.
+// Canceled instead, the renewal would drop that answer and the answer to CloseSession would fail
+// the checks of the channel.
+func TestConnection_secured_closeDuringARenewal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer := newSecurePeer(t, supportedSecurityPolicies[0], modeSignAndEncrypt)
+	peer.lifetime = 1000
+	held := make(chan struct{})
+	peer.renewalHeld = held
+	t.Cleanup(peer.held.Wait)
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(held) }) }
+	defer release()
+	connection := newSecurePeerConnection(t, peer, map[string][]string{
+		"security-policy":         {"Basic256Sha256"},
+		"min-channel-lifetime-ms": {"100"},
+	})
+	require.NoError(t, connection.Connect(ctx))
+	require.Eventually(t, func() bool { return slices.Contains(peer.saw(), "RenewSecureChannel") }, 5*time.Second, 5*time.Millisecond)
+
+	closed := make(chan error, 1)
+	go func() { closed <- connection.Close() }()
+	// The answer to the renewal comes once the session is closed, or after a while: a close that
+	// waits for the renewal sends CloseSession only after that answer.
+	sessionClosed := func() bool { return slices.Contains(peer.saw(), "CloseSession") }
+	assert.Never(t, sessionClosed, 300*time.Millisecond, 5*time.Millisecond, "CloseSession before the renewal is answered")
+	release()
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("the close does not end")
+	}
+	saw := peer.saw()
+	assert.Equal(t, []string{"CloseSession", "CloseSecureChannel"}, saw[len(saw)-2:])
+	assert.Empty(t, peer.refusals())
 }
 
 // An answer the server abandons (an Abort chunk) fails the request at once, and the connection

@@ -1061,7 +1061,21 @@ func (s *SecureChannel) keepAlive() {
 		// Each renewal has its own deadline: a server that stops reading must not keep the renewal,
 		// and the close that waits for it, blocked in a write for good.
 		cancelRenewal := context.CancelFunc(func() {})
-		defer func() { cancelRenewal() }()
+		// The renewal in flight is waited for before the keepalive ends: the server may already
+		// secure its next answers with the token it issued, and a canceled renewal would drop the
+		// answer that brings that token, so the answer to CloseSession would fail the checks.
+		renewalCtx := context.Context(nil)
+		renewalDone := make(chan struct{})
+		close(renewalDone)
+		defer func() {
+			if renewalCtx != nil {
+				select {
+				case <-renewalDone:
+				case <-renewalCtx.Done():
+				}
+			}
+			cancelRenewal()
+		}()
 		defer s.keepAliveIndicator.Store(false)
 		defer s.log.Info().Msg("ending keepalive")
 		for (s.codec == nil || s.codec.IsRunning()) && s.keepAliveIndicator.Load() {
@@ -1079,6 +1093,9 @@ func (s *SecureChannel) keepAlive() {
 
 			cancelRenewal()
 			ctx := renewalContext(&cancelRenewal)
+			done := make(chan struct{})
+			finish := sync.OnceFunc(func() { close(done) })
+			renewalCtx, renewalDone = ctx, done
 			transactionId := s.channelTransactionManager.getTransactionIdentifier()
 			// A renewal of the open channel, as in plc4j, not a new one.
 			apu, clientNonce, err := s.openSecureChannelRequest(ctx, readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew, int32(s.channelId.Load()), transactionId)
@@ -1088,20 +1105,24 @@ func (s *SecureChannel) keepAlive() {
 
 			requestConsumer := func(transactionId int32) {
 				if apu == nil {
+					finish()
 					return
 				}
 				if err := s.codec.SendRequest(ctx, "keep_alive", apu, func(message spi.Message) bool {
 					return isOpenResponseTo(message, transactionId)
 				}, func(message spi.Message) error {
+					defer finish()
 					opcuaOpenResponse := message.(readWriteModel.OpcuaAPU).GetMessage().(readWriteModel.OpcuaOpenResponse)
 					if err := s.adoptOpenResponse(ctx, opcuaOpenResponse, clientNonce); err != nil {
 						s.log.Error().Err(err).Msg("the renewed secure channel is not adopted")
 					}
 					return nil
 				}, func(err error) error {
+					defer finish()
 					s.log.Debug().Err(err).Msg("error submitting")
 					return nil
 				}); err != nil {
+					finish()
 					s.log.Debug().Err(err).Msg("a error")
 				}
 			}
