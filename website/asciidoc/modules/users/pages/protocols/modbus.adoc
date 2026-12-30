@@ -306,3 +306,5 @@ The following Modbus function codes are supported:-
 - 0x10 (Write Multiple Registers)
 - 0x14 (Read File Record)(Extended Register Read)
 - 0x15 (Write File Record)(Extended Register Write)
+
+A write of exactly one coil is sent as 0x0F by the Java and Go drivers, and as 0x05 when the connection option `single-coil-write` is set. The C# driver always sends 0x05 for one coil and has no such option.
