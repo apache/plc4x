@@ -24,6 +24,7 @@ on:
     paths:
       - plc4net/**
       - code-generation/protocol-base-mspec/src/main/antlr4/org/apache/plc4x/plugins/codegenerator/language/mspec/**
+      - code-generation/protocol-test/src/main/resources/protocols/test/**
       - protocols/modbus/**
       - protocols/s7/**
       - protocols/slmp/**
@@ -61,6 +62,7 @@ jobs:
           PATTERNS: |
             plc4net/*
             code-generation/protocol-base-mspec/src/main/antlr4/org/apache/plc4x/plugins/codegenerator/language/mspec/*
+            code-generation/protocol-test/src/main/resources/protocols/test/*
             protocols/modbus/*
             protocols/s7/*
             protocols/slmp/*

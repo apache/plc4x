@@ -35,7 +35,8 @@ namespace org.apache.plc4net.drivers.modbus
     /// either language: <c>{area}:{address}[:{TYPE}]</c>.
     /// </para>
     /// <list type="bullet">
-    /// <item><c>coil:{address}</c> - a single bit, read and written (functions 0x01, 0x05).</item>
+    /// <item><c>coil:{address}</c> - a single bit, read and written (functions 0x01, 0x0F; 0x05 for one coil with
+    /// <c>single-coil-write=true</c>).</item>
     /// <item><c>discrete-input:{address}</c> - a single bit, read only (0x02).</item>
     /// <item><c>holding-register:{address}[:{TYPE}]</c> - registers read and written with
     /// functions 0x03, 0x06 and 0x10; <c>INT</c> unless stated.</item>

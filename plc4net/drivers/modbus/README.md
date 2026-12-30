@@ -48,6 +48,12 @@ echo. A unit identifier outside 1 to 247 is accepted, as in plc4j and plc4go,
 but a request to it over `modbus-rtu` or `modbus-ascii` is refused: no serial
 device answers there.
 
+An option this driver does not know is ignored without a warning, so a
+misspelt name or one of the older names `unit-identifier` and
+`request-timeout` leaves the default in place. As in every plc4net driver,
+option names match in any case, a bare `?single-coil-write` means `true`, and
+of a repeated option the last one counts (plc4j and plc4go take the first).
+
 For example, `modbus-rtu:tcp://localhost:502` sends RTU frames over TCP.
 The peer must support the selected combination. Network transports use port
 502 by default; TLS uses port 802. TLS validates the server certificate and
