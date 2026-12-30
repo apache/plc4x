@@ -231,6 +231,11 @@ func TestMessageCodecRtu_ReceiveWaitsForTheRestOfAFrame(t *testing.T) {
 func TestMessageCodecRtu_ReceiveWaitsForAMinimalFrame(t *testing.T) {
 	codec, transportInstance := newTestRtuCodec(t)
 	transportInstance.FillReadBuffer([]byte{0x01, 0x03, 0x02})
+	// The test transport moves the bytes from its channel into its buffer only when asked for more
+	// than it holds, and gives up when the context ends: move them now, not racing the short
+	// context below (under load it ended first and the bytes stayed in the channel).
+	_, err := transportInstance.PeekReadableBytes(testutils.TestContext(t), 3)
+	require.NoError(t, err)
 
 	// The buffer never fills up to the minimum, so the fill has to be bounded by the context.
 	ctx, cancel := context.WithTimeout(testutils.TestContext(t), 50*time.Millisecond)
