@@ -366,6 +366,7 @@ func TestConnection_write_withAPeer(t *testing.T) {
 	defer cancel()
 
 	values := map[string]any{
+		"bool":   true,
 		"int16":  int16(-1234),
 		"int32":  int32(-12345678),
 		"uint32": uint32(305419896),
@@ -386,6 +387,7 @@ func TestConnection_write_withAPeer(t *testing.T) {
 	}
 
 	response := readFromPeer(t, ctx, connection, peerTags)
+	assert.Equal(t, true, response.GetValue("bool").GetBool())
 	assert.Equal(t, int16(-1234), response.GetValue("int16").GetInt16())
 	assert.Equal(t, int32(-12345678), response.GetValue("int32").GetInt32())
 	assert.Equal(t, uint32(305419896), response.GetValue("uint32").GetUint32())

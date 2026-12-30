@@ -201,14 +201,16 @@ func (m *Writer) fromPlcValue(tagName string, tag Tag, request apiModel.PlcWrite
 	case apiValues.BOOL:
 		tmpBOOL := make([]byte, length)
 		for i := range length {
-			tmpBOOL[i] = valueObject.GetIndex(i).GetByte()
+			if valueObject.GetIndex(i).GetBool() {
+				tmpBOOL[i] = 1
+			}
 		}
 		var arrayLength *int32
 		if length != 1 {
 			int32Length := int32(length)
 			arrayLength = &int32Length
 		}
-		return readWriteModel.NewVariantBoolean(false, false, nil, nil, arrayLength, tmpBOOL), nil
+		return readWriteModel.NewVariantBoolean(arrayLength != nil, false, nil, nil, arrayLength, tmpBOOL), nil
 
 	// 8-Bit Bit-Strings (Groups of Boolean Values)
 	case apiValues.BYTE:
