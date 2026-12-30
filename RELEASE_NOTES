@@ -5,6 +5,11 @@
 New Features
 ------------
 
+- plc4net: PlcDriverManager.Logger hands a logger to every driver
+  it holds that has none of its own (ILoggingPlcDriver, which
+  DriverBase implements), so the connection-string warnings reach
+  an application that connects through the manager.
+
 - plc4net: a connection-string option that neither the driver
   reads nor the transport in use declares is reported with a
   warning, as in plc4go and plc4j ("Connection string option

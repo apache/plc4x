@@ -18,6 +18,8 @@
 //
 
 using System;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using org.apache.plc4net.api;
@@ -52,13 +54,53 @@ namespace org.apache.plc4net
 
         public static PlcDriverManager Instance => _instance;
 
+        private readonly object _loggerLock = new object();
+        private ILogger? _logger;
+
+        /// <summary>
+        /// Where the drivers this manager holds log what they find while they connect (an option nothing
+        /// reads, a value that is replaced), as plc4go's drivers log to its global logger. Every
+        /// <see cref="ILoggingPlcDriver"/> registered here that has no logger of its own gets this one, also
+        /// one registered later; null (the default) leaves them logging nowhere.
+        /// </summary>
+        public ILogger? Logger
+        {
+            get => _logger;
+            set
+            {
+                lock (_loggerLock)
+                {
+                    var previous = _logger;
+                    _logger = value;
+                    foreach (var driver in _drivers.Values)
+                    {
+                        Adopt(driver, previous);
+                    }
+                }
+            }
+        }
+
+        // A driver without a logger of its own, or with the one this manager gave it before, gets the current one.
+        private void Adopt(IPlcDriver driver, ILogger? previous)
+        {
+            if (driver is ILoggingPlcDriver logging
+                && (logging.Logger is NullLogger || (previous != null && ReferenceEquals(logging.Logger, previous))))
+            {
+                logging.Logger = _logger ?? NullLogger.Instance;
+            }
+        }
+
         public void RegisterDriver(IPlcDriver driver)
         {
             if (driver == null)
             {
                 throw new ArgumentNullException(nameof(driver));
             }
-            _drivers[driver.ProtocolCode] = driver;
+            lock (_loggerLock)
+            {
+                Adopt(driver, null);
+                _drivers[driver.ProtocolCode] = driver;
+            }
         }
 
         public IPlcDriver GetDriver(string url)

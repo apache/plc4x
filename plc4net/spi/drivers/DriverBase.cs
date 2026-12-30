@@ -39,7 +39,7 @@ namespace org.apache.plc4net.spi.drivers
     /// <see cref="GetProtocolCode"/>, <see cref="GetProtocolName"/>, and
     /// <see cref="CreateConnection"/>; everything else is handled here.
     /// </remarks>
-    public abstract class DriverBase : IPlcDriver
+    public abstract class DriverBase : ILoggingPlcDriver
     {
         private readonly ITransportManager _transportManager;
 

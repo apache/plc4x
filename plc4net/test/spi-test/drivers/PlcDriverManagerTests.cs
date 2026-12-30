@@ -18,6 +18,8 @@
 //
 
 using System;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using org.apache.plc4net.api;
 using org.apache.plc4net.api.authentication;
 using org.apache.plc4net.exceptions;
@@ -123,6 +125,59 @@ namespace org.apache.plc4net.spi.test.drivers
             PlcDriverManager.Instance.RegisterDriver(driver);
 
             Assert.Same(driver, PlcDriverManager.Instance.GetDriver("registry-shorthand://10.0.0.9:502?unit-identifier=1"));
+        }
+
+        private sealed class TestLogger : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+            }
+        }
+
+        private sealed class LoggingDriver : RegistryOnlyDriver, ILoggingPlcDriver
+        {
+            public LoggingDriver(string protocolCode) : base(protocolCode)
+            {
+            }
+
+            public ILogger Logger { get; set; } = NullLogger.Instance;
+        }
+
+        [Fact]
+        public void The_managers_logger_reaches_the_drivers_without_one_of_their_own()
+        {
+            var manager = PlcDriverManager.Instance;
+            var before = manager.Logger;
+            var registered = new LoggingDriver("logging-registered-" + Guid.NewGuid());
+            var own = new LoggingDriver("logging-own-" + Guid.NewGuid()) { Logger = new TestLogger() };
+            var ownLogger = own.Logger;
+            manager.RegisterDriver(registered);
+            manager.RegisterDriver(own);
+            try
+            {
+                var logger = new TestLogger();
+                manager.Logger = logger;
+                var later = new LoggingDriver("logging-later-" + Guid.NewGuid());
+                manager.RegisterDriver(later);
+
+                Assert.Same(logger, registered.Logger);
+                Assert.Same(logger, later.Logger);
+                Assert.Same(ownLogger, own.Logger);
+
+                manager.Logger = null;
+
+                Assert.Same(NullLogger.Instance, registered.Logger);
+                Assert.Same(ownLogger, own.Logger);
+            }
+            finally
+            {
+                manager.Logger = before;
+            }
         }
     }
 }
