@@ -143,6 +143,12 @@ Bug Fixes
   block that is meant for encryption (length, password, server
   nonce) as the password. It now sends the password itself and
   no encryption algorithm.
+- plc4j OPC UA: a server answering Hello with a MaxMessageSize or
+  MaxChunkCount of 0 ("no limit" on its side) switched off the
+  client's own limits on the size and chunk count of a response.
+  The client's limits now always apply; 0 only lifts a limit the
+  operator also set to 0. A server announcing a receive buffer
+  too small for any message body is refused with an error.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is

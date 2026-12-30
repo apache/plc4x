@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
+import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.opcua.protocol.chunk.Chunk;
 import org.apache.plc4x.java.opcua.protocol.chunk.PayloadConverter;
 import org.apache.plc4x.java.opcua.readwrite.ChunkType;
@@ -63,6 +64,14 @@ abstract class BaseEncryptionHandler {
      * has the last entry marked {@link ChunkType#FINAL}.
      */
     public final List<MessagePDU> encodeMessage(Chunk chunk, MessagePDU message, Supplier<Integer> sequenceSupplier) {
+        if (chunk.getMaxBodySize() <= 0) {
+            // The send buffer is bounded by the receive buffer the server acknowledged. One too
+            // small to hold the headers and a single byte of body would otherwise split the
+            // message into chunks without end (a body size of 0) or fail with an index error.
+            throw new PlcRuntimeException("The negotiated send buffer size of " + chunk.getMaxChunkSize()
+                + " bytes leaves no room for a message body; the server announced a receive buffer"
+                + " too small to send anything to it");
+        }
 
         try {
             ByteBuffer messageBuffer = ByteBuffer.wrap(PayloadConverter.toStream(message));
