@@ -118,12 +118,15 @@ func withLegacySpellings(localLog zerolog.Logger, options map[string][]string) m
 		}
 	}
 	if values, ok := options[legacyBuildingKey]; ok {
-		// The key itself is never logged: the option is secret.
-		localLog.Warn().Str("option", legacyBuildingKey).Str("use", "building-key").
-			Msg("This spelling of the option is deprecated and will be removed")
 		copyOnce()
-		result["building-key"] = values
 		delete(result, legacyBuildingKey)
+		// An empty value never stood for a key: it neither replaces building-key nor earns a warning.
+		if len(values) > 0 && values[0] != "" {
+			// The key itself is never logged: the option is secret.
+			localLog.Warn().Str("option", legacyBuildingKey).Str("use", "building-key").
+				Msg("This spelling of the option is deprecated and will be removed")
+			result["building-key"] = values
+		}
 	}
 	return result
 }

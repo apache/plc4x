@@ -147,6 +147,19 @@ func TestParseFromOptions_aRefusedValueDoesNotMakeBuildingKeyUnknown(t *testing.
 	assert.NotContains(t, logged.String(), "traceEnabled")
 }
 
+// An empty buildingKey stood for no key; it does not hide a building-key given with it.
+func TestParseFromOptions_anEmptyLegacyBuildingKeyDoesNotHideTheNewOne(t *testing.T) {
+	var logged bytes.Buffer
+	configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"buildingKey":  {""},
+		"building-key": {"0a0b"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []byte{0x0a, 0x0b}, configuration.buildingKey)
+	assert.NotContains(t, logged.String(), "deprecated")
+	assert.NotContains(t, logged.String(), "not known")
+}
+
 // An option plc4go does not have is reported after a refused value too.
 func TestParseFromOptions_aRefusedValueStillReportsAnOptionPlc4goDoesNotHave(t *testing.T) {
 	var logged bytes.Buffer
