@@ -1,0 +1,94 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// Connection options of the C-Bus driver.
+// Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
+//
+// plc4go sets the PCI up with these options when it connects (interface options 1 and 3, their power-up
+// settings and the application filter, see c-bus.mspec). plc4j does not set the PCI up: it reads the PCI's
+// messages as a PCI out of reset sends them, apart from the checksum, so it has srchk only.
+
+// The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
+// PLC4Py have no C-Bus driver.
+[languages plc4j plc4go]
+
+[options c-bus default-transport tcp
+    // InterfaceOptions1 and CBusOptions: srchk.
+    [option 'srchk' boolean default 'true'
+        doc 'Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up and reads its messages with or without a checksum as this option says.'
+        [in plc4j default 'false' reason 'plc4j does not set the PCI up, so the option says how the PCI was set up, and a PCI out of reset sends no checksums; plc4go switches checksums on when it connects']
+    ]
+    // InterfaceOptions3 and CBusOptions: exstat.
+    [option 'exstat' boolean default 'true'
+        doc 'Extended status (EXSTAT): the PCI answers status requests, and reports the ones it monitors, in the long extended format. Useful with smart.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions3 and CBusOptions: pun.
+    [option 'pun' boolean default 'false'
+        doc 'Power-up notification (PUN): the PCI sends a notification when it powers up.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions3: localSal.
+    [option 'local-sal' boolean default 'true'
+        doc 'Local SAL (LOCAL_SAL) of interface options 3 of the PCI.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions3 and CBusOptions: pcn.
+    [option 'pcn' boolean default 'false'
+        doc 'Parameter change notification (PCN): the PCI sends a notification when one of its parameters changes.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions1 and CBusOptions: idmon.
+    [option 'idmon' boolean default 'true'
+        doc 'IDMON: the PCI sends CAL messages in their long form. Works with smart only.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions1 and CBusOptions: monitor.
+    [option 'monitor' boolean default 'true'
+        doc 'Monitor (MONITOR): the PCI reports the status requests of all traffic, as CAL replies (in the format exstat selects). Usually used with connect.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions1 and CBusOptions: smart.
+    [option 'smart' boolean default 'true'
+        doc 'Smart mode (SMART): the PCI does not echo characters and uses the long form of most CAL replies, and of SAL messages with connect.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions1: xonXoff.
+    [option 'xon-xoff' boolean default 'false'
+        doc 'XON/XOFF flow control (XON_XOFF) of interface options 1 of the PCI.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // InterfaceOptions1 and CBusOptions: connect.
+    [option 'connect' boolean default 'true'
+        doc 'Connect (CONNECT): the PCI sends the SAL messages of the network at any time.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    // ApplicationAddress1 and ApplicationAddress2: the application filter.
+    [option 'monitored-application-1' int default '255' range '0..255'
+        doc 'First application (application address 1) whose SAL messages the PCI passes on, as a decimal number (56 for lighting, 0x38); 255 passes every application.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+    [option 'monitored-application-2' int default '255' range '0..255'
+        doc 'Second application (application address 2) whose SAL messages the PCI passes on, as a decimal number; 255 passes every application.'
+        [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
+    ]
+
+    // c-bus.mspec: cbusTcpDefaultPort.
+    [transport tcp port '10001']
+]
