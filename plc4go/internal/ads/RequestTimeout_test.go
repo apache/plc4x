@@ -54,6 +54,23 @@ func TestReadWithTimeout_givesUpAfterTheGivenTimeout(t *testing.T) {
 	assert.Less(t, elapsed, 2*time.Second, "the default timeout must not be used")
 }
 
+// A caller that stops waiting (the connection was closed, the context ended) is not told the
+// device timed out: a connect that failed for that reason reported "timeout after 4s" after a
+// fraction of that.
+func TestReadWithTimeout_aCallerThatStopsWaitingIsNotReportedAsATimeout(t *testing.T) {
+	neverAnswered := make(chan readWriteModel.AmsPacket)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(errors.New("connection closed"))
+
+	start := time.Now()
+	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](ctx, neverAnswered, nil, 5*time.Second)
+
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "timeout")
+	assert.Contains(t, err.Error(), "connection closed")
+	assert.Less(t, time.Since(start), time.Second, "the request must not wait for its timeout")
+}
+
 func TestReadWithTimeout_returnsAnErrorTheCodecReportsAtOnce(t *testing.T) {
 	neverAnswered := make(chan readWriteModel.AmsPacket)
 	failed := make(chan error, 1)

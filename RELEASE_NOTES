@@ -662,6 +662,11 @@ Bug Fixes
   status code was only checked when no value was specified, so a
   DataValue carrying a value alongside a Bad or Uncertain status
   was reported as OK.
+- plc4go ADS: a request whose caller stopped waiting (the
+  connection was closed, or the context of the call ended) failed
+  with "timeout after 4s" however little time had passed. It now
+  fails with the reason the caller stopped waiting.
+
 - plc4go SPI: with trace logging, the message codec rendered every
   message it received once for each request waiting for an answer,
   before handing the message to the request it answers. For a large

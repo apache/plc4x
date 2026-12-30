@@ -275,7 +275,8 @@ func (m *Connection) requestTimeout() time.Duration {
 // and an AMS error code instead, and every answer with an AMS error code is parsed as one. That
 // answer is returned as an error carrying the code. Anything else is reported as an error rather
 // than trusted to be a T. An error on errs - the codec failed the request because the connection
-// was closed or the transport failed - is returned as it is, without waiting for the timeout.
+// was closed or the transport failed - is returned as it is, without waiting for the timeout. When
+// ctx ends first, its cause is returned rather than a timeout.
 func ReadWithTimeout[T model.AmsPacket](ctx context.Context, ch <-chan model.AmsPacket, errs <-chan error, requestTimeout time.Duration) (T, error) {
 	timeout, cancelFunc := utils.WithNamedTimeout(ctx, "read timeout", requestTimeout)
 	defer cancelFunc()
@@ -297,6 +298,10 @@ func ReadWithTimeout[T model.AmsPacket](ctx context.Context, ch <-chan model.Ams
 	case err := <-errs:
 		return zero, err
 	case <-timeout.Done():
+		if ctx.Err() != nil {
+			// The caller gave up (a closed connection, an ended test): not a device too slow.
+			return zero, errors.Wrap(context.Cause(ctx), "stopped waiting for the answer")
+		}
 		return zero, errors.Errorf("timeout after %s", requestTimeout)
 	}
 }
