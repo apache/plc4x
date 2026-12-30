@@ -18,10 +18,11 @@
  */
 
 // Uses every part of the options format, so the generators' tests can check every one of them:
-// plc4j/utils/options-test (Java) and code-generation/language/go/src/test/resources/plc4go (Go).
+// plc4j/utils/options-test (Java), code-generation/language/go/src/test/resources/plc4go (Go) and
+// code-generation/language/python/src/test/resources/plc4py (Python).
 // Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
 
-[languages plc4j plc4go]
+[languages plc4j plc4go plc4py]
 
 [options test-device default-transport tcp
     [option 'request-timeout-ms' duration default '2000' range '1..' since '1.1.0'
@@ -66,10 +67,11 @@
         [not-in plc4go reason 'plc4go never had it']]
     [transport tcp port '1234']
     [transport udp port '1235' [not-in plc4go reason 'not over UDP in plc4go']]
-    [transport tls port '1236' [only plc4j reason 'plc4go has no TLS transport']]
+    [transport tls port '1236' [only plc4j reason 'only plc4j has a TLS transport']]
 ]
 
 [options test-serial extends test-device default-transport serial
+    [not-in plc4py reason 'plc4py has no serial driver']
     [override 'request-timeout-ms' doc 'How long a request may take, queueing included.']
     [option 'baud-rate' int default '9600' range '1..'
         doc 'An option of the extending driver only.']

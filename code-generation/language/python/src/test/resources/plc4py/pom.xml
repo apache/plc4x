@@ -99,6 +99,20 @@
               <outputDir>${project.basedir}/plc4py/protocols</outputDir>
             </configuration>
           </execution>
+          <!-- The connection options, from test.options -->
+          <execution>
+            <id>generate-driver-options</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>generate-driver</goal>
+            </goals>
+            <configuration>
+              <protocolName>test</protocolName>
+              <languageName>python</languageName>
+              <outputFlavor>configuration</outputFlavor>
+              <outputDir>${project.basedir}/plc4py/protocols</outputDir>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
       <plugin>
@@ -220,6 +234,23 @@
               <arguments>
                 <argument>install</argument>
                 <argument>.[dev]</argument>
+              </arguments>
+            </configuration>
+          </execution>
+
+          <execution>
+            <id>python-test</id>
+            <phase>test</phase>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <executable>${python.venv.bin}${python.exe.bin}</executable>
+              <arguments>
+                <argument>-m</argument>
+                <argument>pytest</argument>
+                <argument>tests</argument>
+                <argument>-q</argument>
               </arguments>
             </configuration>
           </execution>
