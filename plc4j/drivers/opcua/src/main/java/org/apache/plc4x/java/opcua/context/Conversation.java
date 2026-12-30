@@ -23,6 +23,7 @@ import static org.apache.plc4x.java.opcua.readwrite.ChunkType.FINAL;
 
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
@@ -33,7 +34,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
-import org.apache.commons.lang3.RandomUtils;
 import org.apache.plc4x.java.api.exceptions.PlcProtocolException;
 import org.apache.plc4x.java.opcua.config.Limits;
 import org.apache.plc4x.java.opcua.config.OpcuaConfiguration;
@@ -118,6 +118,13 @@ public class Conversation implements SecureChannelState {
     /** Empty PascalString — handy for request-header placeholders. */
     public static final PascalString NULL_STRING = new PascalString("");
 
+    /**
+     * Where channel and session nonces come from. They feed the key derivation and the session
+     * signature, so they must be unpredictable; a SecureRandom of our own keeps that independent
+     * of which commons-lang3 version an application ends up with (up to 3.14, RandomUtils drew
+     * from a non-cryptographic Random, which is predictable).
+     */
+    private static final SecureRandom NONCE_SOURCE = new SecureRandom();
 
     private final Logger logger = LoggerFactory.getLogger(Conversation.class);
     private final AtomicReference<SecurityHeader> securityHeader = new AtomicReference<>(new SecurityHeader(1L, 1L));
@@ -622,7 +629,9 @@ public class Conversation implements SecureChannelState {
     }
 
     byte[] createNonce(int nonceLength) {
-        return RandomUtils.nextBytes(nonceLength);
+        byte[] nonce = new byte[nonceLength];
+        NONCE_SOURCE.nextBytes(nonce);
+        return nonce;
     }
 
     @Override

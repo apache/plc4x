@@ -308,6 +308,11 @@ Bug Fixes
   block that is meant for encryption (length, password, server
   nonce) as the password. It now sends the password itself and
   no encryption algorithm.
+- plc4j OPC UA: the client and session nonces came from
+  commons-lang3's RandomUtils, which draws from a secure source
+  only since commons-lang3 3.15; an application that resolved an
+  older commons-lang3 got predictable nonces. They now come from
+  a SecureRandom whatever commons-lang3 version is present.
 - plc4j OPC UA: a server answering Hello with a MaxMessageSize or
   MaxChunkCount of 0 ("no limit" on its side) switched off the
   client's own limits on the size and chunk count of a response.
