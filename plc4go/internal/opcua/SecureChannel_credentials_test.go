@@ -296,3 +296,27 @@ func TestSecureChannel_getIdentityToken_refusesAServerKeyLargerThan4096Bits(t *t
 	require.Error(t, err)
 	assert.Nil(t, token)
 }
+
+// The key of the certificate a password is encrypted to is at least 2048 bits, the smallest the
+// security policies take (OPC UA Part 7), as on a secured channel.
+func TestSecureChannel_getIdentityToken_refusesAServerKeySmallerThan2048Bits(t *testing.T) {
+	t.Skip("fails until the fix lands: the password is encrypted to a server key smaller than 2048 bits")
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "any server"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	certificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	channel := newCredentialsTestChannel(zerolog.Nop(), passwordConfiguration(true), certificate)
+
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
+
+	require.Error(t, err)
+	assert.Nil(t, token)
+}
