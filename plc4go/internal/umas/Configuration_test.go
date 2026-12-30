@@ -52,7 +52,7 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:    "the unit identifier is a single byte",
 			options: map[string][]string{"unit-identifier": {"3"}},
-			want:    Configuration{unitIdentifier: 3, requestTimeout: defaultRequestTimeout, maxFrameSize: defaultMaxFrameSize},
+			want:    Configuration{unitIdentifier: 3, requestTimeout: DefaultUmasOptions().RequestTimeout, maxFrameSize: DefaultUmasOptions().MaxFrameSize},
 		},
 		{
 			name:    "a unit identifier above 255 doesn't fit the wire field",
@@ -62,7 +62,7 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:    "the request timeout is spelled in milliseconds",
 			options: map[string][]string{"request-timeout-ms": {"1500"}},
-			want:    Configuration{unitIdentifier: 0, requestTimeout: 1500 * time.Millisecond, maxFrameSize: defaultMaxFrameSize},
+			want:    Configuration{unitIdentifier: 0, requestTimeout: 1500 * time.Millisecond, maxFrameSize: DefaultUmasOptions().MaxFrameSize},
 		},
 		{
 			name:    "a request timeout of zero would never wait for an answer",
@@ -77,13 +77,30 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:    "the max frame size can be lowered",
 			options: map[string][]string{"max-frame-size": {"260"}},
-			want:    Configuration{unitIdentifier: 0, requestTimeout: defaultRequestTimeout, maxFrameSize: 260},
+			want:    Configuration{unitIdentifier: 0, requestTimeout: DefaultUmasOptions().RequestTimeout, maxFrameSize: 260},
 		},
 		{
 			// The echo request of the handshake sends maxFrameSize - 3 bytes, so anything below 4
 			// has no payload to send at all.
 			name:    "a max frame size below the echo overhead is refused",
 			options: map[string][]string{"max-frame-size": {"3"}},
+			wantErr: true,
+		},
+		{
+			name:    "the smallest max frame size the echo request can be built from",
+			options: map[string][]string{"max-frame-size": {"4"}},
+			want:    Configuration{unitIdentifier: 0, requestTimeout: DefaultUmasOptions().RequestTimeout, maxFrameSize: minMaxFrameSize},
+		},
+		{
+			// browser-generate-array-nodes is declared not-in plc4go: it is reported as unknown and
+			// changes nothing.
+			name:    "browser-generate-array-nodes is not read",
+			options: map[string][]string{"browser-generate-array-nodes": {"false"}},
+			want:    DefaultConfiguration(),
+		},
+		{
+			name:    "a request timeout beyond the declared int is refused",
+			options: map[string][]string{"request-timeout-ms": {"2147483648"}},
 			wantErr: true,
 		},
 		{

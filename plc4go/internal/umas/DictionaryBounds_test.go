@@ -136,7 +136,7 @@ func TestDictionary_TypesWithinTheBoundsAreAllResolved(t *testing.T) {
 // A new download replaces the types of an earlier one instead of adding to them, so what the session
 // holds stays within the bounds of one download.
 func TestSession_NewDatatypeDictionaryForgetsTheOldTypes(t *testing.T) {
-	s := newSession(defaultMaxFrameSize)
+	s := newSession(DefaultUmasOptions().MaxFrameSize)
 	s.setStructType(customTypeIdBase+7, "OLD", []readWriteModel.UmasUDTDefinition{
 		readWriteModel.NewUmasUDTDefinition(typeIdDint, 0, 0, 0, "a"),
 	})

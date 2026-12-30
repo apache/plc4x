@@ -31,7 +31,7 @@ import (
 )
 
 func TestSession_TransactionIdentifiersStartAtOne(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	assert.Equal(t, uint16(1), session.nextTransactionIdentifier())
 	assert.Equal(t, uint16(2), session.nextTransactionIdentifier())
 	assert.Equal(t, uint16(3), session.nextTransactionIdentifier())
@@ -42,7 +42,7 @@ func TestSession_TransactionIdentifiersStartAtOne(t *testing.T) {
 // keeps counting past 0xFFFF and only masks the value it returns, which makes its function-key
 // tracker (keyed on the unmasked identifier) miss every response after the first wrap.
 func TestSession_TransactionIdentifiersWrapWithoutHittingZero(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.transactionIdentifier.Store(math.MaxUint16 - 1)
 
 	assert.Equal(t, uint16(math.MaxUint16), session.nextTransactionIdentifier())
@@ -51,7 +51,7 @@ func TestSession_TransactionIdentifiersWrapWithoutHittingZero(t *testing.T) {
 }
 
 func TestSession_TransactionIdentifiersAreUniqueUnderConcurrency(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	const workers, perWorker = 8, 200
 
 	var mutex sync.Mutex
@@ -75,7 +75,7 @@ func TestSession_TransactionIdentifiersAreUniqueUnderConcurrency(t *testing.T) {
 
 // The PLC reports its own frame size in the InitComms response, which replaces the configured one.
 func TestSession_CommsParametersComeFromThePlc(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.setCommsParameters(260, 0x0304)
 	assert.Equal(t, uint16(260), session.getMaxFrameSize())
 
@@ -85,7 +85,7 @@ func TestSession_CommsParametersComeFromThePlc(t *testing.T) {
 }
 
 func TestSession_ProjectIdentity(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	assert.Equal(t, uint32(0), session.getHardwareId())
 	assert.Equal(t, uint32(0), session.getProjectCrc())
 	session.setProjectIdentity(0xDEADBEEF, 0xCAFEBABE)
@@ -96,11 +96,11 @@ func TestSession_ProjectIdentity(t *testing.T) {
 // plc4j declares a pairing key field and never assigns one, so it is zero on every PDU it sends;
 // keeping that identical here is what makes the wire bytes match.
 func TestSession_ThePairingKeyStaysZero(t *testing.T) {
-	assert.Equal(t, uint8(0), newSession(defaultMaxFrameSize).getPairingKey())
+	assert.Equal(t, uint8(0), newSession(DefaultUmasOptions().MaxFrameSize).getPairingKey())
 }
 
 func TestSession_SymbolsAreLookedUpCaseInsensitively(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.setSymbols([]readWriteModel.UmasUnlocatedVariableReference{
 		readWriteModel.NewUmasUnlocatedVariableReference(typeIdReal, 2, 0x100, 0, 0, "G_R32"),
 	})
@@ -116,7 +116,7 @@ func TestSession_SymbolsAreLookedUpCaseInsensitively(t *testing.T) {
 }
 
 func TestSession_SymbolsAreHandedOutInAStableOrder(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.setSymbols([]readWriteModel.UmasUnlocatedVariableReference{
 		readWriteModel.NewUmasUnlocatedVariableReference(typeIdReal, 2, 0x100, 0, 0, "zulu"),
 		readWriteModel.NewUmasUnlocatedVariableReference(typeIdReal, 2, 0x104, 0, 0, "alpha"),
@@ -137,7 +137,7 @@ func TestSession_SymbolsAreHandedOutInAStableOrder(t *testing.T) {
 // symbol's offset is the size of this one. The last symbol of a block has no successor and therefore
 // no derived size. Ported from plc4j's computeSymbolSizes.
 func TestComputeSymbolSizes(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.setSymbols([]readWriteModel.UmasUnlocatedVariableReference{
 		readWriteModel.NewUmasUnlocatedVariableReference(typeIdString, 2, 0x100, 0, 0, "first"),
 		readWriteModel.NewUmasUnlocatedVariableReference(typeIdString, 2, 0x114, 0, 0, "second"),
@@ -157,7 +157,7 @@ func TestComputeSymbolSizes(t *testing.T) {
 
 func TestSession_StringBufferSize(t *testing.T) {
 	t.Run("the datatype dictionary wins", func(t *testing.T) {
-		session := newSession(defaultMaxFrameSize)
+		session := newSession(DefaultUmasOptions().MaxFrameSize)
 		session.setDataTypes([]readWriteModel.UmasDatatypeReference{
 			readWriteModel.NewUmasDatatypeReference(20, 0, 0, uint8(typeIdString), "MY_STRING"),
 		})
@@ -167,7 +167,7 @@ func TestSession_StringBufferSize(t *testing.T) {
 	})
 
 	t.Run("the symbol layout is the fallback", func(t *testing.T) {
-		session := newSession(defaultMaxFrameSize)
+		session := newSession(DefaultUmasOptions().MaxFrameSize)
 		symbol := readWriteModel.NewUmasUnlocatedVariableReference(typeIdString, 2, 0x100, 0, 0, "g_string")
 		session.setSymbols([]readWriteModel.UmasUnlocatedVariableReference{
 			symbol,
@@ -177,7 +177,7 @@ func TestSession_StringBufferSize(t *testing.T) {
 	})
 
 	t.Run("and otherwise the default", func(t *testing.T) {
-		session := newSession(defaultMaxFrameSize)
+		session := newSession(DefaultUmasOptions().MaxFrameSize)
 		symbol := readWriteModel.NewUmasUnlocatedVariableReference(typeIdString, 2, 0x100, 0, 0, "g_string")
 		session.setSymbols([]readWriteModel.UmasUnlocatedVariableReference{symbol})
 		assert.Equal(t, defaultStringBufferSize, session.stringBufferSize(symbol))
@@ -187,7 +187,7 @@ func TestSession_StringBufferSize(t *testing.T) {
 // The n-th entry of the datatype dictionary describes the type with id customTypeIdBase + n, which
 // is what ties a symbol's type id back to the dictionary.
 func TestSession_CustomTypeIdsCountFromTheThreshold(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.setDataTypes([]readWriteModel.UmasDatatypeReference{
 		readWriteModel.NewUmasDatatypeReference(10, 0, 0, 0, "first"),
 		readWriteModel.NewUmasDatatypeReference(20, 0, 0, 0, "second"),
@@ -200,7 +200,7 @@ func TestSession_CustomTypeIdsCountFromTheThreshold(t *testing.T) {
 }
 
 func TestSession_CustomTypes(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 
 	t.Run("a primitive is not a custom type", func(t *testing.T) {
 		_, known := session.customType(typeIdDint)
@@ -234,7 +234,7 @@ func TestSession_CustomTypes(t *testing.T) {
 }
 
 func TestSession_String(t *testing.T) {
-	session := newSession(defaultMaxFrameSize)
+	session := newSession(DefaultUmasOptions().MaxFrameSize)
 	session.setIdentity("PLC", 1, 2)
 	assert.Contains(t, session.String(), "hostname: PLC")
 }

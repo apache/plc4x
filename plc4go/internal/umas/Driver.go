@@ -23,12 +23,10 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
 	plc4go "github.com/apache/plc4x/plc4go/pkg/api"
-	readWriteModel "github.com/apache/plc4x/plc4go/protocols/umas/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
@@ -38,17 +36,13 @@ import (
 )
 
 const (
-	// defaultTransportCode is the transport a connection string without a scheme gets, mirroring
-	// plc4j UmasDriver.getDefaultTransportCode.
-	defaultTransportCode = "tcp"
+	// defaultTransportCode is the transport a connection string without a scheme gets, as declared
+	// in umas.options.
+	defaultTransportCode = UmasDefaultTransport
 	// maxConcurrentRequests is what plc4j's UmasConnection.getMaxConcurrentRequests returns: the PLC
 	// answers one request at a time.
 	maxConcurrentRequests = 1
 )
-
-// UmasPort is the TCP port a UMAS PLC listens on - the Modbus port, since UMAS is tunneled inside
-// Modbus/TCP. Taken from the mspec constant plc4j's UmasDriver.defaultPorts also uses.
-var UmasPort = int(readWriteModel.Constant_UMASTCPDEFAULTPORT)
 
 // supportedTransportCodes are the transports this driver speaks, mirroring plc4j
 // UmasDriver.getSupportedTransportCodes:
@@ -113,8 +107,11 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used if the user doesn't provide one in the
-	// connection string.
-	driverOptions["defaultTcpPort"] = []string{strconv.Itoa(UmasPort)}
+	// connection string. The port is declared in umas.options (UmasTcpDefaultPort of the mspec, the
+	// Modbus port, since UMAS is tunneled inside Modbus/TCP).
+	for key, value := range UmasDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
 		driverOptions,

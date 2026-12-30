@@ -753,6 +753,21 @@
                   <outputDir>${project.basedir}/internal/slmp</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/umas/.../v1/umas.options -->
+              <execution>
+                <id>generate-driver-umas-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>umas</protocolName>
+                  <protocolVersion>1</protocolVersion>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/umas</outputDir>
+                </configuration>
+              </execution>
               <!-- The connection options, from protocols/eip/.../eip.options -->
               <execution>
                 <id>generate-driver-eip-options</id>

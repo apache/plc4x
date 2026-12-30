@@ -21,6 +21,7 @@ package umas
 
 import (
 	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,8 +53,9 @@ func TestDriver_Identity(t *testing.T) {
 // UMAS is tunneled inside Modbus/TCP, so it listens on the Modbus port. The number comes from the
 // mspec constant rather than from a literal here.
 func TestDriver_DefaultPort(t *testing.T) {
-	assert.Equal(t, 502, UmasPort)
-	assert.Equal(t, int(readWriteModel.Constant_UMASTCPDEFAULTPORT), UmasPort)
+	assert.Equal(t, []string{"502"}, UmasDefaultPortOptions()["defaultTcpPort"])
+	assert.Equal(t, []string{strconv.Itoa(int(readWriteModel.Constant_UMASTCPDEFAULTPORT))},
+		UmasDefaultPortOptions()["defaultTcpPort"])
 }
 
 func TestDriver_TagsAreSymbolNames(t *testing.T) {
