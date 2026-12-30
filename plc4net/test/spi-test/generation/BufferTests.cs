@@ -130,6 +130,32 @@ namespace org.apache.plc4net.spi.test.generation
         }
 
         [Fact]
+        public void A_string_of_a_given_length_reads_that_many_bits()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, (byte) 'a', (byte) 'b' });
+            rb.ReadByte("", 8);
+
+            Assert.Equal("ab", rb.ReadStringOfLength("text", 16, Encoding.UTF8));
+            Assert.Equal(24, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-8L)]
+        [InlineData(12L)]
+        [InlineData(24L)]
+        // (int) n wraps to 8 for this length.
+        [InlineData(0x100000008L)]
+        public void A_string_length_outside_the_buffer_fails_before_reading(long bitLength)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, (byte) 'a', (byte) 'b' });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.ReadStringOfLength("text", bitLength, Encoding.UTF8));
+            Assert.Contains("text", e.Message);
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Fact]
         public void An_array_element_that_moved_the_position_back_fails_the_array()
         {
             var rb = new ReadBuffer(new byte[] { 0x01, 0x02 });

@@ -353,6 +353,30 @@ namespace org.apache.plc4net.spi.generation
             return (int) count;
         }
 
+        /// <summary>
+        /// Reads a string whose length, in bits, the message gives (an mspec <c>vstring</c>). A length
+        /// that is negative, not a whole number of bytes, or larger than what is left of the buffer fails
+        /// with a <see cref="ParseException"/> naming the field, before anything is read.
+        /// </summary>
+        public string ReadStringOfLength(string logicalName, long bitLength, Encoding encoding)
+        {
+            if (bitLength < 0)
+            {
+                throw new ParseException($"the length of {logicalName} is negative: {bitLength} bits");
+            }
+            if (bitLength % 8 != 0)
+            {
+                throw new ParseException($"the length of {logicalName} is {bitLength} bits, not a whole number of bytes");
+            }
+            var bitsLeft = (long) _endBit - _reader.Position;
+            if (bitLength > bitsLeft)
+            {
+                throw new ParseException(
+                    $"the length of {logicalName} is {bitLength} bits, but only {bitsLeft} bits are left");
+            }
+            return ReadString(logicalName, (int) bitLength, encoding);
+        }
+
         private void CheckByteLength(string name, long byteLength)
         {
             var bytesLeft = (_endBit - _reader.Position) / 8;

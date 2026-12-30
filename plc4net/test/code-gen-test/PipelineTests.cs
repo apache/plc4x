@@ -391,7 +391,7 @@ namespace org.apache.plc4net.test.codegen
             var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
 
             Assert.Contains("public string Text { get; }", code);
-            Assert.Contains("readBuffer.ReadString(\"text\", (int) ((len * 8)), System.Text.Encoding.UTF8)", code);
+            Assert.Contains("readBuffer.ReadStringOfLength(\"text\", (long) ((len * 8)), System.Text.Encoding.UTF8)", code);
             Assert.Contains("writeBuffer.WriteString(\"text\", (int) ((Len * 8)), \"UTF8\", Text)", code);
             Assert.Contains("lengthInBits += ((Len * 8));", code);
         }

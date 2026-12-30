@@ -249,6 +249,14 @@ Bug Fixes
   fails with a ParseException that names the array before its
   first element is read.
 
+- plc4net: a vstring took its length in bits from the message as
+  an int without a check, so a negative length or one that is not
+  a whole number of bytes failed with an
+  ArgumentOutOfRangeException and a length of 2^32 bits or more
+  wrapped. Such a length, or one larger than what is left of the
+  message, now fails with a ParseException that names the field
+  before anything is read.
+
 - plc4py: an array whose end is given by a length in bytes was
   read element by element until its end, so an element that read
   nothing or moved the read position back was read again and

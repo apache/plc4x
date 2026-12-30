@@ -139,13 +139,13 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
             else if (Equals(dataType, ModbusDataType.STRING))
             {
                 // STRING
-                var value = readBuffer.ReadString("value", (int) ((stringLength * 8)), System.Text.Encoding.UTF8);
+                var value = readBuffer.ReadStringOfLength("value", (long) ((stringLength * 8)), System.Text.Encoding.UTF8);
                 return new PlcSTRING(value);
             }
             else if (Equals(dataType, ModbusDataType.WSTRING))
             {
                 // WSTRING
-                var value = readBuffer.ReadString("value", (int) ((stringLength * 16)), System.Text.Encoding.BigEndianUnicode);
+                var value = readBuffer.ReadStringOfLength("value", (long) ((stringLength * 16)), System.Text.Encoding.BigEndianUnicode);
                 return new PlcWSTRING(value);
             }
             return new PlcNULL();

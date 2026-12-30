@@ -99,6 +99,16 @@ namespace org.apache.plc4net.drivers.modbus.test
         }
 
         [Fact]
+        public void A_string_longer_than_the_frame_fails_with_a_parse_error()
+        {
+            var bytes = Convert.FromHexString("41424344");
+
+            var exception = Assert.Throws<ParseException>(() =>
+                DataItem.StaticParse(new ReadBuffer(bytes), ModbusDataType.STRING, 5));
+            Assert.Contains("value", exception.Message);
+        }
+
+        [Fact]
         public void The_discriminated_type_resolves_to_the_expected_concrete_classes()
         {
             var testCase = LoadSuite("tcp").TestCases.Single(t => t.Name == "Read Input Registers Request");

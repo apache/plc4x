@@ -1858,7 +1858,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 // vstring: the bit length is a run-time expression (modbus DataItem's
                 // `vstring 'stringLength * 8'`), already in bits.
                 case SimpleTypeReference { BaseType: SimpleTypeReference.Base.VString, LengthExpression: { } len }:
-                    return $"readBuffer.ReadString(\"{sf.Name}\", (int) ({r.Render(RewriteTypeEncoding(len, FieldEncoding(sf)))}), {CSharpTypeMapper.EncodingExpr(FieldEncoding(sf))})";
+                    return $"readBuffer.ReadStringOfLength(\"{sf.Name}\", (long) ({r.Render(RewriteTypeEncoding(len, FieldEncoding(sf)))}), {CSharpTypeMapper.EncodingExpr(FieldEncoding(sf))})";
                 default:
                     return CSharpTypeMapper.ReadCall(sf.Type, sf.Name);
             }
@@ -2147,7 +2147,7 @@ namespace org.apache.plc4net.tools.codegen.output
 
         private string ReadFieldValue(Field f, CSharpExpressionRenderer r) =>
             f.Type is SimpleTypeReference { BaseType: SimpleTypeReference.Base.VString, LengthExpression: { } len }
-                ? $"readBuffer.ReadString(\"{f.Name}\", (int) ({r.Render(len)}), {CSharpTypeMapper.EncodingExpr(VStringEncoding(f))})"
+                ? $"readBuffer.ReadStringOfLength(\"{f.Name}\", (long) ({r.Render(len)}), {CSharpTypeMapper.EncodingExpr(VStringEncoding(f))})"
                 : CSharpTypeMapper.ReadCall(f.Type, f.Name, ComplexArgs(f.Type, r));
 
         private static string VStringEncoding(Field f) =>
