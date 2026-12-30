@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.apache.plc4x.java.ads.resolution.AdsTableFixtures.*;
@@ -377,6 +378,25 @@ class TagResolverTest {
         assertEquals(PlcValueType.DINT, TagResolver.plcValueTypeForName("DINT", null));
         assertEquals(PlcValueType.Struct, TagResolver.plcValueTypeForName("UnknownType", null));
         assertEquals(PlcValueType.Struct, TagResolver.plcValueTypeForName(null, null));
+    }
+
+    /**
+     * Type names are protocol identifiers: folding their case must not depend on the default
+     * locale. In Turkish, "int".toUpperCase() is "\u0130NT" (dotted capital I), which names no type.
+     */
+    @Test
+    void plcValueTypeForName_foldsCaseIndependentOfTheDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        try {
+            assertEquals(PlcValueType.INT, TagResolver.plcValueTypeForName("int", null));
+            assertEquals(PlcValueType.LINT, TagResolver.plcValueTypeForName("lint", null));
+            // Not a PlcValueType, resolved through AdsDataType.
+            assertEquals(PlcValueType.BOOL, TagResolver.plcValueTypeForName("bit", null));
+            assertEquals(PlcValueType.DINT, TagResolver.plcValueTypeForName("int32", null));
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     /**

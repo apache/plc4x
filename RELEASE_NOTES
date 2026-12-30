@@ -67,6 +67,11 @@ Bug Fixes
   "Unexpected response type: AdsErrorResponse". It now fails
   with the error code, e.g. "The request was answered with AMS
   error TARGET_PORT_NOT_FOUND (0x6)", as in plc4go.
+- plc4j ADS: on a JVM with a Turkish default locale, a data type
+  name written in lower case with an "i" (int, lint, bit, ...)
+  was not recognised, because upper-casing it gave a dotted
+  capital I. Type names are now folded independent of the
+  locale.
 - plc4j PROFINET (profinet and profinet-ng): a GSDML file that
   used an attribute or element of a newer GSDML version in its
   ProfileBody, SystemDefinedSubmoduleList, Input, Output or
