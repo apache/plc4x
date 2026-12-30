@@ -70,7 +70,10 @@ public class JavaLanguageOutput implements LanguageOutput {
             // Map containing the type-names for external types.
             "externalTypes",
             // Output flavor "configuration": the package of each driver's configuration classes, by driver code.
-            "configurationPackages"));
+            "configurationPackages",
+            // Output flavor "configuration": the simple name of a driver's configuration class, by driver code,
+            // where it is not <Code>Configuration. Drivers naming the same class share it.
+            "configurationClassNames"));
     }
 
     @Override
@@ -82,7 +85,8 @@ public class JavaLanguageOutput implements LanguageOutput {
         // specification (<protocol>.options beside the mspec) instead of the protocol's types.
         if (CONFIGURATION_FLAVOR.equals(outputFlavor)) {
             new ConfigurationGenerator(outputRootDir, protocolName, externalTypes,
-                (Map<String, String>) options.get("configurationPackages"))
+                (Map<String, String>) options.get("configurationPackages"),
+                (Map<String, String>) options.get("configurationClassNames"))
                 .generate(OptionsSpecs.load(protocolName, getClass().getClassLoader()));
             return;
         }

@@ -40,6 +40,7 @@ import javax.lang.model.element.Modifier;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,19 +88,24 @@ public class ConfigurationGenerator {
     private final String protocolName;
     private final Map<String, String> externalTypes;
     private final Map<String, String> packages;
+    private final Map<String, String> classNames;
 
     /**
      * @param outputRootDir the source root to write to
      * @param protocolName  the protocol's name
      * @param externalTypes the Java class of each enum the options use, by enum name
      * @param packages      the package of each driver's classes, by driver code
+     * @param classNames    the simple name of each driver's configuration class, by driver code, where it is
+     *                      not {@code <Code>Configuration}. Drivers that name the same class in the same package
+     *                      share it, which they may only when it comes out the same for each of them.
      */
-    public ConfigurationGenerator(File outputRootDir, String protocolName,
-                                  Map<String, String> externalTypes, Map<String, String> packages) {
+    public ConfigurationGenerator(File outputRootDir, String protocolName, Map<String, String> externalTypes,
+                                  Map<String, String> packages, Map<String, String> classNames) {
         this.outputRootDir = outputRootDir;
         this.protocolName = protocolName;
         this.externalTypes = externalTypes == null ? Map.of() : externalTypes;
         this.packages = packages == null ? Map.of() : packages;
+        this.classNames = classNames == null ? Map.of() : classNames;
     }
 
     public void generate(OptionsSpec spec) throws GenerationException {
@@ -112,11 +118,32 @@ public class ConfigurationGenerator {
                     + spec.sourceName() + " does not declare");
             }
         }
+        for (String code : classNames.keySet()) {
+            if (spec.driver(code).isEmpty()) {
+                throw new GenerationException("configurationClassNames names driver '" + code + "', which "
+                    + spec.sourceName() + " does not declare");
+            }
+        }
+        // The drivers of each configuration class, in file order: usually one, more where drivers share a class.
+        Map<String, List<Driver>> driversByClass = new LinkedHashMap<>();
         for (Driver driver : spec.driversIn(LANGUAGE)) {
-            String targetPackage = packages.getOrDefault(driver.code(),
-                "org.apache.plc4x.java." + protocolName.replace("-", "") + ".configuration");
+            driversByClass.computeIfAbsent(targetPackage(driver) + "." + configurationClassName(driver),
+                key -> new ArrayList<>()).add(driver);
+        }
+        for (List<Driver> sharing : driversByClass.values()) {
+            Driver first = sharing.get(0);
+            TypeSpec configurationClass = configurationClass(spec, first, sharing);
+            for (Driver other : sharing.subList(1, sharing.size())) {
+                if (!configurationClass.toString().equals(configurationClass(spec, other, sharing).toString())) {
+                    throw new GenerationException("Drivers '" + first.code() + "' and '" + other.code() + "' share the "
+                        + "configuration class " + configurationClassName(first) + ", but their options differ");
+                }
+            }
+            write(targetPackage(first), configurationClass);
+        }
+        for (Driver driver : spec.driversIn(LANGUAGE)) {
+            String targetPackage = targetPackage(driver);
             LOGGER.info("Generating the configuration of {} into {}", driver.code(), targetPackage);
-            write(targetPackage, configurationClass(spec, driver));
             List<Transport> transports = driver.transportsIn(LANGUAGE);
             for (Transport transport : transports) {
                 write(targetPackage, transportConfigurationClass(driver, transport));
@@ -125,12 +152,23 @@ public class ConfigurationGenerator {
         }
     }
 
-    private TypeSpec configurationClass(OptionsSpec spec, Driver driver) throws GenerationException {
+    private String targetPackage(Driver driver) {
+        return packages.getOrDefault(driver.code(),
+            "org.apache.plc4x.java." + protocolName.replace("-", "") + ".configuration");
+    }
+
+    /**
+     * The configuration class of a driver.
+     *
+     * @param sharing the drivers that share the class, the driver among them
+     */
+    private TypeSpec configurationClass(OptionsSpec spec, Driver driver, List<Driver> sharing) throws GenerationException {
         String className = configurationClassName(driver);
         TypeSpec.Builder builder = TypeSpec.classBuilder(className)
             .addModifiers(Modifier.PUBLIC)
             .addSuperinterface(CONFIGURATION)
-            .addJavadoc("The connection options of {@code $L}.\n\n", driver.code())
+            .addJavadoc("The connection options of $L.\n\n", String.join(" and ",
+                sharing.stream().map(each -> "{@code " + each.code() + "}").toList()))
             .addJavadoc("Code generated by code-generation from $L. DO NOT EDIT.\n", fileName(spec));
         CodeBlock.Builder toString = CodeBlock.builder().add("return $S", className + "{");
         boolean first = true;
@@ -347,8 +385,8 @@ public class ConfigurationGenerator {
         return base;
     }
 
-    private static String configurationClassName(Driver driver) {
-        return driver.camelName() + "Configuration";
+    private String configurationClassName(Driver driver) {
+        return classNames.getOrDefault(driver.code(), driver.camelName() + "Configuration");
     }
 
     private String transportConfigurationClassName(Driver driver, Transport transport) throws GenerationException {
