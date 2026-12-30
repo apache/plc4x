@@ -24,6 +24,7 @@ import (
 	"math"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -54,9 +55,11 @@ type Driver struct {
 
 func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
+	// The driver's options go to its manager too: they can carry a custom executor (transactions.WithCustomExecutor).
+	tm := transactions.NewRequestTransactionManager(math.MaxInt, append(slices.Clone(_options), options.WithCustomLogger(customLogger))...)
 	driver := &Driver{
 		discoverer:              NewDiscoverer(_options...),
-		tm:                      transactions.NewRequestTransactionManager(math.MaxInt, options.WithCustomLogger(customLogger)),
+		tm:                      tm,
 		awaitSetupComplete:      true,
 		awaitDisconnectComplete: true,
 

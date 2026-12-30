@@ -948,6 +948,10 @@ Bug Fixes
   its shared executor, which turned off their default action and
   stopped the requests of every driver while the program kept
   running. It no longer catches any signal.
+- plc4go BACnet/IP: the options the driver is registered with
+  reach its request transaction manager, as in the other
+  drivers; a custom executor passed with
+  transactions.WithCustomExecutor was ignored before.
 
 ==============================================================
 Apache PLC4X 1.0.0
