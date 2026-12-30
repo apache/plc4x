@@ -887,7 +887,14 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
 
     private CompletableFuture<PlcSubscriptionResponse> executeSubscribe(PlcSubscriptionRequest subscriptionRequest, Map<AdsTag, DirectAdsTag> resolvedTags) {
         List<AmsTCPPacket> amsTCPPackets = new ArrayList<>();
-        for (PlcSubscriptionTag t : subscriptionRequest.getTags()) {
+        for (String tagName : subscriptionRequest.getTagNames()) {
+            PlcSubscriptionTag t = subscriptionRequest.getTag(tagName);
+            long cycleTime;
+            try {
+                cycleTime = toNotificationTime(tagName, t.getDuration().orElse(java.time.Duration.ZERO));
+            } catch (PlcException e) {
+                return CompletableFuture.failedFuture(e);
+            }
             String dataTypeName = resolvedTags.get((AdsTag) t.getTag()).getPlcDataType();
             Optional<AdsDataTypeTableEntry> dataTypeOpt = getDataTypeTableEntry(dataTypeName);
             if (dataTypeOpt.isEmpty()) {
@@ -908,7 +915,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                 dataType.getSize() * numberOfElements,
                 t.getPlcSubscriptionType() == PlcSubscriptionType.CYCLIC ? AdsTransMode.CYCLIC : AdsTransMode.ON_CHANGE,
                 0L,
-                t.getDuration().orElse(java.time.Duration.ZERO).toMillis())));
+                cycleTime)));
         }
 
         Map<String, PlcResponseItem<PlcSubscriptionHandle>> responses = new LinkedHashMap<>();
@@ -917,6 +924,25 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         Iterator<AmsTCPPacket> packetIt = amsTCPPackets.iterator();
         subscribeRecursively(subscriptionRequest, nameIt, resolvedTags, responses, future, packetIt);
         return future;
+    }
+
+    /** The longest time an AddDeviceNotification can carry: a 32-bit field in units of 100 ns, about 429 s. */
+    private static final java.time.Duration MAX_NOTIFICATION_TIME = java.time.Duration.ofNanos(0xFFFF_FFFFL * 100);
+
+    /**
+     * Converts a time into the units of the cycle time and the maximum delay of an
+     * AddDeviceNotification: 100 ns, as TwinCAT 2 and 3 read them (GH-2917), not milliseconds.
+     * Both fields are times in the transmission modes this driver sends, CYCLIC and ON_CHANGE; in
+     * the two "in context" modes the cycle time field carries a task context number instead.
+     *
+     * @throws PlcException if the field cannot hold the time
+     */
+    static long toNotificationTime(String tagName, java.time.Duration time) throws PlcException {
+        if (time.isNegative() || time.compareTo(MAX_NOTIFICATION_TIME) > 0) {
+            throw new PlcException("The interval " + time + " of tag '" + tagName
+                + "' does not fit into an ADS notification: it must be between 0 and " + MAX_NOTIFICATION_TIME);
+        }
+        return time.toNanos() / 100;
     }
 
     private void subscribeRecursively(PlcSubscriptionRequest subscriptionRequest,

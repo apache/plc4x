@@ -791,7 +791,7 @@
                 <AdsTransMode dataType="uint" bitLength="32" stringRepresentation="ON_CHANGE">4</AdsTransMode>
               </transmissionMode>
               <maxDelayInMs dataType="uint" bitLength="32">0</maxDelayInMs>
-              <cycleTimeInMs dataType="uint" bitLength="32">1000</cycleTimeInMs>
+              <cycleTimeInMs dataType="uint" bitLength="32">10000000</cycleTimeInMs>
               <reserved dataType="uint" bitLength="64">0</reserved>
               <reserved dataType="uint" bitLength="64">0</reserved>
             </AdsAddDeviceNotificationRequest>
@@ -913,7 +913,7 @@
                 <AdsTransMode dataType="uint" bitLength="32" stringRepresentation="ON_CHANGE">4</AdsTransMode>
               </transmissionMode>
               <maxDelayInMs dataType="uint" bitLength="32">0</maxDelayInMs>
-              <cycleTimeInMs dataType="uint" bitLength="32">1000</cycleTimeInMs>
+              <cycleTimeInMs dataType="uint" bitLength="32">10000000</cycleTimeInMs>
               <reserved dataType="uint" bitLength="64">0</reserved>
               <reserved dataType="uint" bitLength="64">0</reserved>
             </AdsAddDeviceNotificationRequest>

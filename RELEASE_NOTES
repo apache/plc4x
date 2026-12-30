@@ -53,6 +53,15 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j and plc4go ADS: the interval of a subscription was sent
+  to the device in milliseconds, but TwinCAT reads the cycle
+  time of a notification in units of 100 ns, so a 500 ms
+  subscription ran at the PLC task's cycle (every 10 ms, say).
+  The interval is now sent in 100 ns units, 10000 times the
+  value sent before, and subscriptions arrive at the requested
+  interval. The longest interval that fits is about 429 seconds
+  (2^32 - 1 times 100 ns); a longer or a negative one is
+  refused with an error instead of being sent.
 - plc4j PROFINET (profinet and profinet-ng): a GSDML file that
   used an attribute or element of a newer GSDML version in its
   ProfileBody, SystemDefinedSubmoduleList, Input, Output or

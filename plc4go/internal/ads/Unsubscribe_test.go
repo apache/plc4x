@@ -45,6 +45,7 @@ type fakeDevice struct {
 	addHandles    []uint32
 	deleteResults map[uint32]readWriteModel.ReturnCode
 	deleted       []uint32
+	added         []readWriteModel.AdsAddDeviceNotificationRequest
 }
 
 func (d *fakeDevice) answer(transportInstance *test.TransportInstance, data []byte) {
@@ -57,6 +58,7 @@ func (d *fakeDevice) answer(transportInstance *test.TransportInstance, data []by
 	var response readWriteModel.AmsPacket
 	switch request := packet.GetUserdata().(type) {
 	case readWriteModel.AdsAddDeviceNotificationRequest:
+		d.added = append(d.added, request)
 		result, handle := readWriteModel.ReturnCode_OK, uint32(0)
 		if len(d.addResults) > 0 {
 			result, d.addResults = d.addResults[0], d.addResults[1:]
@@ -87,6 +89,12 @@ func (d *fakeDevice) answer(transportInstance *test.TransportInstance, data []by
 		return
 	}
 	transportInstance.FillReadBuffer(frame)
+}
+
+func (d *fakeDevice) addRequests() []readWriteModel.AdsAddDeviceNotificationRequest {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]readWriteModel.AdsAddDeviceNotificationRequest(nil), d.added...)
 }
 
 func (d *fakeDevice) deletedHandles() []uint32 {
@@ -207,4 +215,53 @@ func TestSubscribe_aRefusedNotificationIsAnError(t *testing.T) {
 	accepted := <-connection.subscribe(t.Context(), request)
 	require.NoError(t, accepted.GetErr())
 	assert.Contains(t, connection.subscriptions, uint32(21))
+}
+
+// The device reads the cycle time and the maximum delay of a notification in units of 100 ns
+// (TwinCAT 2 and 3, GH-2917): the interval is sent in those units, and an interval the 32-bit
+// field cannot hold is refused before anything is sent.
+func TestSubscribe_theIntervalIsSentInUnitsOf100Nanoseconds(t *testing.T) {
+	device := &fakeDevice{addHandles: []uint32{31}}
+	connection := connectionWithFakeDevice(t, device)
+	tag := model.DirectPlcTag{IndexGroup: 0x4040, IndexOffset: 0x3e, DataType: SynthesizePrimitiveType("INT")}
+	subscriptionWithInterval := func(interval time.Duration) apiModel.PlcSubscriptionRequest {
+		return spiModel.NewDefaultPlcSubscriptionRequest(connection, []string{"value"},
+			map[string]apiModel.PlcSubscriptionTag{"value": tag},
+			map[string]apiModel.PlcSubscriptionType{"value": apiModel.SubscriptionChangeOfState},
+			map[string]time.Duration{"value": interval},
+			map[string][]apiModel.PlcSubscriptionEventConsumer{"value": nil})
+	}
+
+	accepted := <-connection.subscribe(t.Context(), subscriptionWithInterval(500*time.Millisecond))
+	require.NoError(t, accepted.GetErr())
+	added := device.addRequests()
+	require.Len(t, added, 1)
+	assert.Equal(t, uint32(5_000_000), added[0].GetCycleTimeInMs())
+	assert.Equal(t, uint32(0), added[0].GetMaxDelayInMs())
+
+	for _, interval := range []time.Duration{10 * time.Minute, -time.Millisecond} {
+		refused := <-connection.subscribe(t.Context(), subscriptionWithInterval(interval))
+		require.Error(t, refused.GetErr(), interval)
+		assert.Contains(t, refused.GetErr().Error(), interval.String())
+	}
+	assert.Len(t, device.addRequests(), 1, "a refused interval sends nothing")
+}
+
+// As in plc4j, one interval the device cannot take refuses the whole request before any
+// notification is added, rather than leaving the other tags subscribed behind an error.
+func TestSubscribe_anIntervalTooLongRefusesTheWholeRequest(t *testing.T) {
+	device := &fakeDevice{}
+	connection := connectionWithFakeDevice(t, device)
+	tag := model.DirectPlcTag{IndexGroup: 0x4040, IndexOffset: 0x3e, DataType: SynthesizePrimitiveType("INT")}
+	request := spiModel.NewDefaultPlcSubscriptionRequest(connection, []string{"fine", "tooLong"},
+		map[string]apiModel.PlcSubscriptionTag{"fine": tag, "tooLong": tag},
+		map[string]apiModel.PlcSubscriptionType{"fine": apiModel.SubscriptionChangeOfState, "tooLong": apiModel.SubscriptionChangeOfState},
+		map[string]time.Duration{"fine": time.Second, "tooLong": 10 * time.Minute},
+		map[string][]apiModel.PlcSubscriptionEventConsumer{"fine": nil, "tooLong": nil})
+
+	result := <-connection.Subscribe(t.Context(), request)
+	require.Error(t, result.GetErr())
+	assert.Contains(t, result.GetErr().Error(), "tooLong")
+	assert.Empty(t, device.addRequests(), "nothing is subscribed")
+	assert.Empty(t, connection.subscriptions)
 }
