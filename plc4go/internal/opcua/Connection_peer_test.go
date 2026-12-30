@@ -63,6 +63,9 @@ type opcuaPeer struct {
 	lifetime uint32
 	// channelOpen is set once the channel is open; a later OpenSecureChannel is a renewal.
 	channelOpen bool
+	// errorOnOpen has the peer answer OpenSecureChannel with an Error message, as a server that
+	// refuses the channel does before it closes the connection.
+	errorOnOpen bool
 }
 
 func newOpcuaPeer(t *testing.T) *opcuaPeer {
@@ -102,6 +105,12 @@ func (p *opcuaPeer) intercept(transportInstance *test.TransportInstance, data []
 		reply = readWriteModel.NewOpcuaAcknowledgeResponse(readWriteModel.ChunkType_FINAL, VERSION,
 			readWriteModel.NewOpcuaProtocolLimits(8196, 8196, 524544, 64))
 	case readWriteModel.OpcuaOpenRequest:
+		if p.errorOnOpen {
+			p.record("OpenSecureChannel refused")
+			reply = readWriteModel.NewOpcuaMessageError(readWriteModel.ChunkType_FINAL, readWriteModel.OpcuaStatusCode_BadSecurityChecksFailed,
+				readWriteModel.NewPascalString(new("no certificate for provided thumbprint")))
+			break
+		}
 		payload, ok := message.GetMessage().(readWriteModel.BinaryPayload)
 		require.True(p.t, ok)
 		request, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx,
@@ -600,5 +609,23 @@ func TestConnection_renewsTheChannel(t *testing.T) {
 	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
 	require.Equal(t, "OK", response.GetResponseCode("int32").GetName())
 	assert.Equal(t, int32(7), response.GetValue("int32").GetInt32())
+	require.NoError(t, connection.Close())
+}
+
+// A server that answers with an Error message fails the connect at once, with its reason; the
+// connect used to wait for an answer to OpenSecureChannel until its timeout.
+func TestConnection_connect_failsOnAnErrorMessage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer := newOpcuaPeer(t)
+	peer.errorOnOpen = true
+	connection, _, _ := newPeerConnection(t, peer)
+
+	start := time.Now()
+	err := connection.Connect(ctx)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no certificate for provided thumbprint")
+	assert.Less(t, time.Since(start), 3*time.Second, "the connect does not run into its timeout")
+	assert.Eventually(t, func() bool { return !connection.messageCodec.IsRunning() }, 3*time.Second, 10*time.Millisecond, "the codec is stopped")
 	require.NoError(t, connection.Close())
 }
