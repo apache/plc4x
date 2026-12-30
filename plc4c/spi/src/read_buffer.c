@@ -168,6 +168,12 @@ plc4c_return_code plc4c_spi_read_unsigned_bits_internal(
       // We're done with this input byte, move on to the next one.
       buf->curPosByte++;
 
+      // A value that ends at a byte border has no bits in the byte after it: that byte is not
+      // read (it is past the end of the buffer when the value is the last thing in it).
+      if ((num_bits_last_byte == 0) && (i == (num_bytes_to_read - 1))) {
+        break;
+      }
+
       // Get the next full byte.
       cur_byte = plc4c_spi_read_unsigned_byte_get_byte_internal(buf, 0);
 
@@ -191,11 +197,6 @@ plc4c_return_code plc4c_spi_read_unsigned_bits_internal(
       // If this value happens to end at the end of a byte, there are no
       // remaining bits, so we can simply pass the current byte along.
       else {
-        // In this case the last byte would contain 0 bits,
-        // so we just abort here
-        if(i == (num_bytes_to_read - 1)) {
-          break;
-        }
         // Here, we're finished reading the current output byte, so
         // move the output pointer to the next byte.
         value = plc4c_is_bigendian() ? value + 1 : value - 1;
@@ -307,7 +308,7 @@ plc4c_return_code plc4c_spi_read_peek_byte(plc4c_spi_read_buffer* buf,
   if (buf == NULL) {
     return NULL_VALUE;
   }
-  if (buf->curPosByte + offset_in_bytes > buf->length) {
+  if (((uint32_t) buf->curPosByte) + offset_in_bytes >= buf->length) {
     return OUT_OF_RANGE;
   }
   *value = *(buf->data + (buf->curPosByte + offset_in_bytes));
@@ -315,6 +316,12 @@ plc4c_return_code plc4c_spi_read_peek_byte(plc4c_spi_read_buffer* buf,
 }
 
 plc4c_return_code plc4c_spi_read_bit(plc4c_spi_read_buffer* buf, bool* value) {
+  if (buf == NULL) {
+    return NULL_VALUE;
+  }
+  if (!plc4c_spi_read_has_more(buf, 1)) {
+    return OUT_OF_RANGE;
+  }
   uint8_t cur_byte = *(buf->data + buf->curPosByte);
   // We have to invert the position as bit 0 will be the first
   // (most significant bit).

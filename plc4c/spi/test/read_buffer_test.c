@@ -196,6 +196,8 @@ void test_plc4c_spi_read_peek_byte(void) {
 
   // These should fail
   test_plc4c_spi_read_peek_byte_args(read_buffer, 8, OUT_OF_RANGE, 0);
+  // The byte after the last one (curPosByte 2 + 6 = the buffer's length).
+  test_plc4c_spi_read_peek_byte_args(read_buffer, 6, OUT_OF_RANGE, 0);
 }
 
 void test_plc4c_spi_read_read_bit_args(plc4c_spi_read_buffer* read_buffer,
@@ -750,6 +752,48 @@ void test_plc4c_spi_read_get_pos_in_bits(void) {
   plc4c_spi_read_buffer_destroy(read_buffer);
 }
 
+// Reads that end exactly at the end of the buffer read nothing after it. The data is a heap
+// block of the buffer's size, so a read past it shows with -fsanitize=address.
+void test_plc4c_spi_read_to_the_end_of_the_buffer(void) {
+  uint8_t* data = malloc(2);
+  data[0] = 0xA5;
+  data[1] = 0x5A;
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(data, 2, &read_buffer));
+
+  // 6 bits, then the 10 bits that end with the buffer (2 from the first byte, 8 from the second).
+  uint8_t head = 0;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_byte(read_buffer, 6, &head));
+  TEST_ASSERT_EQUAL_UINT8(0x29, head);
+  uint16_t tail = 0;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_short(read_buffer, 10, &tail));
+  TEST_ASSERT_EQUAL_UINT16(0x15A, tail);
+  TEST_ASSERT_EQUAL_UINT32(16, plc4c_spi_read_get_pos_in_bits(read_buffer));
+
+  // Nothing is left: not a bit, not a byte to peek at.
+  bool bit = false;
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_bit(read_buffer, &bit));
+  uint8_t peeked = 0;
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_peek_byte(read_buffer, 0, &peeked));
+
+  // 4 bits, then 12 bits that span the rest of the first and all of the second byte.
+  read_buffer->curPosByte = 0;
+  read_buffer->curPosBit = 4;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_short(read_buffer, 12, &tail));
+  TEST_ASSERT_EQUAL_UINT16(0x55A, tail);
+  TEST_ASSERT_EQUAL_UINT32(16, plc4c_spi_read_get_pos_in_bits(read_buffer));
+
+  // The last bit of the buffer, then none.
+  read_buffer->curPosByte = 1;
+  read_buffer->curPosBit = 7;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_bit(read_buffer, &bit));
+  TEST_ASSERT_FALSE(bit);
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_read_bit(read_buffer, &bit));
+
+  plc4c_spi_read_buffer_destroy(read_buffer);
+  free(data);
+}
+
 void test_plc4c_spi_read_buffer(void) {
   printf("Test being run in %s\n\n", (plc4c_is_bigendian() ? "Big Endian" : "Little Endian"));
 
@@ -774,6 +818,7 @@ void test_plc4c_spi_read_buffer(void) {
 
   test_plc4c_spi_read_float();
   test_plc4c_spi_read_double();
+  test_plc4c_spi_read_to_the_end_of_the_buffer();
 
   // TODO: Commented out ... needs fixing on Windows
   //test_plc4c_spi_read_string();

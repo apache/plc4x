@@ -1400,6 +1400,15 @@ Bug Fixes
   ends the parse with PARSE_ERROR before the first element is
   read.
 
+- plc4c SPI: a read of more than one byte that did not start at
+  a byte border and ended at one (a 10-bit field after 6 bits)
+  read the byte after the value, which is past the end of the
+  data when the value is the last thing in it. A single bit was
+  read without checking that one was left (the S7 COTP data
+  packet reads one), and peeking at the byte just after the
+  last one was allowed. Both now return OUT_OF_RANGE, and the
+  byte after a value is no longer read.
+
 - plc4net: an array whose end is given by a length in bytes
   (the Modbus file record items, the S7 COTP parameters) was read
   until the position reached that end, so an element that read
