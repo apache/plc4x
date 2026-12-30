@@ -782,6 +782,20 @@
                   <outputDir>${project.basedir}/internal/abeth</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/firmata/.../firmata.options -->
+              <execution>
+                <id>generate-driver-firmata-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>firmata</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/firmata</outputDir>
+                </configuration>
+              </execution>
               <!-- The connection options, from protocols/eip/.../eip.options -->
               <execution>
                 <id>generate-driver-eip-options</id>

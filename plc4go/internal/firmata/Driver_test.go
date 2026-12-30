@@ -132,8 +132,8 @@ func TestDriver_GetConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, connection)
 	assert.True(t, connection.IsConnected())
-	// The default port for a firmata board reachable over the network, mirroring plc4j's
-	// FirmataTcpTransportConfiguration.
-	assert.Equal(t, "3030", defaultTcpPort)
+	// The default port for a firmata board reachable over the network, as declared in
+	// firmata.options.
+	assert.Equal(t, map[string][]string{"defaultTcpPort": {"3030"}}, FirmataDefaultPortOptions())
 	assert.NoError(t, connection.Close())
 }

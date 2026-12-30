@@ -34,12 +34,9 @@ import (
 )
 
 const (
-	// defaultTransportCode is the transport a connection string without a scheme gets, mirroring
-	// plc4j FirmataDriver.getDefaultTransportCode: firmata's home is a UART.
-	defaultTransportCode = "serial"
-	// defaultTcpPort is the port StandardFirmataWiFi.ino and StandardFirmataEthernet.ino listen
-	// on, mirroring plc4j's FirmataTcpTransportConfiguration.getDefaultPort.
-	defaultTcpPort = "3030"
+	// defaultTransportCode is the transport a connection string without a scheme gets, as declared
+	// in firmata.options: firmata's home is a UART.
+	defaultTransportCode = FirmataDefaultTransport
 )
 
 // supportedTransportCodes are the transports this driver speaks, mirroring plc4j
@@ -105,7 +102,11 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	}
 	// Provide a default-port to the transport, which is used if the user doesn't provide one in the
 	// connection string.
-	driverOptions["defaultTcpPort"] = []string{defaultTcpPort}
+	// The port of the tcp transport (3030, where StandardFirmataWiFi.ino and
+	// StandardFirmataEthernet.ino listen) is declared in firmata.options.
+	for key, value := range FirmataDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
 		driverOptions,

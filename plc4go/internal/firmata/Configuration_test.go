@@ -38,7 +38,7 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:              "no options at all",
 			connectionOptions: map[string][]string{},
-			want:              defaultRequestTimeout,
+			want:              10 * time.Second,
 		},
 		{
 			// plc4j spells the timeout in milliseconds (@IntDefaultValue(10_000)).
@@ -49,7 +49,7 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:              "an empty option falls back to the default",
 			connectionOptions: map[string][]string{"request-timeout-ms": {}},
-			want:              defaultRequestTimeout,
+			want:              10 * time.Second,
 		},
 		{
 			name:              "the first of several values wins",
@@ -64,6 +64,12 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:              "a timeout of zero would never wait",
 			connectionOptions: map[string][]string{"request-timeout-ms": {"0"}},
+			wantErr:           true,
+		},
+		{
+			// The declared int ends at 2147483647, as plc4j's int does.
+			name:              "a timeout beyond the declared int",
+			connectionOptions: map[string][]string{"request-timeout-ms": {"2147483648"}},
 			wantErr:           true,
 		},
 		{
