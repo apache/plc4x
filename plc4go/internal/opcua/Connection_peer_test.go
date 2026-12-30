@@ -371,3 +371,14 @@ func TestConnection_read_withoutResults(t *testing.T) {
 	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
 	assert.Equal(t, "INTERNAL_ERROR", response.GetResponseCode("int32").GetName())
 }
+
+// A write request is built with the values converted by the value handler of the driver; the
+// driver had none, and the build failed on it.
+func TestConnection_writeRequest_isBuilt(t *testing.T) {
+	connection, _, _ := connectToPeer(t)
+	writeBuilder := connection.WriteRequestBuilder()
+	writeBuilder.AddTagAddress("int32", peerTags["int32"], int32(1))
+	writeRequest, err := writeBuilder.Build()
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), writeRequest.GetValue("int32").GetInt32())
+}
