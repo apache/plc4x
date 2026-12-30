@@ -23,6 +23,7 @@ import (
 	"container/list"
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,23 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/pool"
 )
+
+// The package's init starts the shared executor and nothing else. It also started a goroutine that caught SIGINT and
+// SIGTERM to stop the executor: that turned off their default action, so a program using plc4go no longer ended on
+// Ctrl-C or on its service manager's SIGTERM, and the goroutine started the os/signal loop at some point after init,
+// which goroutine leak checks in driver tests then counted as a leak.
+func Test_init_startsNoSignalHandler(t *testing.T) {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	assert.NotContains(t, string(buf), "created by github.com/apache/plc4x/plc4go/spi/transactions.init")
+}
 
 func TestNewRequestTransactionManager(t *testing.T) {
 	type args struct {

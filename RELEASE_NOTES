@@ -925,6 +925,12 @@ Bug Fixes
   these callers with a PlcConnectionException and does not
   connect again.
 
+- plc4go: a program using plc4go did not end on SIGINT (Ctrl-C)
+  or SIGTERM: the request transaction package caught both to stop
+  its shared executor, which turned off their default action and
+  stopped the requests of every driver while the program kept
+  running. It no longer catches any signal.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

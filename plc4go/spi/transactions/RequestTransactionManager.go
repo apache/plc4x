@@ -23,13 +23,10 @@ import (
 	"container/list"
 	"context"
 	"io"
-	"os"
-	"os/signal"
 	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -51,13 +48,9 @@ func init() {
 		config.WithCustomLogger(zerolog.Nop()),
 	)
 	sharedExecutorInstance.Start()
-	go func() {
-		c := make(chan os.Signal, 1)
-		signal.Notify(c, os.Interrupt, syscall.SIGTERM)
-
-		<-c
-		sharedExecutorInstance.Stop()
-	}()
+	// The shared executor lives as long as the process; its workers end with it. A library must not
+	// catch SIGINT or SIGTERM to stop it: signal.Notify turns off the signal's default action, so a
+	// program using plc4go would no longer end on Ctrl-C or on its service manager's SIGTERM.
 }
 
 type RequestTransactionRunnable func(context.Context, RequestTransaction)
