@@ -33,12 +33,27 @@ first time they run; run them once to get it:
 ./mvnw -P with-java -pl :plc4j-driver-opcua -am test -Dtest=OpcuaPlcDriverTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Then start the server and run the tests:
+Then start the server, with its security directory on the host, and export its
+certificate:
 
 ```sh
-docker run -d --rm --name plc4x-opcua-it -p 127.0.0.1:12686:12686 plc4x-milo-test:latest
+mkdir -p ~/.cache/opcua-it/security
+docker run -d --rm --name plc4x-opcua-it -p 127.0.0.1:12686:12686 \
+  -v ~/.cache/opcua-it/security:/tmp/server/security plc4x-milo-test:latest
+# Once the server is up (it writes its key store on the first start):
+docker exec plc4x-opcua-it keytool -exportcert -rfc -alias server-ai \
+  -keystore /tmp/server/security/example-server.pfx -storetype pkcs12 -storepass password \
+  > ~/.cache/opcua-it/server.pem
+```
+
+and run the tests:
+
+```sh
 # From plc4go/:
-OPCUA_IT=1 go test -tags integration -count=1 ./tests/integration/opcua/
+OPCUA_IT=1 \
+OPCUA_IT_SECURITY_DIR=~/.cache/opcua-it/security \
+OPCUA_IT_SERVER_CERTIFICATE=~/.cache/opcua-it/server.pem \
+  go test -tags integration -count=1 ./tests/integration/opcua/
 docker stop plc4x-opcua-it
 ```
 
@@ -47,7 +62,25 @@ server. The server advertises its endpoints with the host name `localhost`,
 and the driver takes only an endpoint with the host, port and path it
 connected to, so use `localhost`, not `127.0.0.1`.
 
+The tests with a security policy create a client certificate each, put it into
+the server's trust list (`pki/trusted/certs` in `OPCUA_IT_SECURITY_DIR`, which
+the server picks up without a restart) and remove it afterwards; they pin the
+server certificate with `server-certificate-file`. Without the two variables
+they are skipped.
+
 ## Scope
 
-Security policy None with anonymous access: connect, read scalar nodes of a few
-types, write them, read the written values back, and close.
+- Security policy None, anonymous: connect, read scalar nodes of a few types,
+  write them, read the written values back, and close.
+- Basic256Sha256 with SignAndEncrypt and a username (`user`/`password1`):
+  write and read back, a string larger than a chunk in both directions, a
+  renewal of the channel with new keys (`channel-lifetime-ms=5000`), and
+  close; a wrong password is refused.
+- Anonymous with Basic256Sha256/Sign, Aes128_Sha256_RsaOaep/SignAndEncrypt
+  and Aes256_Sha256_RsaPss with both modes.
+- A pinned server certificate that is not the server's fails the connect.
+- A username over security policy None: the server offers its UserName
+  token policy there only with Basic128Rsa15, which the driver refuses, so
+  the connect fails before the password goes out. The password encrypted to
+  a trusted certificate over None is tested against a scripted server in
+  `internal/opcua` (`TestConnection_none_usernameToATrustedCertificate`).

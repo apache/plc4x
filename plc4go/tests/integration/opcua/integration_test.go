@@ -76,6 +76,19 @@ func connect(t *testing.T, ctx context.Context, parameters string) plc4go.PlcCon
 	return connection
 }
 
+// connectErr connects to the main path and gives the connection or why it failed.
+func connectErr(ctx context.Context, parameters string) (plc4go.PlcConnection, error) {
+	driverManager := plc4go.NewPlcDriverManager()
+	drivers.RegisterOpcuaDriver(driverManager)
+	transports.RegisterTcpTransport(driverManager)
+	defer func() { _ = driverManager.Close() }()
+	connection, err := driverManager.GetConnection(ctx, "opcua:tcp://"+serverAddress()+"/milo?"+parameters)
+	if err == nil {
+		_ = connection.Close()
+	}
+	return connection, err
+}
+
 // Security policy None, anonymous: connect, read scalars of a few types, write them, read the
 // written values back and close.
 func TestOpcua_noneAnonymous_readWriteClose(t *testing.T) {
