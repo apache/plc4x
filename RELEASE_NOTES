@@ -41,6 +41,17 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4go EIP, Logix: how long a read or write waits for the
+  device can be set with the request-timeout-ms connection option,
+  as in plc4j. It defaults to 10 seconds, plc4j's default; before,
+  the option was ignored and a request waited 60 seconds. The
+  timeout starts when the request is sent, not while it waits
+  behind another; a caller's context with a deadline of its own
+  keeps that deadline instead, as in the Modbus driver. Each
+  request of the connect handshake waits at most the request
+  timeout and the handshake as a whole five times it, as in plc4j;
+  before, each waited up to 60 seconds.
+
 - plc4j, plc4go Modbus: the single-coil-write connection option
   (default false) writes exactly one coil with function code 0x05
   (write single coil) instead of 0x0F, for devices that do not

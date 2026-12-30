@@ -147,7 +147,11 @@ func (c *Connection) Connect(ctx context.Context) error {
 		return nil
 	}
 
-	if err := c.setupConnection(ctx); err != nil {
+	// plc4j gives its connect handshake five request timeouts, and each of its requests one; a
+	// caller who brought a deadline of their own keeps it for the handshake as a whole.
+	setupCtx, cancelSetup := withRequestTimeout(ctx, 5*c.configuration.requestTimeout)
+	defer cancelSetup()
+	if err := c.setupConnection(setupCtx); err != nil {
 		if disconnectErr := c.messageCodec.Disconnect(); disconnectErr != nil {
 			c.log.Debug().Err(disconnectErr).Msg("error disconnecting after failed setup")
 		}
@@ -248,7 +252,7 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 
 func (c *Connection) listServices(ctx context.Context) error {
 	c.log.Debug().Msg("Sending ListServices request")
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, "list_services",
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, "list_services",
 		readWriteModel.NewListServicesRequest(
 			EmptySessionHandle, uint32(readWriteModel.CIPStatus_Success), []byte(DefaultSenderContext), 0,
 		), func(message spi.Message) bool {
@@ -284,7 +288,7 @@ func (c *Connection) listServices(ctx context.Context) error {
 
 func (c *Connection) registerSession(ctx context.Context) error {
 	c.log.Debug().Msg("Sending RegisterSession request")
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, "register_session",
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, "register_session",
 		readWriteModel.NewEipConnectionRequest(
 			EmptySessionHandle, uint32(readWriteModel.CIPStatus_Success), []byte(DefaultSenderContext), 0,
 		), func(message spi.Message) bool {
@@ -396,7 +400,7 @@ func (c *Connection) checkClassObjectAttributes(ctx context.Context, classId rea
 
 // exchangeCipService sends an unconnected CIP request and digs the CIP service out of the reply.
 func (c *Connection) exchangeCipService(ctx context.Context, name string, request readWriteModel.EipPacket) (readWriteModel.CipService, error) {
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, name, request,
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, name, request,
 		func(message spi.Message) bool {
 			_, ok := message.(readWriteModel.CipRRData)
 			return ok
@@ -438,7 +442,7 @@ func (c *Connection) openConnectionManager(ctx context.Context) error {
 			)),
 		},
 	)
-	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, "forward_open", forwardOpen,
+	message, err := sendRequestAndWait(ctx, c.log, c.messageCodec, c.configuration.requestTimeout, "forward_open", forwardOpen,
 		func(message spi.Message) bool {
 			_, ok := message.(readWriteModel.CipRRData)
 			return ok

@@ -156,10 +156,8 @@ var comparedDrivers = map[string]comparedDriver{
 		},
 	},
 	"eip": {
-		parse: wrap(eip.ParseFromOptions),
-		notReadHere: map[string]string{
-			"request-timeout-ms": "plc4go's eip connection has no configurable request timeout to bind it to",
-		},
+		parse:       wrap(eip.ParseFromOptions),
+		notReadHere: map[string]string{},
 	},
 	"firmata": {
 		parse:       wrap(firmata.ParseFromOptions),

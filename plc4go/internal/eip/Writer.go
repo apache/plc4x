@@ -124,7 +124,7 @@ func (m *Writer) writeWithoutMessageRouter(ctx context.Context, writeRequest api
 				)),
 			},
 		)
-		message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, "write", request, m.acceptsCipRRData)
+		message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "write", request, m.acceptsCipRRData)
 		if err != nil {
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
 			continue
@@ -163,7 +163,7 @@ func (m *Writer) writeWithoutConnectionManager(ctx context.Context, writeRequest
 			)),
 		},
 	)
-	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, "write", request, m.acceptsCipRRData)
+	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "write", request, m.acceptsCipRRData)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (m *Writer) writeWithConnectionManager(ctx context.Context, writeRequest ap
 			readWriteModel.NewConnectedDataItem(m.sessionState.nextSequenceCount(), outerService),
 		},
 	)
-	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, "write", request,
+	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "write", request,
 		func(message spi.Message) bool {
 			sendUnitData, ok := message.(readWriteModel.SendUnitData)
 			return ok && sendUnitData.GetSessionHandle() == m.sessionState.sessionHandle

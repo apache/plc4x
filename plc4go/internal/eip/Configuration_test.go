@@ -21,6 +21,7 @@ package eip
 
 import (
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -100,4 +101,20 @@ func TestParseFromOptionsBooleansAreTrueOrFalse(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, configuration.bigEndian)
 	assert.True(t, configuration.forceUnconnectedOperation)
+}
+
+// request-timeout-ms, as plc4j declares it: 10 s by default, at least 1 ms.
+func TestParseFromOptionsRequestTimeout(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+	assert.Equal(t, 10*time.Second, configuration.requestTimeout)
+
+	configuration, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"request-timeout-ms": {"2500"}})
+	require.NoError(t, err)
+	assert.Equal(t, 2500*time.Millisecond, configuration.requestTimeout)
+
+	for _, value := range []string{"0", "-1", "abc", "2147483648"} {
+		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"request-timeout-ms": {value}})
+		assert.Error(t, err, value)
+	}
 }

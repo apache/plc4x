@@ -21,6 +21,7 @@ package eip
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -35,6 +36,8 @@ type Configuration struct {
 	forceUnconnectedOperation bool
 	communicationPath         string
 	connectionSerialNumber    uint16 // 0 = pick a random one per connection (test support option)
+	// requestTimeout bounds each read and write request, and five of it the connect handshake.
+	requestTimeout time.Duration
 }
 
 func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (Configuration, error) {
@@ -44,9 +47,10 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 	defer reader.ReportUnknown("eip")
 
 	configuration := Configuration{
-		backplane: 1,
-		slot:      0,
-		bigEndian: true,
+		backplane:      1,
+		slot:           0,
+		bigEndian:      true,
+		requestTimeout: 10 * time.Second,
 	}
 	if localRackString := reader.Get("backplane"); localRackString != "" {
 		parsedBackplane, err := strconv.ParseInt(localRackString, 10, 8)
@@ -85,6 +89,13 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 			return Configuration{}, errors.Wrap(err, "Error parsing connectionSerialNumber")
 		}
 		configuration.connectionSerialNumber = uint16(parsedSerialNumber)
+	}
+	if requestTimeoutString := reader.Get("request-timeout-ms"); requestTimeoutString != "" {
+		parsedRequestTimeout, err := spiOptions.ParseUnsigned("request-timeout-ms", requestTimeoutString, 1, 2147483647)
+		if err != nil {
+			return Configuration{}, err
+		}
+		configuration.requestTimeout = time.Duration(parsedRequestTimeout) * time.Millisecond
 	}
 	return configuration, nil
 }

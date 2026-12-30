@@ -117,7 +117,7 @@ func (m *Reader) readWithoutMessageRouter(ctx context.Context, readRequest apiMo
 				)),
 			},
 		)
-		message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, "read", request, m.acceptsCipRRData)
+		message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "read", request, m.acceptsCipRRData)
 		if err != nil {
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
 			continue
@@ -162,7 +162,7 @@ func (m *Reader) readWithoutConnectionManager(ctx context.Context, readRequest a
 			)),
 		},
 	)
-	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, "read", request, m.acceptsCipRRData)
+	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "read", request, m.acceptsCipRRData)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (m *Reader) readWithConnectionManager(ctx context.Context, readRequest apiM
 			readWriteModel.NewConnectedDataItem(m.sessionState.nextSequenceCount(), outerService),
 		},
 	)
-	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, "read", request,
+	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "read", request,
 		func(message spi.Message) bool {
 			sendUnitData, ok := message.(readWriteModel.SendUnitData)
 			return ok && sendUnitData.GetSessionHandle() == m.sessionState.sessionHandle
