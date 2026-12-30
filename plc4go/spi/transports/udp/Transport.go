@@ -97,6 +97,22 @@ func (m *Transport) CreateTransportInstanceForLocalAddress(transportUrl url.URL,
 		}
 	}
 
+	// udp.local-port binds the socket to that local port, also over the port of a local address the driver
+	// asks for (BACnet/IP asks for 47808). The PLC4J udp transport reads the same option; 0 binds an
+	// ephemeral port.
+	if val, ok := options["udp.local-port"]; ok && len(val) > 0 && val[0] != "" {
+		localPort, err := strconv.ParseUint(val[0], 10, 16)
+		if err != nil {
+			return nil, errors.Errorf("udp.local-port %q is not a port number (0 to 65535)", val[0])
+		}
+		boundAddress := net.UDPAddr{}
+		if localAddress != nil {
+			boundAddress = *localAddress
+		}
+		boundAddress.Port = int(localPort)
+		localAddress = &boundAddress
+	}
+
 	// Potentially resolve the ip address, if a hostname was provided
 	remoteAddress, err := net.ResolveUDPAddr("udp", remoteAddressString+":"+strconv.Itoa(remotePort))
 	if err != nil {

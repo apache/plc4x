@@ -222,6 +222,78 @@ func TestTransport_CreateTransportInstanceForLocalAddress(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "Create it with a local port",
+			args: args{
+				transportUrl: url.URL{Host: "127.0.0.1:123"},
+				options: map[string][]string{
+					"udp.local-port": {"4711"},
+				},
+			},
+			want: func() transports.TransportInstance {
+				udpAddr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", "127.0.0.1", 123))
+				assert.NoError(t, err)
+				ti := &TransportInstance{
+					transport:     NewTransport(),
+					LocalAddress:  &net.UDPAddr{Port: 4711},
+					RemoteAddress: udpAddr,
+					log:           log.Logger,
+				}
+				return ti
+			}(),
+		},
+		{
+			name: "Create it with a local port over the port of the local address",
+			args: args{
+				transportUrl: url.URL{Host: "127.0.0.1:123"},
+				options: map[string][]string{
+					"udp.local-port": {"0"},
+				},
+				localAddress: &net.UDPAddr{IP: net.IPv4zero, Port: 47808},
+			},
+			want: func() transports.TransportInstance {
+				udpAddr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", "127.0.0.1", 123))
+				assert.NoError(t, err)
+				ti := &TransportInstance{
+					transport:     NewTransport(),
+					LocalAddress:  &net.UDPAddr{IP: net.IPv4zero, Port: 0},
+					RemoteAddress: udpAddr,
+					log:           log.Logger,
+				}
+				return ti
+			}(),
+		},
+		{
+			name: "Create it with the local address of the driver when no local port is given",
+			args: args{
+				transportUrl: url.URL{Host: "127.0.0.1:123"},
+				options: map[string][]string{
+					"udp.local-port": {""},
+				},
+				localAddress: &net.UDPAddr{IP: net.IPv4zero, Port: 47808},
+			},
+			want: func() transports.TransportInstance {
+				udpAddr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", "127.0.0.1", 123))
+				assert.NoError(t, err)
+				ti := &TransportInstance{
+					transport:     NewTransport(),
+					LocalAddress:  &net.UDPAddr{IP: net.IPv4zero, Port: 47808},
+					RemoteAddress: udpAddr,
+					log:           log.Logger,
+				}
+				return ti
+			}(),
+		},
+		{
+			name: "Create it with a local port that is not a port",
+			args: args{
+				transportUrl: url.URL{Host: "127.0.0.1:123"},
+				options: map[string][]string{
+					"udp.local-port": {"65536"},
+				},
+			},
+			wantErr: true,
+		},
+		{
 			name: "Create it with unresolvable host",
 			args: args{
 				transportUrl: url.URL{Host: "plc4xhostnothere"},
@@ -237,7 +309,13 @@ func TestTransport_CreateTransportInstanceForLocalAddress(t *testing.T) {
 			m := Transport{
 				log: log.Logger,
 			}
+			var callersLocalAddress *net.UDPAddr
+			if tt.args.localAddress != nil {
+				copied := *tt.args.localAddress
+				callersLocalAddress = &copied
+			}
 			got, err := m.CreateTransportInstanceForLocalAddress(tt.args.transportUrl, tt.args.options, tt.args.localAddress)
+			assert.Equal(t, callersLocalAddress, tt.args.localAddress, "the caller's local address is left as it is")
 			if (err != nil) != tt.wantErr {
 				t.Errorf("CreateTransportInstanceForLocalAddress() error = %v, wantErr %v", err, tt.wantErr)
 				return

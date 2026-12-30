@@ -30,6 +30,7 @@ import "github.com/apache/plc4x/plc4go/spi/options"
 func init() {
 	options.RegisterTransportOptions(
 		"udp.so-reuse",
+		"udp.local-port",
 		// Injected by a driver rather than written by a user, so it carries no prefix.
 		"defaultUdpPort",
 	)
