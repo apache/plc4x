@@ -19,8 +19,8 @@
 
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
 what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
-`eip.options`; S7 its Java and Go code from `s7.options`, and ADS from `ads.options`; the other protocols and
-languages still declare their options by hand. This page describes
+`eip.options`; S7 its Java and Go code from `s7.options`, ADS from `ads.options`, and KNXnet/IP (`knxnet-ip`) from
+`knxnetip.options`; the other protocols and languages still declare their options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -335,7 +335,10 @@ The output flavor `configuration` of the Java language output. Each driver's cla
 `configurationPackages` option names for its code (default `org.apache.plc4x.java.<protocol>.configuration`);
 Modbus keeps its packages `...modbus.tcp.config`, `...rtu.config` and `...ascii.config`, so no class moves.
 The option `configurationClassNames` names a driver's configuration class where it is not `<Code>Configuration`:
-EtherNet/IP keeps `EIPConfiguration`, which its drivers `eip` and `logix` share. Drivers that name the same class in
+EtherNet/IP keeps `EIPConfiguration`, which its drivers `eip` and `logix` share, and KNXnet/IP keeps
+`KnxNetIpConfiguration` (its code `knxnet-ip` gives `KnxnetIp`). The option `configurationClassPrefixes` names the
+prefix of a driver's transport configuration classes and of its `<Prefix>Transports` class where it is not `<Code>`:
+KNXnet/IP keeps `KnxNetIpUdpTransportConfiguration`. Drivers that name the same class in
 the same package share it; it is generated once, and the generation fails when it would come out differently for one
 of them (an `override`, a deviation, another language list). Two more options keep the API of a hand-written class
 that had more than its options:
@@ -641,6 +644,18 @@ PLC4J fails every request at once with 0): PLC4Go refuses a value outside,
 PLC4J takes it and casts it to the field it travels in, or fails when that is written (the generated Java does not
 enforce ranges yet)
 | |both ignore |`big-endian` on `logix`: both drivers always speak little-endian there
+
+|KNXnet/IP |only Java |`knxproj-file-path`, `knxproj-password`: PLC4Go cannot read ETS project files (declared `not-in plc4go`)
+| |only Go |`buildingKey` (hex, the key a browse authenticates at a device with): its camel-case name is not one the
+format can declare, so `Configuration.go` reads it by hand; renaming it to `building-key` is open. `traceEnabled`, as
+in every PLC4Go driver
+| |aliases in Go |`connection-type` written as the layer's name (`TUNNEL_RAW`) or with spaces around it: kept by hand with a
+deprecation warning
+| |ranges |`group-address-num-levels` (1..3), `request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J
+takes it (the generated Java does not enforce ranges yet)
+| |aligned |`connection-type` is read in any case in both (PLC4J failed on lower case); `nat-mode`, which only PLC4Go
+had, is in PLC4J too; PLC4Go refuses values it used to replace by the default, and takes only `true`/`false` for
+`nat-mode`
 
 |ADS |aliases in Go |`sourceAmsNetId`, `sourceAmsPort`, `targetAmsNetId`, `targetAmsPort`, `requestTimeoutMs`,
 `loadSymbolAndDataTypeTables` (old camel-case names, which PLC4J never read): kept by hand in `Configuration.go`
