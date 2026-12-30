@@ -53,6 +53,15 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j UMAS: the data dictionary download requested and kept
+  every type definition the device declared. It now requests
+  at most 8192 and keeps at most 16 MiB of definitions with
+  262144 members, as plc4go does; past that the remaining types
+  are listed without members, as they are once resolving types
+  has taken 128 request timeouts. A new download replaces the
+  last one's types and symbols, concurrent browses download it
+  once, and a failed download is tried again.
+
 - plc4j UMAS: browsing listed every path through the struct
   types of the data dictionary, so structs holding several
   members of the next struct type, level after level, ran it
