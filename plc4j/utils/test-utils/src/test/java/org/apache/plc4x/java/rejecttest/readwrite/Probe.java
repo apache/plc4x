@@ -34,6 +34,8 @@ public class Probe implements Message {
     public static final byte THROWS_UNCHECKED = 0x02;
     public static final byte HANGS = 0x03;
     public static final byte OVERFLOWS_THE_STACK = 0x04;
+    /** Reads a second byte, and throws an unchecked exception when it is missing. */
+    public static final byte THROWS_UNCHECKED_WHEN_TRUNCATED = 0x05;
 
     public static Probe staticParse(ReadBuffer readBuffer) throws BufferException {
         byte behaviour = readBuffer.readBits(8)[0];
@@ -51,6 +53,12 @@ public class Probe implements Message {
                 throw new BufferException("interrupted");
             case OVERFLOWS_THE_STACK:
                 return recurse(0);
+            case THROWS_UNCHECKED_WHEN_TRUNCATED:
+                if (readBuffer.getRemainingBits() < 8) {
+                    throw new IllegalStateException("truncated");
+                }
+                readBuffer.readBits(8);
+                return new Probe();
             default:
                 throw new BufferException("unknown behaviour " + behaviour);
         }

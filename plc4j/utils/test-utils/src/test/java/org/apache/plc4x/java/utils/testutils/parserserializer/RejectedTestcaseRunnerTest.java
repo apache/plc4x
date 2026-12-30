@@ -131,6 +131,18 @@ class RejectedTestcaseRunnerTest {
     }
 
     @Test
+    void aTruncationThatThrowsAnUncheckedExceptionFails() throws Exception {
+        // The reflective parse call wraps the unchecked exception into a BufferException; the truncation
+        // runner looks through that as well.
+        DynamicTest test = new ParserTruncationTestsuiteRunner("/protocols/rejecttest/UncheckedWhenTruncated.xml")
+            .getTruncationTests().iterator().next();
+        ParserSerializerTestsuiteException failure = assertThrows(ParserSerializerTestsuiteException.class,
+            () -> test.getExecutable().execute());
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
+        assertTrue(failure.getMessage().contains("truncated to 1 of 2 bytes"), failure.getMessage());
+    }
+
+    @Test
     void parseFailureCauseKeepsAnExceptionThatWasNotWrapped() {
         org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException e =
             new org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException("plain");

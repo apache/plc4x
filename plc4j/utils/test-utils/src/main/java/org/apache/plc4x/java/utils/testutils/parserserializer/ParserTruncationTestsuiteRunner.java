@@ -129,7 +129,14 @@ public class ParserTruncationTestsuiteRunner extends XmlTestsuiteLoader {
             try {
                 messageInput.parse(readBuffer);
             } catch (BufferException e) {
-                // A message we cannot parse is allowed to be rejected.
+                // A message we cannot parse is allowed to be rejected - with a BufferException of the
+                // parser's own, not with one the reflective parse call wrapped around something else.
+                Throwable cause = parseFailureCause(e);
+                if (!(cause instanceof BufferException)) {
+                    throw new ParserSerializerTestsuiteException(String.format(
+                        "Parsing %s truncated to %d of %d bytes (%s) failed with %s",
+                        testcase.getName(), length, testcaseRaw.length, ENCODE_HEX(truncated), cause), cause);
+                }
             } catch (Exception | StackOverflowError e) {
                 throw new ParserSerializerTestsuiteException(String.format(
                     "Parsing %s truncated to %d of %d bytes (%s) failed with %s",
