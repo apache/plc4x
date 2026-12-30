@@ -71,6 +71,14 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: a request waited for its answer for as long as
+  the whole read, write or browse ran, and an answer that came
+  after that, or a Modbus error answer, closed the connection.
+  Each request now fails after request-timeout-ms (default 4000,
+  as in plc4j and plc4go), a late answer is dropped, a Modbus
+  error or a lost connection fails the request at once, and the
+  dictionary download is tried again by the next request.
+
 - plc4py UMAS: a connection string without a port failed with a
   NameError, and one with a unit_identifier option failed as
   well. The port defaults to 502 and the unit identifier is read

@@ -352,52 +352,57 @@ class UmasDevice:
             )
         return return_dict
 
-    async def _send_plc_ident(self, transport: Transport, loop: AbstractEventLoop):
-        message_future = loop.create_future()
+    async def _exchange(
+        self, transport: Transport, request_pdu, what: str, timed: bool = True
+    ) -> Any:
+        """Sends one request and returns the answer's item. A request the device does not
+        answer within the configured request timeout fails, and its answer is no longer
+        waited for, so a device that stops answering fails the requests one by one instead
+        of holding them (and the dictionary lock) forever.
 
-        request_pdu = UmasPDUPlcIdentRequestBuilder().build(0, -1)
-
+        The requests of the connect handshake pass timed=False: a device may take its time
+        to answer the first ones, UmasConnection.create bounds the whole handshake."""
+        message_future = asyncio.get_running_loop().create_future()
         protocol = transport.protocol
-        protocol.write_wait_for_response(
+        transaction_identifier = protocol.write_wait_for_response(
             request_pdu,
             transport,
             message_future,
         )
+        timeout_ms = self._configuration.request_timeout_ms
+        try:
+            if not timed:
+                return await message_future
+            return await asyncio.wait_for(message_future, timeout_ms / 1000)
+        except asyncio.TimeoutError:
+            raise PlcRuntimeException(
+                f"The device did not answer the {what} request within {timeout_ms} ms"
+            ) from None
+        finally:
+            protocol.forget(transaction_identifier)
 
-        await message_future
-        ident_result: UmasPDUPlcIdentResponse = message_future.result()
+    async def _send_plc_ident(self, transport: Transport, loop: AbstractEventLoop):
+        request_pdu = UmasPDUPlcIdentRequestBuilder().build(0, -1)
+
+        ident_result: UmasPDUPlcIdentResponse = await self._exchange(
+            transport, request_pdu, "PLC ident", timed=False
+        )
         self.memory_blocks = ident_result.memory_idents
 
     async def _send_init_comms(self, transport: Transport, loop: AbstractEventLoop):
-        message_future = loop.create_future()
-
         request_pdu = UmasInitCommsRequestBuilder(0).build(0, -1)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
+        init_result: UmasInitCommsResponse = await self._exchange(
+            transport, request_pdu, "init comms", timed=False
         )
-
-        await message_future
-        init_result: UmasInitCommsResponse = message_future.result()
         self.max_frame_size = init_result.max_frame_size
 
     async def _send_project_info(self, transport: Transport, loop: AbstractEventLoop):
-        message_future = loop.create_future()
-
         request_pdu = UmasPDUPlcStatusRequestBuilder().build(0, -1)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
+        project_info_result: UmasPDUPlcStatusResponse = await self._exchange(
+            transport, request_pdu, "project status"
         )
-
-        await message_future
-        project_info_result: UmasPDUPlcStatusResponse = message_future.result()
         if project_info_result.number_of_blocks > 3:
             self.project_crc = (
                 project_info_result.blocks[3] + project_info_result.blocks[4]
@@ -406,8 +411,6 @@ class UmasDevice:
     async def _send_read_memory_block(
         self, transport: Transport, loop: AbstractEventLoop
     ):
-        message_future = loop.create_future()
-
         request_pdu = UmasPDUReadMemoryBlockRequestBuilder(
             range=0,
             block_number=0x30,
@@ -416,15 +419,9 @@ class UmasDevice:
             unknown_object1=0,
         ).build(pairing_key=0, byte_length=0)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
+        memory_block_result: UmasPDUReadMemoryBlockResponse = await self._exchange(
+            transport, request_pdu, "memory block read"
         )
-
-        await message_future
-        memory_block_result: UmasPDUReadMemoryBlockResponse = message_future.result()
         read_buffer = ReadBufferByteBased(
             bytearray(memory_block_result.block),
             ByteOrder.LITTLE_ENDIAN,
@@ -441,8 +438,6 @@ class UmasDevice:
         loop: AbstractEventLoop,
         offset: int = 0x0000,
     ):
-        message_future = loop.create_future()
-
         request_pdu = UmasPDUReadUnlocatedVariableNamesRequestBuilder(
             record_type=0xDD03,
             block_no=offset,
@@ -451,16 +446,8 @@ class UmasDevice:
             hardware_id=self.hardware_id,
         ).build(0, 0)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
-        )
-
-        await message_future
-        data_type_response: UmasPDUReadUnlocatedVariableResponse = (
-            message_future.result()
+        data_type_response: UmasPDUReadUnlocatedVariableResponse = await self._exchange(
+            transport, request_pdu, "datatype dictionary page"
         )
         read_buffer = ReadBufferByteBased(
             bytearray(data_type_response.block), ByteOrder.LITTLE_ENDIAN
@@ -475,8 +462,6 @@ class UmasDevice:
         index: int,
         data_type_name: str,
     ):
-        message_future = loop.create_future()
-
         request_pdu = UmasPDUReadUnlocatedVariableNamesRequestBuilder(
             record_type=0xDD02,
             block_no=index,
@@ -485,16 +470,8 @@ class UmasDevice:
             hardware_id=self.hardware_id,
         ).build(0, 0)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
-        )
-
-        await message_future
-        data_type_response: UmasPDUReadUnlocatedVariableResponse = (
-            message_future.result()
+        data_type_response: UmasPDUReadUnlocatedVariableResponse = await self._exchange(
+            transport, request_pdu, "type definition"
         )
         read_buffer = ReadBufferByteBased(
             bytearray(data_type_response.block), ByteOrder.LITTLE_ENDIAN
@@ -508,8 +485,6 @@ class UmasDevice:
         loop: AbstractEventLoop,
         offset: int = 0x0000,
     ):
-        message_future = loop.create_future()
-
         request_pdu = UmasPDUReadUnlocatedVariableNamesRequestBuilder(
             record_type=0xDD02,
             block_no=0xFFFF,
@@ -518,16 +493,8 @@ class UmasDevice:
             hardware_id=self.hardware_id,
         ).build(0, 0)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
-        )
-
-        await message_future
         variable_name_response: UmasPDUReadUnlocatedVariableResponse = (
-            message_future.result()
+            await self._exchange(transport, request_pdu, "symbol table page")
         )
         read_buffer = ReadBufferByteBased(
             bytearray(variable_name_response.block), ByteOrder.LITTLE_ENDIAN
@@ -547,8 +514,6 @@ class UmasDevice:
         request,
         sorted_tags,
     ):
-        message_future = loop.create_future()
-
         sorted_variable_list: List[VariableReadRequestReference] = [
             variable_reference[1] for variable_reference in sorted_tags
         ]
@@ -558,15 +523,9 @@ class UmasDevice:
             variables=sorted_variable_list,
         ).build(0, 0)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
+        variable_name_response: UmasPDUReadVariableResponse = await self._exchange(
+            transport, request_pdu, "variable read"
         )
-
-        await message_future
-        variable_name_response: UmasPDUReadVariableResponse = message_future.result()
         read_buffer = ReadBufferByteBased(
             bytearray(variable_name_response.block), ByteOrder.LITTLE_ENDIAN
         )
@@ -601,8 +560,6 @@ class UmasDevice:
         request,
         sorted_tags,
     ):
-        message_future = loop.create_future()
-
         sorted_variable_list: List[VariableWriteRequestReference] = [
             variable_reference[1] for variable_reference in sorted_tags
         ]
@@ -612,15 +569,9 @@ class UmasDevice:
             variables=sorted_variable_list,
         ).build(0, 0)
 
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            request_pdu,
-            transport,
-            message_future,
+        variable_name_response: UmasPDUWriteVariableResponse = await self._exchange(
+            transport, request_pdu, "variable write"
         )
-
-        await message_future
-        variable_name_response: UmasPDUWriteVariableResponse = message_future.result()
 
         values: Dict[str, ResponseItem[PlcValue]] = {}
         for key, tag in sorted_tags:

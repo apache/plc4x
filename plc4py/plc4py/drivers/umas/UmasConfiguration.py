@@ -19,6 +19,10 @@
 from plc4py.protocols.umas.readwrite.Constants import Constants
 from plc4py.spi.configuration.PlcConfiguration import PlcConfiguration
 
+# How long one request waits for its answer, in milliseconds: plc4j's and plc4go's default
+# for the same request-timeout-ms option.
+DEFAULT_REQUEST_TIMEOUT_MS = 4000
+
 
 class UmasConfiguration(PlcConfiguration):
     """
@@ -35,3 +39,13 @@ class UmasConfiguration(PlcConfiguration):
             self.port = Constants.UMAS_TCP_DEFAULT_PORT
 
         self.unit_identifier = int(self.parameters.get("unit_identifier", 1))
+
+        timeout = self.parameters.get("request-timeout-ms", DEFAULT_REQUEST_TIMEOUT_MS)
+        try:
+            self.request_timeout_ms = int(timeout)
+        except ValueError:
+            raise ValueError(
+                f"request-timeout-ms must be a number of milliseconds, not {timeout!r}"
+            ) from None
+        if self.request_timeout_ms <= 0:
+            raise ValueError("request-timeout-ms must be greater than zero")

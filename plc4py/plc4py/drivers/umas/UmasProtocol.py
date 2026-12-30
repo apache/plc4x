@@ -21,6 +21,7 @@ from asyncio import Future
 from dataclasses import dataclass, field
 from typing import Awaitable, Dict, Tuple
 
+from plc4py.api.exceptions.exceptions import PlcRuntimeException
 from plc4py.protocols.umas.readwrite.ModbusPDU import ModbusPDU
 from plc4py.protocols.umas.readwrite.ModbusTcpADU import ModbusTcpADU
 from plc4py.protocols.umas.readwrite.UmasPDU import UmasPDU, UmasPDUBuilder
@@ -45,27 +46,46 @@ class UmasProtocol(Plc4xBaseProtocol):
             bytearray(data), byte_order=ByteOrder.BIG_ENDIAN
         )
         adu: ModbusTcpADU = ModbusTcpADU.static_parse(read_buffer)
-        if adu.transaction_identifier in self.messages:
-            read_buffer = ReadBufferByteBased(
-                bytearray(adu.pdu_array), byte_order=ByteOrder.LITTLE_ENDIAN
+        message = self.messages.pop(adu.transaction_identifier, None)
+        if message is None:
+            # Most likely the answer to a request which timed out before it came.
+            logging.warning(
+                "Dropping an answer to transaction %d, which is not waited for",
+                adu.transaction_identifier,
             )
+            return
+        umas_request_function_key, message_future = message
+        if message_future.done():
+            return
+        read_buffer = ReadBufferByteBased(
+            bytearray(adu.pdu_array), byte_order=ByteOrder.LITTLE_ENDIAN
+        )
+        try:
             pdu: ModbusPDU = ModbusPDU.static_parse(
                 read_buffer,
-                umas_request_function_key=self.messages[adu.transaction_identifier][0],
+                umas_request_function_key=umas_request_function_key,
                 byte_length=len(adu.pdu_array) - 1,
             )
-            if isinstance(pdu, UmasPDU):
-                self.messages[adu.transaction_identifier][1].set_result(pdu.item)
-            else:
-                logging.error("Modbus Error Message Received")
-                self.close()
+        except Exception as e:
+            # The request fails with the reason now rather than with a timeout later.
+            message_future.set_exception(e)
+            return
+        if isinstance(pdu, UmasPDU):
+            message_future.set_result(pdu.item)
         else:
-            logging.error("Unsolicited message returned")
-            self.close()
+            message_future.set_exception(
+                PlcRuntimeException(
+                    f"The device answered transaction {adu.transaction_identifier} "
+                    f"with a Modbus error: {pdu}"
+                )
+            )
 
     def write_wait_for_response(
         self, umas_pdu_item: UmasPDUItem, transport, message_future
-    ):
+    ) -> int:
+        """Writes a request to the wire and records its transaction identifier, so that
+        its answer completes message_future. Returns the transaction identifier, which
+        the caller passes to forget once it stops waiting."""
         pdu = UmasPDUBuilder(umas_pdu_item).build(umas_pdu_item.umas_function_key, 0)
 
         write_buffer = WriteBufferByteBased(
@@ -84,16 +104,28 @@ class UmasProtocol(Plc4xBaseProtocol):
         )
         adu.serialize(adu_write_buffer)
 
-        """Writes a message to the wire and records the identifier to identify and route the response"""
         self.messages[adu.transaction_identifier] = (
             pdu.umas_request_function_key,
             message_future,
         )
         transport.write(adu_write_buffer.get_bytes())
+        return adu.transaction_identifier
+
+    def forget(self, transaction_identifier: int) -> None:
+        """Stops waiting for the answer to a transaction, e.g. once it timed out."""
+        self.messages.pop(transaction_identifier, None)
+
+    def connection_lost(self, exc) -> None:
+        """Fails the requests still waiting: no answer comes over a lost connection."""
+        self.close()
+        super().connection_lost(exc)
 
     def close(self):
-        """Clean up the message which didn't receive a response"""
-        for key, message in self.messages.items:
+        """Fails the requests which didn't receive an answer"""
+        for key, (_, message_future) in self.messages.items():
             logging.debug("Removing un-replied message with identifier " + str(key))
-            message.set_result(None)
-        self.messages = None
+            if not message_future.done():
+                message_future.set_exception(
+                    PlcRuntimeException("The UMAS connection was closed")
+                )
+        self.messages = {}
