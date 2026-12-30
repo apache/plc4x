@@ -122,13 +122,16 @@ namespace org.apache.plc4net.drivers.s7.test
         public static byte[] WriteAck(ushort reference, params byte[] returnCodes)
             => Dt(AckData(reference, new byte[] { 0x05, (byte)returnCodes.Length }, returnCodes));
 
-        /// <summary>A Setup Communication request as the driver sends it, for the given PDU length.</summary>
-        public static byte[] SetupRequest(ushort reference, ushort pduLength)
+        /// <summary>
+        /// A Setup Communication request as the driver sends it, for the given PDU length and the jobs the driver
+        /// takes and gives (max-amq-caller and max-amq-callee: 8 and 8 by default).
+        /// </summary>
+        public static byte[] SetupRequest(ushort reference, ushort pduLength, ushort maxAmqCaller = 8, ushort maxAmqCallee = 8)
             => Dt(Job(reference,
                 new byte[]
                 {
                     0xF0, 0x00,
-                    0x00, 0x08, 0x00, 0x08, // the jobs the driver takes and gives: 8 and 8
+                    (byte)(maxAmqCaller >> 8), (byte)maxAmqCaller, (byte)(maxAmqCallee >> 8), (byte)maxAmqCallee,
                     (byte)(pduLength >> 8), (byte)pduLength,
                 },
                 Array.Empty<byte>()));

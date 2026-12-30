@@ -135,6 +135,29 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Fact]
+        public void A_PDU_length_and_job_counts_of_0_are_asked_for_and_the_CPU_s_PDU_length_is_taken()
+        {
+            // plc4go and plc4j accept 0 for the three (s7.options: range 0..65535); plc4j, which asks for pdu-size
+            // as plc4net does, takes the length the CPU grants.
+            var transport = Ready(240);
+
+            var connection = Connect(transport, S7Uri + "&pdu-size=0&max-amq-caller=0&max-amq-callee=0");
+
+            Assert.Equal(S7Frames.SetupRequest(1, 0, 0, 0), Frames(transport.GetAllWrittenData())[1]);
+            Assert.Equal(240, connection.NegotiatedPduLength);
+        }
+
+        [Fact]
+        public void The_job_counts_that_are_asked_for_come_from_the_connection_string()
+        {
+            var transport = Ready(240);
+
+            Connect(transport, S7Uri + "&max-amq-caller=65535&max-amq-callee=3");
+
+            Assert.Equal(S7Frames.SetupRequest(1, 1024, 65535, 3), Frames(transport.GetAllWrittenData())[1]);
+        }
+
+        [Fact]
         public void Connect_rejects_a_PDU_length_larger_than_the_requested_limit()
         {
             var transport = Ready(1025);
@@ -194,10 +217,9 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("cotp.local-device-group=0x03")]
         [InlineData("cotp.remote-device-group=1")]
         [InlineData("cotp.remote-device-group=%20OS")]
-        [InlineData("pdu-size=0")]
         [InlineData("pdu-size=70000")]
-        [InlineData("max-amq-caller=0")]
         [InlineData("max-amq-callee=many")]
+        [InlineData("max-amq-callee=65536")]
         [InlineData("read-timeout-ms=0")]
         [InlineData("read-timeout-ms=soon")]
         // strconv.ParseInt / ParseUint, as plc4go parses them: no blanks, no sign on an unsigned number

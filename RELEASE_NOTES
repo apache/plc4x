@@ -398,6 +398,13 @@ Bug Fixes
   rack above 15 reaches the device group's byte); a rack or slot
   outside 0 to 15 was refused.
 
+- plc4net S7: pdu-size, max-amq-caller and max-amq-callee accept
+  0, as in plc4j and plc4go (0 was refused). The values are sent
+  in Setup Communication as they are; with pdu-size=0 the PDU
+  length the CPU grants is taken, as in plc4j. Until the CPU
+  answers, a message of up to 240 bytes is accepted also when
+  pdu-size is smaller.
+
 - plc4net transports: their options have the names, prefix,
   values and defaults of plc4go and plc4j. An option is written
   with the code of the transport in use as its prefix and is not

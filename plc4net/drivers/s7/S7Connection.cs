@@ -83,6 +83,9 @@ namespace org.apache.plc4net.drivers.s7
         private const int DefaultPduSize = 1024;
         private const int DefaultMaxAmq = 8;
 
+        // The smallest PDU length S7 CPUs negotiate (S7-200, LOGO and the smallest S7-300), plc4j's MIN_PDU_SIZE.
+        private const int MinimumPduSize = 240;
+
         // The device groups of plc4j's DeviceGroup: PG_OR_PC = 0x01, OS = 0x02, OTHERS = 0x03.
         private const int DefaultLocalDeviceGroup = 0x03;
         private const int DefaultRemoteDeviceGroup = 0x01;
@@ -148,13 +151,16 @@ namespace org.apache.plc4net.drivers.s7
             _localDeviceGroup = DeviceGroupParameter(connectionString, "cotp.local-device-group", DefaultLocalDeviceGroup);
             _remoteTsap = TsapParameter(connectionString, "cotp.remote-tsap");
             _localTsap = TsapParameter(connectionString, "cotp.local-tsap");
-            _requestedPduSize = NumberParameter(connectionString, "pdu-size", DefaultPduSize, 1, ushort.MaxValue);
-            _maxAmqCaller = NumberParameter(connectionString, "max-amq-caller", DefaultMaxAmq, 1, ushort.MaxValue);
-            _maxAmqCallee = NumberParameter(connectionString, "max-amq-callee", DefaultMaxAmq, 1, ushort.MaxValue);
+            _requestedPduSize = NumberParameter(connectionString, "pdu-size", DefaultPduSize, 0, ushort.MaxValue);
+            _maxAmqCaller = NumberParameter(connectionString, "max-amq-caller", DefaultMaxAmq, 0, ushort.MaxValue);
+            _maxAmqCallee = NumberParameter(connectionString, "max-amq-callee", DefaultMaxAmq, 0, ushort.MaxValue);
             _readTimeoutMs = NumberParameter(connectionString, "read-timeout-ms", DefaultReadTimeoutMs, 1, int.MaxValue);
             _pingTag = S7Tag.Parse(connectionString.GetParameter("ping-address") ?? "%M0:BYTE");
 
-            _codec = new S7MessageCodec(transport, OnMessage, _requestedPduSize);
+            // Until Setup Communication is answered, the codec takes messages up to the requested PDU length, and
+            // at least up to the smallest one a CPU grants: a pdu-size of 0 (or below what the answer to Setup
+            // Communication takes) would drop that answer.
+            _codec = new S7MessageCodec(transport, OnMessage, Math.Max(_requestedPduSize, MinimumPduSize));
             var subscriptionInterval = NumberParameter(connectionString,
                 "subscription-polling-interval-ms", 1000, 1, int.MaxValue);
             _subscriptions = new PollingSubscriptionManager(this, Parse,
@@ -317,7 +323,8 @@ namespace org.apache.plc4net.drivers.s7
                 throw new PlcConnectionException("The answer to S7 Setup Communication carried no setup parameter.");
             }
 
-            if (setup.PduLength == 0 || setup.PduLength > _requestedPduSize)
+            // A pdu-size of 0 asks for no limit of this side, as in plc4j: the CPU's length is taken.
+            if (setup.PduLength == 0 || (_requestedPduSize > 0 && setup.PduLength > _requestedPduSize))
             {
                 throw new PlcConnectionException(
                     $"S7 Setup Communication returned an invalid PDU length {setup.PduLength}; " +
