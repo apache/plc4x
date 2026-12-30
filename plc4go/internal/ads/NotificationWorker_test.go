@@ -50,7 +50,6 @@ func notificationFrame(t *testing.T, handle uint32, data []byte) []byte {
 // panic. The worker that hands out the notifications must survive it: the notifications of every
 // other subscription of the connection keep arriving.
 func TestIncomingMessageWorker_survivesAConsumerThatPanics(t *testing.T) {
-	t.Skip("fails until the fix lands: the recover of startIncomingMessageWorker is outside its loop, so one panicking consumer ends the worker for good")
 	connection := tablelessConnection(t, &tablelessDevice{})
 	transportInstance := connection.messageCodec.(spi.TransportInstanceExposer).GetTransportInstance().(*test.TransportInstance)
 
@@ -88,7 +87,6 @@ func TestIncomingMessageWorker_survivesAConsumerThatPanics(t *testing.T) {
 // is still registering its consumers on the handle it got back. Registering a consumer and handing
 // out a notification at the same time must be safe. This test fails under -race only.
 func TestSubscriptionHandle_registeringWhileNotificationsArriveIsSafe(t *testing.T) {
-	t.Skip("fails until the fix lands: AdsSubscriptionHandle.consumers is appended to by Register and read by PublishPlcValue without a lock (fails under -race)")
 	connection := &Connection{subscriptions: map[uint32]apiModel.PlcSubscriptionHandle{}}
 	handle := model.NewAdsSubscriptionHandle(connection, "value", model.DirectPlcTag{
 		DataType: SynthesizePrimitiveType("INT"),

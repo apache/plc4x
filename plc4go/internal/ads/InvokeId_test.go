@@ -32,7 +32,6 @@ import (
 // handed the other's answer.
 // The overlap needs callers to cross the wrap at the same moment, so it is tried many times.
 func TestGetInvokeId_concurrentRequestsGetDistinctIdsAcrossTheWrap(t *testing.T) {
-	t.Skip("fails until the fix lands: getInvokeId wraps with a separate Store after the Add, so callers crossing 255 together all get 1")
 	const callers = 64
 	for round := range 300000 {
 		driverContext := &DriverContext{}

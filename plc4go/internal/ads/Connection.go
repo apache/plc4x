@@ -470,32 +470,34 @@ func parseSymbolTable(ctx context.Context, data []byte, numSymbols uint32) (map[
 func (m *Connection) startIncomingMessageWorker() {
 	defaultIncomingMessageChannel := m.messageCodec.GetDefaultIncomingMessageChannel()
 	m.wg.Go(func() {
-		defer func() {
-			if err := recover(); err != nil {
-				m.log.Error().
-					Str("stack", string(debug.Stack())).
-					Interface("err", err).
-					Msg("panic-ed")
-			}
-		}()
 		for message := range defaultIncomingMessageChannel {
-			switch message.(type) {
-			case readWriteModel.AmsTCPPacket:
-				amsTCPPacket := message.(readWriteModel.AmsTCPPacket)
-				switch amsTCPPacket.GetUserdata().(type) {
-				// Forward all device notification requests to the subscriber component.
-				case readWriteModel.AdsDeviceNotificationRequest:
-					m.handleIncomingDeviceNotificationRequest(
-						amsTCPPacket.GetUserdata().(readWriteModel.AdsDeviceNotificationRequest))
-				default:
-					m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
-				}
-			default:
-				m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
-			}
+			m.handleIncomingMessage(message)
 		}
 		m.log.Info().Msg("Done waiting for messages ...")
 	})
+}
+
+func (m *Connection) handleIncomingMessage(message spi.Message) {
+	defer func() {
+		if err := recover(); err != nil {
+			m.log.Error().
+				Str("stack", string(debug.Stack())).
+				Interface("err", err).
+				Msg("panic-ed")
+		}
+	}()
+	switch amsTCPPacket := message.(type) {
+	case readWriteModel.AmsTCPPacket:
+		switch notification := amsTCPPacket.GetUserdata().(type) {
+		// Forward all device notification requests to the subscriber component.
+		case readWriteModel.AdsDeviceNotificationRequest:
+			m.handleIncomingDeviceNotificationRequest(notification)
+		default:
+			m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
+		}
+	default:
+		m.log.Warn().Interface("message", message).Msg("Got unexpected type of incoming ADS message")
+	}
 }
 
 // directTagFor returns a request tag as a fully usable direct tag: symbolic tags are

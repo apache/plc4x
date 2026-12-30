@@ -104,7 +104,6 @@ func refusingConnection(t *testing.T) *Connection {
 
 // A write the device refuses with an ADS result other than OK is not reported as written.
 func TestSingleWrite_aRefusedWriteIsNotReportedAsOk(t *testing.T) {
-	t.Skip("fails until the fix lands: singleWrite checks the AMS error code, which is always 0 here, and never the ADS result")
 	connection := refusingConnection(t)
 	// The request is put together by hand: the value handler cannot resolve a direct address
 	// without the tables, which is not what this test is about.
@@ -127,7 +126,6 @@ func TestSingleWrite_aRefusedWriteIsNotReportedAsOk(t *testing.T) {
 // A read the device refuses with an ADS result other than OK is not reported as a good value, also
 // when the answer carries bytes.
 func TestSingleRead_aRefusedReadIsNotReportedAsOk(t *testing.T) {
-	t.Skip("fails until the fix lands: singleRead never checks the ADS result and decodes whatever data the answer carries")
 	connection := refusingConnection(t)
 
 	result := readTag(t, connection, "0x4020/0:INT")

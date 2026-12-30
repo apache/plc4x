@@ -92,13 +92,21 @@ func (m *Connection) singleRead(ctx context.Context, readRequest apiModel.PlcRea
 			return
 		}
 
-		if response.GetErrorCode() != 0x00000000 {
-			// TODO: Handle this ...
+		responseCodes := map[string]apiModel.PlcResponseCode{}
+		plcValues := map[string]apiValues.PlcValue{}
+		if response.GetErrorCode() != 0x00000000 || response.GetResult() != driverModel.ReturnCode_OK {
+			for _, tagName := range readRequest.GetTagNames() {
+				responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_ERROR
+			}
+			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
+				readRequest,
+				spiModel.NewDefaultPlcReadResponse(readRequest, responseCodes, plcValues),
+				nil,
+			))
+			return
 		}
 
 		rb := utils.NewReadBufferByteBased(response.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
-		responseCodes := map[string]apiModel.PlcResponseCode{}
-		plcValues := map[string]apiValues.PlcValue{}
 		for _, tagName := range readRequest.GetTagNames() {
 			m.log.Debug().Str("tagName", tagName).Msg("get a tag from request with name")
 			// Try to parse the value
@@ -152,6 +160,14 @@ func (m *Connection) multiRead(ctx context.Context, readRequest apiModel.PlcRead
 			readRequest,
 			nil,
 			errors.Wrap(err, "error executing multi-item read request"),
+		))
+		return
+	}
+	if response.GetErrorCode() != 0x00000000 || response.GetResult() != driverModel.ReturnCode_OK {
+		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
+			readRequest,
+			nil,
+			fmt.Errorf("got return result %s (error code %#x) from remote", response.GetResult().String(), response.GetErrorCode()),
 		))
 		return
 	}

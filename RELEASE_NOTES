@@ -527,6 +527,22 @@ Bug Fixes
 - plc4go EIP, Logix: requests queued in the transaction manager
   end with an error when the manager closes instead of waiting
   indefinitely.
+- plc4go ADS: single-tag reads and writes check the ADS response
+  result in addition to the AMS error code and report refused
+  operations as REMOTE_ERROR instead of OK; multi-item reads also
+  check the outer ADS result.
+- plc4go ADS: a canceled discovery returns promptly instead of
+  sleeping 10 seconds and always closes its UDP sockets so receive
+  workers exit and Close does not hang.
+- plc4go ADS: notification delivery recovers per message and per
+  consumer so a panicking consumer does not end the notification
+  worker, and consumer registration is synchronized with
+  notification delivery.
+- plc4go ADS: invoke identifiers wrap atomically across 255, so
+  concurrent requests no longer receive duplicate invoke ids.
+- plc4go ADS: WriteRequestBuilder resolves primitive types for
+  direct addresses (such as 0x4020/0:INT) when symbol and data-type
+  tables were not loaded instead of panicking on a nil DataType.
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.

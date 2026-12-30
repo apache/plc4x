@@ -95,13 +95,8 @@ func (m *Connection) singleWrite(ctx context.Context, writeRequest apiModel.PlcW
 			return
 		}
 
-		if response.GetErrorCode() != 0x00000000 {
-			// TODO: Handle this ...
-		}
-
 		responseCodes := map[string]apiModel.PlcResponseCode{}
-		if response.GetErrorCode() != 0x00000000 {
-			// TODO: Correctly handle this.
+		if response.GetErrorCode() != 0x00000000 || response.GetResult() != driverModel.ReturnCode_OK {
 			responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_ERROR
 		} else {
 			responseCodes[tagName] = apiModel.PlcResponseCode_OK

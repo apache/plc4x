@@ -309,10 +309,14 @@ func (m *DriverContext) getArrayInfoForDataTypeTableEntry(entry driverModel.AdsD
 
 func (m *DriverContext) getInvokeId() uint32 {
 	// Calculate a new transaction identifier
-	transactionIdentifier := atomic.AddUint32(&m.invokeId, 1)
-	if transactionIdentifier > math.MaxUint8 {
-		transactionIdentifier = 1
-		atomic.StoreUint32(&m.invokeId, 1)
+	for {
+		current := atomic.LoadUint32(&m.invokeId)
+		next := current + 1
+		if next > math.MaxUint8 {
+			next = 1
+		}
+		if atomic.CompareAndSwapUint32(&m.invokeId, current, next) {
+			return next
+		}
 	}
-	return transactionIdentifier
 }

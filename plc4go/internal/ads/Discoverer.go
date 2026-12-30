@@ -151,6 +151,18 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Set up a listening socket on all devices for processing the responses to any search requests
 
+	// Always close every socket opened below, also when ctx is canceled or a later socket fails
+	// to open, so the receive workers unblock from ReadFromUDP and exit.
+	defer func() {
+		for _, discoveryItem := range discoveryItems {
+			if discoveryItem.socket != nil {
+				if err := discoveryItem.socket.Close(); err != nil {
+					d.log.Debug().Err(err).Msg("errored")
+				}
+			}
+		}
+	}()
+
 	// Open a listening udp socket for each of the discoveryItems
 	for _, discoveryItem := range discoveryItems {
 		if err := ctx.Err(); err != nil {
@@ -198,19 +210,6 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 			}
 		})
 	}
-	defer func() {
-		for _, discoveryItem := range discoveryItems {
-			if err := ctx.Err(); err != nil {
-				d.log.Debug().Err(err).Msg("ending")
-				return
-			}
-			if discoveryItem.socket != nil {
-				if err := discoveryItem.socket.Close(); err != nil {
-					d.log.Debug().Err(err).Msg("errored")
-				}
-			}
-		}
-	}()
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Send out search requests on all selected interfaces
@@ -258,8 +257,14 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 		}
 	}
 
-	time.Sleep(time.Second * 10)
-	return nil
+	timer := time.NewTimer(time.Second * 10)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // handleDiscoveryResponse processes a single discovery response datagram. It contains

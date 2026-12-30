@@ -20,6 +20,9 @@
 package model
 
 import (
+	"runtime/debug"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -37,10 +40,11 @@ type AdsSubscriptionHandle struct {
 	// DefaultPlcUnsubscriptionRequest, which finds the subscriber through it.
 	*spiModel.DefaultPlcSubscriptionHandle `ignore:"true"`
 
-	subscriber spi.PlcSubscriber
-	tagName    string
-	directTag  DirectPlcTag
-	consumers  []apiModel.PlcSubscriptionEventConsumer
+	subscriber     spi.PlcSubscriber
+	tagName        string
+	directTag      DirectPlcTag
+	consumers      []apiModel.PlcSubscriptionEventConsumer
+	consumersMutex sync.RWMutex `ignore:"true"`
 
 	log      zerolog.Logger       `ignore:"true"`
 	_options []options.WithOption // Used to pass them downstream
@@ -61,11 +65,15 @@ func NewAdsSubscriptionHandle(subscriber spi.PlcSubscriber, tagName string, dire
 }
 
 func (t *AdsSubscriptionHandle) Register(consumer apiModel.PlcSubscriptionEventConsumer) apiModel.PlcConsumerRegistration {
+	t.consumersMutex.Lock()
 	t.consumers = append(t.consumers, consumer)
+	t.consumersMutex.Unlock()
 	return spiModel.NewDefaultPlcConsumerRegistration(t.subscriber, consumer, t)
 }
 
 func (t *AdsSubscriptionHandle) GetNumConsumers() int {
+	t.consumersMutex.RLock()
+	defer t.consumersMutex.RUnlock()
 	return len(t.consumers)
 }
 
@@ -82,7 +90,23 @@ func (t *AdsSubscriptionHandle) PublishPlcValue(value apiValues.PlcValue) {
 		map[string]apiValues.PlcValue{t.tagName: value},
 		append(t._options, options.WithCustomLogger(t.log))...,
 	)
-	for _, consumer := range t.consumers {
-		consumer(&event)
+	t.consumersMutex.RLock()
+	consumers := slices.Clone(t.consumers)
+	t.consumersMutex.RUnlock()
+	for _, consumer := range consumers {
+		t.invokeConsumer(consumer, &event)
 	}
+}
+
+func (t *AdsSubscriptionHandle) invokeConsumer(consumer apiModel.PlcSubscriptionEventConsumer, event apiModel.PlcSubscriptionEvent) {
+	defer func() {
+		if err := recover(); err != nil {
+			t.log.Error().
+				Str("stack", string(debug.Stack())).
+				Interface("err", err).
+				Str("tagName", t.tagName).
+				Msg("subscription consumer panic-ed")
+		}
+	}()
+	consumer(event)
 }

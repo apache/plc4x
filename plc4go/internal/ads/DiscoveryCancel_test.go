@@ -48,7 +48,6 @@ func hasNonLoopbackIPv4(t *testing.T) bool {
 // A discovery whose context ends returns soon after, and closes the sockets it listens on: its
 // receive workers end, so closing the discoverer does not wait for them forever.
 func TestDiscover_aCanceledDiscoveryReleasesItsSocketsAndWorkers(t *testing.T) {
-	t.Skip("fails until the fix lands: Discover sleeps 10 s regardless of the context, and its deferred cleanup skips closing the sockets once the context ended, so the receive workers block in ReadFromUDP and Close waits forever")
 	if !hasNonLoopbackIPv4(t) {
 		t.Skip("needs a network interface with an IPv4 address that is not loopback")
 	}

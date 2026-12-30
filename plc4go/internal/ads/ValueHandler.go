@@ -61,19 +61,59 @@ func (t ValueHandler) NewPlcValue(tag apiModel.PlcTag, value any) (apiValues.Plc
 func (t ValueHandler) parseType(tag apiModel.PlcTag, value any) (apiValues.PlcValue, error) {
 	// Resolve the symbolic tag to a direct tag, that has all the important information.
 	var directTag model.DirectPlcTag
-	switch tag.(type) {
+	switch typedTag := tag.(type) {
 	case model.SymbolicPlcTag:
-		symbolicTag := tag.(model.SymbolicPlcTag)
-		directTagPointer, err := t.driverContext.getDirectTagForSymbolTag(symbolicTag)
+		if t.driverContext == nil {
+			return nil, fmt.Errorf("couldn't resolve address %s without a driver context", typedTag.SymbolicAddress)
+		}
+		directTagPointer, err := t.driverContext.getDirectTagForSymbolTag(typedTag)
 		if err != nil {
-			return nil, fmt.Errorf("couldn't resolve address %s to a valid tag on the PLC", symbolicTag.SymbolicAddress)
+			return nil, fmt.Errorf("couldn't resolve address %s to a valid tag on the PLC", typedTag.SymbolicAddress)
+		}
+		directTag = *directTagPointer
+	case *model.SymbolicPlcTag:
+		if t.driverContext == nil {
+			return nil, fmt.Errorf("couldn't resolve address %s without a driver context", typedTag.SymbolicAddress)
+		}
+		directTagPointer, err := t.driverContext.getDirectTagForSymbolTag(*typedTag)
+		if err != nil {
+			return nil, fmt.Errorf("couldn't resolve address %s to a valid tag on the PLC", typedTag.SymbolicAddress)
 		}
 		directTag = *directTagPointer
 	case model.DirectPlcTag:
-		directTag = tag.(model.DirectPlcTag)
+		directTag = typedTag
+	case *model.DirectPlcTag:
+		directTag = *typedTag
+	default:
+		return nil, fmt.Errorf("unsupported tag type %T", tag)
 	}
 
-	return t.AdsParseType(directTag.DataType, directTag.DataType.GetArrayInfo(), value)
+	if directTag.DataType == nil {
+		typeName := directTag.ValueType.String()
+		if (directTag.ValueType == apiValues.STRING || directTag.ValueType == apiValues.WSTRING) && directTag.StringLength > 0 {
+			typeName = fmt.Sprintf("%s(%d)", typeName, directTag.StringLength)
+		}
+		if t.driverContext != nil {
+			if dataType, ok := t.driverContext.lookupDataType(typeName); ok {
+				directTag.DataType = dataType
+			}
+		}
+		if directTag.DataType == nil {
+			directTag.DataType = SynthesizePrimitiveType(typeName)
+		}
+		if directTag.DataType == nil {
+			return nil, fmt.Errorf("no entry for data type %s in the data type table", typeName)
+		}
+	}
+
+	arrayInfo := directTag.DataType.GetArrayInfo()
+	if len(arrayInfo) == 0 && len(directTag.GetArrayInfo()) > 0 {
+		for _, dim := range directTag.GetArrayInfo() {
+			arrayInfo = append(arrayInfo, readWriteModel.NewAdsDataTypeArrayInfo(uint32(dim.GetLowerBound()), dim.GetSize()))
+		}
+	}
+
+	return t.AdsParseType(directTag.DataType, arrayInfo, value)
 }
 
 func (t ValueHandler) AdsParseType(datatype readWriteModel.AdsDataTypeTableEntry, arrayInfo []readWriteModel.AdsDataTypeArrayInfo, value any) (apiValues.PlcValue, error) {
@@ -180,6 +220,14 @@ func (t ValueHandler) AdsParseStructType(dataType readWriteModel.AdsDataTypeTabl
 
 func (t ValueHandler) AdsParseSimpleType(dataType readWriteModel.AdsDataTypeTableEntry, value any) (apiValues.PlcValue, error) {
 	// Get the PlcValue type for this ads-datatype.
-	plcValueType := t.driverContext.getDataTypeForDataTypeTableEntry(dataType)
+	var plcValueType apiValues.PlcValueType
+	if t.driverContext != nil {
+		plcValueType = t.driverContext.getDataTypeForDataTypeTableEntry(dataType)
+	} else {
+		var ok bool
+		if plcValueType, ok = apiValues.PlcValueTypeByName(dataType.GetMainName()); !ok {
+			plcValueType = apiValues.NULL
+		}
+	}
 	return t.NewPlcValueFromType(plcValueType, value)
 }
