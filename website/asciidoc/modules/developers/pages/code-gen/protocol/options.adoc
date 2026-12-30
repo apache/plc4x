@@ -724,8 +724,8 @@ so `0001` is accepted only by PLC4Go)
 `request-timeout-ms` (from 1): both refuse a value outside (PLC4J took it before 1.1.0)
 
 |SLMP |ranges |`monitoring-timer` (0..65535, the 16-bit field of the 3E frame), `request-timeout-ms` (from 1): both
-refuse a value outside when they read the connection string (PLC4J refused it when it connected before 1.1.0, with
-a check by hand in `SlmpConnection`)
+refuse a value outside when they read the connection string (before 1.1.0 PLC4J refused it only when it connected;
+`SlmpConnection` still checks a configuration built in code, whose setters check nothing)
 | |other languages |PLC4Net has an SLMP driver that still reads its options by hand
 
 |UMAS |ranges |`unit-identifier` (0..255), `max-frame-size` (4..65535), `request-timeout-ms` (from 1): both refuse a

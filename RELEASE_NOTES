@@ -280,35 +280,37 @@ Incompatible changes
   it failed with a NullPointerException, for every driver. Values
   refused now that were taken before:
   - Modbus TCP/RTU/ASCII: default-unit-identifier outside 0..255,
-    request-timeout-ms=0, max-coils-per-request and
+    request-timeout-ms below 1, max-coils-per-request and
     max-registers-per-request outside 0..65535, single-coil-write
     other than true/false.
   - EIP/Logix: backplane and slot outside -128..127 (they were cut
     to a byte), connection-serial-number outside 0..65535,
-    request-timeout-ms=0, big-endian and
+    request-timeout-ms below 1, big-endian and
     force-unconnected-operation other than true/false.
   - S7: pdu-size, max-amq-caller, max-amq-callee outside 0..65535,
-    read-timeout-ms=0; controller-type, cotp.local-device-group and
-    cotp.remote-device-group must be one of the documented values
-    exactly.
+    read-timeout-ms below 1. A controller-type,
+    cotp.local-device-group or cotp.remote-device-group that is not
+    one of its values was refused before too, with an unchecked
+    IllegalArgumentException; it is a PlcConnectionException now.
   - ADS: target-ams-port and source-ams-port outside 0..65535,
     max-data-type-table-depth outside 1..65535,
-    request-timeout-ms=0, load-symbol-and-data-type-tables other
+    request-timeout-ms below 1, load-symbol-and-data-type-tables other
     than true/false.
   - KNXnet/IP: group-address-num-levels outside 1..3,
-    request-timeout-ms=0, nat-mode other than true/false, and a
+    request-timeout-ms below 1, nat-mode other than true/false, and a
     connection-type other than LINK_LAYER, RAW or BUSMONITOR (it
     failed only when the connection was opened); connection-type is
     stored in upper case.
-  - SLMP: monitoring-timer outside 0..65535 and request-timeout-ms=0
-    are refused when the connection string is read; before, the
-    connection refused them when it connected.
+  - SLMP: monitoring-timer outside 0..65535 and request-timeout-ms
+    below 1 are refused when the connection string is read; before,
+    the connection refused them when it connected (it still does for
+    a configuration built in code).
   - UMAS: unit-identifier outside 0..255, max-frame-size outside
-    4..65535, request-timeout-ms=0.
-  - AB-ETH: station outside 0..255, request-timeout-ms=0.
-  - Firmata: request-timeout-ms=0.
+    4..65535, request-timeout-ms below 1.
+  - AB-ETH: station outside 0..255, request-timeout-ms below 1.
+  - Firmata: request-timeout-ms below 1.
   - C-Bus: srchk other than true/false (it meant false before).
-  - IEC 60870-5-104: request-timeout-ms=0, ack-threshold outside
+  - IEC 60870-5-104: request-timeout-ms below 1, ack-threshold outside
     1..32767.
   Options of hand-written configuration classes (transports such as
   tcp and serial, OPC UA and the other drivers) are read as before.
