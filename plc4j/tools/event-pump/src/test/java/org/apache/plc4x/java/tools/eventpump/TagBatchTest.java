@@ -23,6 +23,7 @@ import org.apache.plc4x.java.api.PlcConnection;
 import org.apache.plc4x.java.api.PlcConnectionFactory;
 import org.apache.plc4x.java.api.messages.PlcReadRequest;
 import org.apache.plc4x.java.api.messages.PlcReadResponse;
+import org.apache.plc4x.java.api.model.PlcTag;
 import org.apache.plc4x.java.tools.eventpump.triggers.TimerTrigger;
 import org.apache.plc4x.java.tools.eventpump.triggers.Trigger;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +67,133 @@ class TagBatchTest {
         when(connectionFactory.getConnection(any())).thenReturn(connection);
 
         connectionString = "test://localhost";
+    }
+
+    /**
+     * A read request is bound to the connection that built it. When the factory hands out a
+     * different connection (a reconnect, or a new lease from a connection cache), the batch must
+     * read through that connection and not through a request cached from the earlier one, which
+     * may have been closed in between.
+     */
+    @Test
+    void fetchReadsThroughTheConnectionLeasedForEachCycle() throws Exception {
+        PlcTag parsedTag = mock(PlcTag.class);
+        PlcReadRequest.Builder firstBuilder = mock(PlcReadRequest.Builder.class);
+        PlcReadRequest firstRequest = mock(PlcReadRequest.class);
+        when(firstBuilder.build()).thenReturn(firstRequest);
+        when(firstRequest.getTag("tag1")).thenReturn(parsedTag);
+        when(firstRequest.execute()).thenAnswer(inv -> CompletableFuture.completedFuture(mockReadResponse));
+
+        PlcReadRequest.Builder secondBuilder = mock(PlcReadRequest.Builder.class);
+        PlcReadRequest secondRequest = mock(PlcReadRequest.class);
+        when(secondBuilder.build()).thenReturn(secondRequest);
+        when(secondRequest.execute()).thenAnswer(inv -> CompletableFuture.completedFuture(mockReadResponse));
+
+        PlcConnectionFactory reconnectingFactory = mock(PlcConnectionFactory.class);
+        when(reconnectingFactory.getConnection(any())).thenReturn(
+            new StubPlcConnection(firstBuilder), new StubPlcConnection(secondBuilder));
+
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
+        TagBatch batch = TagBatch.builder()
+            .withBatchId("reconnect")
+            .withConnectionFactory(reconnectingFactory)
+            .withConnectionString(connectionString)
+            .addTagAddress("tag1", "MAIN.tag1")
+            .withTrigger(new TimerTrigger(1, TimeUnit.HOURS))
+            .withListener(new TagBatch.TagBatchListener() {
+                @Override
+                public void onTagsFetched(TagBatch b, PlcReadResponse response) {
+                }
+
+                @Override
+                public void onError(TagBatch b, Throwable error) {
+                    errors.add(error);
+                }
+            })
+            .build();
+        try {
+            batch.fetchTags().join();
+            batch.fetchTags().join();
+
+            verify(firstRequest, times(1)).execute();
+            verify(secondRequest, times(1)).execute();
+            // The second cycle reuses the tag the driver parsed in the first one.
+            verify(secondBuilder).addTag("tag1", parsedTag);
+            verify(secondBuilder, never()).addTagAddress(any(), any());
+            assertTrue(errors.isEmpty(), "no fetch may fail: " + errors);
+        } finally {
+            batch.close();
+        }
+    }
+
+    /**
+     * An address the driver could not parse is not cached: it is parsed again on the next cycle,
+     * so its error keeps being reported instead of the tag silently dropping out of the request.
+     */
+    @Test
+    void fetchParsesAnInvalidAddressAgainOnTheNextCycle() throws Exception {
+        PlcReadRequest.Builder builder = mock(PlcReadRequest.Builder.class);
+        PlcReadRequest request = mock(PlcReadRequest.class);
+        when(builder.build()).thenReturn(request);
+        // getTag() returns null: the address did not parse
+        when(request.execute()).thenAnswer(inv -> CompletableFuture.completedFuture(mockReadResponse));
+        PlcConnectionFactory factory = mock(PlcConnectionFactory.class);
+        when(factory.getConnection(any())).thenReturn(new StubPlcConnection(builder));
+
+        TagBatch batch = TagBatch.builder()
+            .withBatchId("invalid-address")
+            .withConnectionFactory(factory)
+            .withConnectionString(connectionString)
+            .addTagAddress("tag1", "NOT_AN_ADDRESS")
+            .withTrigger(new TimerTrigger(1, TimeUnit.HOURS))
+            .withListener((b, r) -> {})
+            .build();
+        try {
+            batch.fetchTags().join();
+            batch.fetchTags().join();
+
+            verify(builder, times(2)).addTagAddress("tag1", "NOT_AN_ADDRESS");
+            verify(builder, never()).addTag(any(), any());
+        } finally {
+            batch.close();
+        }
+    }
+
+    /**
+     * An address that failed to parse once and parses on a later cycle is cached from then on,
+     * like one that parsed on the first cycle.
+     */
+    @Test
+    void fetchCachesAnAddressOnceItParses() throws Exception {
+        PlcTag parsedTag = mock(PlcTag.class);
+        PlcReadRequest.Builder builder = mock(PlcReadRequest.Builder.class);
+        PlcReadRequest failedParse = mock(PlcReadRequest.class);
+        PlcReadRequest parsed = mock(PlcReadRequest.class);
+        when(parsed.getTag("tag1")).thenReturn(parsedTag);
+        when(builder.build()).thenReturn(failedParse, parsed, parsed);
+        when(failedParse.execute()).thenAnswer(inv -> CompletableFuture.completedFuture(mockReadResponse));
+        when(parsed.execute()).thenAnswer(inv -> CompletableFuture.completedFuture(mockReadResponse));
+        PlcConnectionFactory factory = mock(PlcConnectionFactory.class);
+        when(factory.getConnection(any())).thenReturn(new StubPlcConnection(builder));
+
+        TagBatch batch = TagBatch.builder()
+            .withBatchId("late-parse")
+            .withConnectionFactory(factory)
+            .withConnectionString(connectionString)
+            .addTagAddress("tag1", "MAIN.tag1")
+            .withTrigger(new TimerTrigger(1, TimeUnit.HOURS))
+            .withListener((b, r) -> {})
+            .build();
+        try {
+            batch.fetchTags().join();
+            batch.fetchTags().join();
+            batch.fetchTags().join();
+
+            verify(builder, times(2)).addTagAddress("tag1", "MAIN.tag1");
+            verify(builder, times(1)).addTag("tag1", parsedTag);
+        } finally {
+            batch.close();
+        }
     }
 
     /**

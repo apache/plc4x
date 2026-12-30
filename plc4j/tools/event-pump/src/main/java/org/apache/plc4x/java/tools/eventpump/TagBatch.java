@@ -23,6 +23,7 @@ import org.apache.plc4x.java.api.PlcConnection;
 import org.apache.plc4x.java.api.PlcConnectionFactory;
 import org.apache.plc4x.java.api.messages.PlcReadRequest;
 import org.apache.plc4x.java.api.messages.PlcReadResponse;
+import org.apache.plc4x.java.api.model.PlcTag;
 import org.apache.plc4x.java.api.value.PlcValue;
 import org.apache.plc4x.java.tools.eventpump.transform.TransformException;
 import org.apache.plc4x.java.tools.eventpump.transform.ValueTransformer;
@@ -110,17 +111,27 @@ public class TagBatch implements AutoCloseable {
     private volatile boolean started = false;
     private volatile boolean closed = false;
 
-    // Cache for read request optimization — reused across poll cycles as
-    // long as the tag set is unchanged. Re-enabling this cache is the
-    // single biggest steady-state polling-CPU optimization for the S7+
-    // driver (and others that stamp resolution state on tag instances):
-    // a fresh PlcReadRequest every cycle would re-parse every address
-    // string and allocate fresh PlcTag instances, defeating any tag-side
-    // resolution caches. Invalidated whenever the underlying tag set is
-    // mutated via {@link #addTag(String, String)} / {@link #addTags(Map)} /
+    // Cache of the parsed tags — reused across poll cycles as long as the
+    // tag set is unchanged. Reusing the PlcTag instances is the single
+    // biggest steady-state polling-CPU optimization for the S7+ driver (and
+    // others that stamp resolution state on tag instances): parsing every
+    // address string each cycle would allocate fresh PlcTag instances and
+    // defeat any tag-side resolution caches. Only the tags are cached, not
+    // the PlcReadRequest: a request is bound to the connection (and, with a
+    // connection cache, to the lease) that built it, so a cached request
+    // would keep reading through a connection that has since been closed.
+    // Invalidated whenever the underlying tag set is mutated via
+    // {@link #addTag(String, String)} / {@link #addTags(Map)} /
     // {@link #removeTag(String)} / {@link #removeTags} / {@link #clearTags()}.
-    private volatile Map<String, String> cachedTagSnapshot = null;
-    private volatile PlcReadRequest cachedReadRequest = null;
+    private volatile ParsedTags cachedTags = null;
+
+    /**
+     * The tags of one tag set as the driver parsed them. {@code tags} holds an
+     * entry only for an address that parsed; one that did not is parsed again
+     * on every cycle, so its error is reported each time.
+     */
+    private record ParsedTags(Map<String, String> addresses, Map<String, PlcTag> tags) {
+    }
 
     /**
      * Private constructor - use Builder to create instances.
@@ -464,8 +475,9 @@ public class TagBatch implements AutoCloseable {
      * Each call to fetchTags() will lease a fresh connection from the connection manager,
      * perform the read, and then return the connection (via try-with-resources).
      * <p>
-     * To optimize performance, this method caches the PlcReadRequest and reuses it
-     * when the batch configuration (tags) hasn't changed between runs.
+     * The read request is built on the leased connection every cycle. To optimize
+     * performance, the parsed tags are cached and reused as long as the batch
+     * configuration (tags) hasn't changed between runs.
      *
      * @return A future that completes when the fetch is done
      */
@@ -517,29 +529,40 @@ public class TagBatch implements AutoCloseable {
             LOGGER.debug("Batch '{}' - Connection leased successfully", batchId);
 
             try {
+                // The request is built on the connection leased for this cycle.
+                // Reusing the parsed PlcTag instances keeps driver-side
+                // resolution caches (e.g. S7+'s S7CommPlusResolutionState
+                // stamped on S7Tag) across poll cycles without re-parsing
+                // every address.
+                PlcReadRequest.Builder builder = connection.readRequestBuilder();
+                ParsedTags parsed = cachedTags;
                 PlcReadRequest request;
-
-                // Check if we can reuse the cached request. Reusing the
-                // PlcReadRequest reuses the underlying PlcTag instances,
-                // so driver-side resolution caches (e.g. S7+'s
-                // S7CommPlusResolutionState stamped on S7Tag) survive
-                // across poll cycles. Without this cache, every cycle
-                // rebuilds tags from address strings, which defeats
-                // those resolution caches and re-parses every address.
-                Map<String, String> cachedSnap = cachedTagSnapshot;
-                PlcReadRequest cachedReq = cachedReadRequest;
-                if (cachedReq != null && tagSnapshot.equals(cachedSnap)) {
-                    request = cachedReq;
-                    LOGGER.trace("Reusing cached read request for batch '{}'", batchId);
-                } else {
-                    PlcReadRequest.Builder builder = connection.readRequestBuilder();
-                    for (Map.Entry<String, String> entry : tagSnapshot.entrySet()) {
+                boolean reuse = parsed != null && tagSnapshot.equals(parsed.addresses());
+                Map<String, PlcTag> knownTags = reuse ? parsed.tags() : Collections.emptyMap();
+                boolean parsedAny = false;
+                for (Map.Entry<String, String> entry : tagSnapshot.entrySet()) {
+                    PlcTag tag = knownTags.get(entry.getKey());
+                    if (tag != null) {
+                        builder.addTag(entry.getKey(), tag);
+                    } else {
                         builder.addTagAddress(entry.getKey(), entry.getValue());
+                        parsedAny = true;
                     }
-                    request = builder.build();
-                    cachedReadRequest = request;
-                    cachedTagSnapshot = tagSnapshot;
-                    LOGGER.trace("Built and cached new read request for batch '{}'", batchId);
+                }
+                request = builder.build();
+                if (parsedAny) {
+                    // Cache what parsed this time, also an address that failed before.
+                    Map<String, PlcTag> parsedTags = new HashMap<>(knownTags);
+                    for (String tagName : tagSnapshot.keySet()) {
+                        PlcTag tag = request.getTag(tagName);
+                        if (tag != null) {
+                            parsedTags.putIfAbsent(tagName, tag);
+                        }
+                    }
+                    cachedTags = new ParsedTags(tagSnapshot, parsedTags);
+                    LOGGER.trace("Built read request and cached its tags for batch '{}'", batchId);
+                } else {
+                    LOGGER.trace("Built read request from cached tags for batch '{}'", batchId);
                 }
 
                 // Execute read and ensure the connection is returned AFTER the future completes
@@ -705,13 +728,12 @@ public class TagBatch implements AutoCloseable {
     }
 
     /**
-     * Invalidate the cached read request — the next fetch cycle will
-     * rebuild from the current tag set. Called whenever the underlying
-     * tag map is mutated.
+     * Invalidate the cached tags — the next fetch cycle will parse the
+     * current tag set again. Called whenever the underlying tag map is
+     * mutated.
      */
     private void invalidateCache() {
-        cachedReadRequest = null;
-        cachedTagSnapshot = null;
+        cachedTags = null;
     }
 
     /**

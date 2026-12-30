@@ -62,6 +62,14 @@ Bug Fixes
   an unsigned number. A byte array size from the message that is
   too large to address now fails with a parse error instead of
   an ArithmeticException.
+- plc4j event pump: a TagBatch built its read request once and
+  kept executing it, although the request belongs to the
+  connection that built it. With a connection factory that hands
+  out a new connection per fetch every fetch after the first
+  failed ("Transport is closed"), and with a connection cache the
+  batch never recovered from a lost connection. The request is
+  now built on each fetch's connection; the parsed tags are still
+  reused while the tag set is unchanged.
 
 - plc4j, plc4go: an array whose element count or byte length is
   read from the message and exceeds what is left of the message
