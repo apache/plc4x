@@ -320,3 +320,22 @@ func TestSecureChannel_getIdentityToken_refusesAServerKeySmallerThan2048Bits(t *
 	require.Error(t, err)
 	assert.Nil(t, token)
 }
+
+// The server nonce of CreateSession, which goes into the encrypted password, has at least 32
+// bytes (OPC UA Part 4, CreateSession); a shorter or missing one fails the login instead of
+// being encrypted with the password.
+func TestSecureChannel_getIdentityToken_refusesAServerNonceShorterThan32Bytes(t *testing.T) {
+	t.Skip("fails until the fix lands: the password is encrypted with a server nonce of any length")
+	for name, nonce := range map[string][]byte{"none": nil, "4 bytes": {1, 2, 3, 4}, "31 bytes": make([]byte, 31)} {
+		t.Run(name, func(t *testing.T) {
+			_, certificate := newServerCertificate(t)
+			channel := newCredentialsTestChannel(zerolog.Nop(), passwordConfiguration(true), certificate)
+			channel.senderNonce = nonce
+
+			token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
+
+			require.Error(t, err)
+			assert.Nil(t, token)
+		})
+	}
+}
