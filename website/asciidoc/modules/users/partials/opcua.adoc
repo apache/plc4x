@@ -39,12 +39,20 @@
 |`protocol-code` |STRING | | |
 |`transport-code` |STRING | | |
 |`transport-config` |STRING | | |
-|`discovery` |BOOLEAN |true| |Controls the feature of the discovery endpoint of an OPC UA server which every server +
-will propagate over an '<address>/discovery' endpoint. The most common issue here is that most servers are not correctly +
-configured and propagate the wrong external IP or URL address. If that is the case you can disable the discovery by +
-configuring it with a `false` value. +
+|`discovery` |BOOLEAN |true| |Whether the driver asks the server for its endpoints (GetEndpoints, sent to the endpoint of the +
+connection string) before it creates the session. Only used with a security policy other than `NONE`; +
+with `NONE` there is no discovery. The secure channel is opened to the certificate of +
+`server-certificate-file`, the endpoints are requested on that channel, and one of them has to have +
+the configured security policy and message security and name that certificate; the session is +
+then created on the same channel. Without `server-certificate-file` the connection fails: the +
+certificate would have to come from the server it is meant to authenticate. +
  +
-The discovery phase is always conducted using `NONE` security policy.
+With `false` the driver opens the secure channel and creates the session directly, and makes the +
+same checks on the endpoints of the CreateSession response, where an endpoint may also name no +
+certificate. A security policy other than `NONE` +
+needs `server-certificate-file` either way. A server that advertises a host name or port other than +
+the one connected to is matched with `endpoint-host` and `endpoint-port`, with or without +
+discovery.
 |`username` |STRING | | |A username to authenticate to the OPCUA server with.
 |`password` |STRING | | |A password to authenticate to the OPCUA server with.
 |`security-policy` |STRING |Basic256Sha256| |The security policy applied to communication channel between driver and OPC UA server. +

@@ -189,8 +189,8 @@ public class Conversation implements SecureChannelState {
         CertificateKeyPair senderKeyPair = driverContext.getCertificateKeyPair();
 
         if (this.securityPolicy != SecurityPolicy.NONE) {
-            // The remote certificate gets populated during the 'discover' phase
-            // when encryption is enabled.
+            // The remote certificate is the one of server-certificate-file: the channel is
+            // opened to a certificate known in advance, with or without discovery.
             this.messageSecurity = configuration.getMessageSecurity();
             this.remoteCertificate = configuration.getServerCertificate();
             this.encryptionHandler = new EncryptionHandler(this, senderKeyPair.getPrivateKey());

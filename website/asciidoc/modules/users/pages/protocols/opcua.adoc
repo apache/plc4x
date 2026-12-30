@@ -89,7 +89,7 @@ opcua:{transport}://{ip-address}:{port}?{options}
 An example of this connection string would be:
 
 ----
-opcua:tcp://127.0.0.1:12686?discovery=true&username=admin&password=password
+opcua:tcp://127.0.0.1:12686?server-certificate-file=server.der&username=admin&password=password
 ----
 
 Note the transport, port and options fields are optional.
