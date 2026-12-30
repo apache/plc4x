@@ -168,6 +168,12 @@ if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).param
 if( ( plc4c_s7_read_write_s7_parameter_get_discriminator(parameter->_type).parameterType == 0x00 ) && ( messageType == 0x07 ) ) { /* S7PayloadUserData */
     (*_message)->_type = plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_user_data;
 
+  // Validation Field ("user data with a payload needs at least one parameter item")
+  if(!((plc4c_spi_evaluation_helper_count(((plc4c_s7_read_write_s7_parameter*) (parameter))->s7_parameter_user_data_items)) > (0))) {
+    return PARSE_ERROR;
+  }
+
+
   // Array field (items)
   plc4c_list* items = NULL;
   plc4c_utils_list_create(&items);
@@ -322,6 +328,7 @@ uint16_t plc4c_s7_read_write_s7_payload_length_in_bits(plc4x_spi_context ctx, pl
       break;
     }
     case plc4c_s7_read_write_s7_payload_type_plc4c_s7_read_write_s7_payload_user_data: {
+
 
   // Array field
   if(_message->s7_payload_user_data_items != NULL) {

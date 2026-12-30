@@ -499,6 +499,12 @@ Bug Fixes
   return code, and per-request callbacks and timers are released
   when each exchange finishes.
 
+- S7 (plc4j, plc4go, plc4c, plc4net): a user-data message that
+  carries a payload while its parameter has no items ends in a
+  parse error. plc4go panicked on it (and dropped the connection),
+  the other languages returned the message with its payload items
+  left out.
+
 - plc4j ADS, BACnet, C-Bus: a failing validation in a message
   ends the parse with a ParseValidationException again, as in
   plc4go and plc4py, instead of making the enclosing optional

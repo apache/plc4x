@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -66,6 +67,11 @@ public class S7PayloadUserData extends S7Payload implements Message {
     readBuffer.pushContext(WithOption.WithName("S7PayloadUserData"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((StaticHelper.COUNT(StaticHelper.CAST(parameter, S7ParameterUserData.class).getItems())) > (0))) {
+      throw new ParseValidationException("user data with a payload needs at least one parameter item");
+    }
+
     // Array Field: items
     List<S7PayloadUserDataItem> items = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(S7PayloadUserDataItem.class, S7PayloadUserDataItem.staticParse(readBuffer, (byte) (org.apache.plc4x.java.spi.utils.StaticHelper.CAST(org.apache.plc4x.java.spi.utils.StaticHelper.CAST(parameter, S7ParameterUserData.class).getItems().get(0), S7ParameterUserDataItemCPUFunctions.class).getCpuFunctionGroup()), (byte) (org.apache.plc4x.java.spi.utils.StaticHelper.CAST(org.apache.plc4x.java.spi.utils.StaticHelper.CAST(parameter, S7ParameterUserData.class).getItems().get(0), S7ParameterUserDataItemCPUFunctions.class).getCpuFunctionType()), (short) (org.apache.plc4x.java.spi.utils.StaticHelper.CAST(org.apache.plc4x.java.spi.utils.StaticHelper.CAST(parameter, S7ParameterUserData.class).getItems().get(0), S7ParameterUserDataItemCPUFunctions.class).getCpuSubfunction()))), readBuffer), StaticHelper.COUNT(StaticHelper.CAST(parameter, S7ParameterUserData.class).getItems()), WithOption.WithName("items"));
 
@@ -77,6 +83,8 @@ public class S7PayloadUserData extends S7Payload implements Message {
     writeBuffer.pushContext(WithOption.WithName("S7PayloadUserData"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Array Field: items
     FieldWriterFactory.writeComplexTypeArrayField(items, writeBuffer, WithOption.WithName("items"));
 
@@ -93,6 +101,8 @@ public class S7PayloadUserData extends S7Payload implements Message {
     int lengthInBits = super.getLengthInBits();
     S7PayloadUserData _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Array Field: items
     if (items != null) {
       int i = 0;

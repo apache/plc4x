@@ -34,7 +34,6 @@ import (
 // receive worker recovered that, and the TCP transport classified the recovered panic as fatal and
 // closed the connection, on one frame. Parsing has to end in an error.
 func TestTPKTPacketParse_userDataWithoutParameterItemsIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: the user-data payload parser indexes the first parameter item without checking there is one")
 	frame := []byte{
 		0x03, 0x00, 0x00, 0x17, // TPKT, 23 bytes
 		0x02, 0xf0, 0x80, // COTP data, last data unit

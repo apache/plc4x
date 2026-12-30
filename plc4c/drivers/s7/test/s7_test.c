@@ -180,6 +180,26 @@ void parse_refuses_a_length_array_longer_than_the_buffer(void) {
   free(read_buffer);
 }
 
+// The user-data payload items take their function group, type and subfunction from
+// the parameter's first item: a parameter without items is a parse error, not a
+// message whose payload is left out.
+void parse_refuses_user_data_without_parameter_items(void) {
+  uint8_t payload[] = {0x03, 0x00, 0x00, 0x17,  // TPKT, 23 bytes
+                       0x02, 0xf0, 0x80,        // COTP data, last data unit
+                       0x32, 0x07, 0x00, 0x00,  // S7 user data
+                       0x00, 0x01,              // TPDU reference
+                       0x00, 0x02,              // parameter length
+                       0x00, 0x04,              // payload length
+                       0x00, 0x00,              // user-data parameter, no items
+                       0xff, 0x09, 0x00, 0x00}; // a payload item
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, sizeof(payload), &read_buffer));
+  plc4c_s7_read_write_tpkt_packet* message = NULL;
+  TEST_ASSERT_EQUAL_INT(
+      PARSE_ERROR, plc4c_s7_read_write_tpkt_packet_parse(plc4x_spi_context_background(), read_buffer, &message));
+  free(read_buffer);
+}
+
 void parse_cotp_connection_response() {
   uint8_t payload[] = {0x03, 0x00, 0x00, 0x16, 0x11, 0xd0, 0x00, 0x0f,
                        0x00, 0x0b, 0x00, 0xc0, 0x01, 0x0a, 0xc1, 0x02,
@@ -457,6 +477,7 @@ int main(void) {
   RUN_TEST(parse_cotp_connection_request);
   RUN_TEST(parse_a_length_array_past_the_first_255_bytes);
   RUN_TEST(parse_refuses_a_length_array_longer_than_the_buffer);
+  RUN_TEST(parse_refuses_user_data_without_parameter_items);
   RUN_TEST(parse_cotp_connection_response);
   RUN_TEST(parse_s7_communication_setup_request);
   RUN_TEST(parse_s7_communication_setup_response);

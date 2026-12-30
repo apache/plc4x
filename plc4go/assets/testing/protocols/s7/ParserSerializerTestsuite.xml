@@ -1016,4 +1016,15 @@
     <root-type>TPKTPacket</root-type>
   </rejected-testcase>
 
+  <rejected-testcase>
+    <name>User Data with a payload but without parameter items</name>
+    <description>
+      The user-data parameter announces no items (numItems 0) while the message carries a
+      four-byte payload. The payload items take their function group, type and subfunction from
+      the parameter's first item, which is not there.
+    </description>
+    <raw>0300001702f080320700000001000200040000ff090000</raw>
+    <root-type>TPKTPacket</root-type>
+  </rejected-testcase>
+
 </test:testsuite>

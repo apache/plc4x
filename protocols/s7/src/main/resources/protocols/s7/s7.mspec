@@ -240,6 +240,9 @@
             [array S7VarPayloadStatusItem items count 'CAST(parameter, "S7ParameterWriteVarResponse").numItems']
         ]
         ['0x00','0x07' S7PayloadUserData
+            // The payload items take their function group, type and subfunction from the parameter's
+            // first item: a parameter without items leaves the payload without a meaning.
+            [validation 'COUNT(CAST(parameter, "S7ParameterUserData").items) > 0' "user data with a payload needs at least one parameter item"]
             [array S7PayloadUserDataItem('CAST(CAST(parameter, "S7ParameterUserData").items[0], "S7ParameterUserDataItemCPUFunctions").cpuFunctionGroup', 'CAST(CAST(parameter, "S7ParameterUserData").items[0], "S7ParameterUserDataItemCPUFunctions").cpuFunctionType', 'CAST(CAST(parameter, "S7ParameterUserData").items[0], "S7ParameterUserDataItemCPUFunctions").cpuSubfunction') items count 'COUNT(CAST(parameter, "S7ParameterUserData").items)']
         ]
     ]

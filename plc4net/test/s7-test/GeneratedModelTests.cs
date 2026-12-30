@@ -118,6 +118,27 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal("COTPPacketConnectionRequest", cotp!.GetType().Name);
         }
 
+        [Fact]
+        public void User_data_with_a_payload_but_without_parameter_items_is_a_parse_error()
+        {
+            // The payload items take their function group, type and subfunction from the
+            // parameter's first item, which is not there. The same bytes are a
+            // rejected-testcase of the shared suite, which this runner does not read yet.
+            var frame = new byte[]
+            {
+                0x03, 0x00, 0x00, 0x17, // TPKT, 23 bytes
+                0x02, 0xf0, 0x80, // COTP data, last data unit
+                0x32, 0x07, 0x00, 0x00, // S7 user data
+                0x00, 0x01, // TPDU reference
+                0x00, 0x02, // parameter length
+                0x00, 0x04, // payload length
+                0x00, 0x00, // user-data parameter, no items
+                0xff, 0x09, 0x00, 0x00, // a payload item
+            };
+
+            Assert.Throws<ParseException>(() => TPKTPacket.StaticParse(new ReadBuffer(frame)));
+        }
+
         private static object Parse(ParserSerializerTestcase testCase)
         {
             var rootType = S7Model.GetType($"{ModelNamespace}.{testCase.RootType}")
