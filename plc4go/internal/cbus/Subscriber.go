@@ -122,16 +122,39 @@ func (s *Subscriber) Unsubscribe(ctx context.Context, unsubscriptionRequest apiM
 	return result
 }
 
+type registeredConsumer struct {
+	registration *spiModel.DefaultPlcConsumerRegistration
+	consumer     apiModel.PlcSubscriptionEventConsumer
+}
+
+func (s *Subscriber) snapshotConsumers() []registeredConsumer {
+	s.consumersMutex.RLock()
+	defer s.consumersMutex.RUnlock()
+	snapshot := make([]registeredConsumer, 0, len(s.consumers))
+	for registration, consumer := range s.consumers {
+		snapshot = append(snapshot, registeredConsumer{registration: registration, consumer: consumer})
+	}
+	return snapshot
+}
+
 func (s *Subscriber) handleMonitoredMMI(calReply readWriteModel.CALReply) bool {
 	s.log.Debug().Interface("calReply", calReply).Msg("handling")
 	var unitAddressString string
 	switch calReply := calReply.(type) {
 	case readWriteModel.CALReplyLong:
 		if calReply.GetIsUnitAddress() {
+			if calReply.GetUnitAddress() == nil {
+				s.log.Debug().Msg("Monitored MMI long form missing unit address")
+				return false
+			}
 			unitAddressString = fmt.Sprintf("u%d", calReply.GetUnitAddress().GetAddress())
 		} else {
-			unitAddressString = fmt.Sprintf("b%d", calReply.GetBridgeAddress().GetAddress())
 			replyNetwork := calReply.GetReplyNetwork()
+			if calReply.GetBridgeAddress() == nil || replyNetwork == nil || replyNetwork.GetNetworkRoute() == nil || replyNetwork.GetUnitAddress() == nil {
+				s.log.Debug().Msg("Monitored MMI long form missing bridge address or reply network")
+				return false
+			}
+			unitAddressString = fmt.Sprintf("b%d", calReply.GetBridgeAddress().GetAddress())
 			for _, bridgeAddress := range replyNetwork.GetNetworkRoute().GetAdditionalBridgeAddresses() {
 				unitAddressString += fmt.Sprintf("-b%d", bridgeAddress.GetAddress())
 			}
@@ -143,16 +166,14 @@ func (s *Subscriber) handleMonitoredMMI(calReply readWriteModel.CALReply) bool {
 	s.log.Debug().Str("unitAddressString", unitAddressString).Msg("Unit address string")
 	calData := calReply.GetCalData()
 	handled := false
-	s.consumersMutex.RLock()
-	defer s.consumersMutex.RUnlock()
-	for registration, consumer := range s.consumers {
+	for _, entry := range s.snapshotConsumers() {
 		s.log.Debug().
-			Stringer("registration", registration).
-			Interface("consumer", consumer).
+			Stringer("registration", entry.registration).
+			Interface("consumer", entry.consumer).
 			Msg("Checking with registration and consumer")
-		for _, subscriptionHandle := range registration.GetSubscriptionHandles() {
+		for _, subscriptionHandle := range entry.registration.GetSubscriptionHandles() {
 			s.log.Debug().Interface("subscriptionHandle", subscriptionHandle).Msg("offering to")
-			handleHandled := s.offerMMI(unitAddressString, calData, subscriptionHandle.(*SubscriptionHandle), consumer)
+			handleHandled := s.offerMMI(unitAddressString, calData, subscriptionHandle.(*SubscriptionHandle), entry.consumer)
 			s.log.Debug().Bool("handleHandled", handleHandled).Msg("handle handled")
 			handled = handled || handleHandled
 		}
@@ -293,11 +314,9 @@ func (s *Subscriber) offerMMI(unitAddressString string, calData readWriteModel.C
 
 func (s *Subscriber) handleMonitoredSAL(sal readWriteModel.MonitoredSAL) bool {
 	handled := false
-	s.consumersMutex.RLock()
-	defer s.consumersMutex.RUnlock()
-	for registration, consumer := range s.consumers {
-		for _, subscriptionHandle := range registration.GetSubscriptionHandles() {
-			handled = handled || s.offerSAL(sal, subscriptionHandle.(*SubscriptionHandle), consumer)
+	for _, entry := range s.snapshotConsumers() {
+		for _, subscriptionHandle := range entry.registration.GetSubscriptionHandles() {
+			handled = handled || s.offerSAL(sal, subscriptionHandle.(*SubscriptionHandle), entry.consumer)
 		}
 	}
 	return handled
@@ -336,10 +355,18 @@ func (s *Subscriber) offerSAL(sal readWriteModel.MonitoredSAL, subscriptionHandl
 		salData = sal.GetSalData()
 	case readWriteModel.MonitoredSALLongFormSmartMode:
 		if sal.GetIsUnitAddress() {
+			if sal.GetUnitAddress() == nil {
+				s.log.Debug().Msg("Monitored SAL long form missing unit address")
+				return false
+			}
 			unitAddressString = fmt.Sprintf("u%d", sal.GetUnitAddress().GetAddress())
 		} else {
-			unitAddressString = fmt.Sprintf("b%d", sal.GetBridgeAddress().GetAddress())
 			replyNetwork := sal.GetReplyNetwork()
+			if sal.GetBridgeAddress() == nil || replyNetwork == nil || replyNetwork.GetNetworkRoute() == nil || replyNetwork.GetUnitAddress() == nil {
+				s.log.Debug().Msg("Monitored SAL long form missing bridge address or reply network")
+				return false
+			}
+			unitAddressString = fmt.Sprintf("b%d", sal.GetBridgeAddress().GetAddress())
 			for _, bridgeAddress := range replyNetwork.GetNetworkRoute().GetAdditionalBridgeAddresses() {
 				unitAddressString += fmt.Sprintf("-b%d", bridgeAddress.GetAddress())
 			}
@@ -347,6 +374,10 @@ func (s *Subscriber) offerSAL(sal readWriteModel.MonitoredSAL, subscriptionHandl
 		}
 		applicationString = sal.GetApplication().ApplicationId().String()
 		salData = sal.GetSalData()
+	}
+	if salData == nil {
+		s.log.Debug().Msg("Monitored SAL has no SAL data")
+		return false
 	}
 	if unitAddress := tag.GetUnitAddress(); unitAddress != nil {
 		unitSuffix := fmt.Sprintf("u%d", unitAddress.GetAddress())

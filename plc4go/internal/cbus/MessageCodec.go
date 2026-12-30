@@ -183,6 +183,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		return nil, errors.New("Transport instance not connected")
 	}
 	confirmation := false
+	bufferFull := false
 	// Fill the buffer
 	{
 		fillCtx, fillCtxCancel := utils.WithNamedTimeout(ctx, "buffer fill timeout", 100*time.Millisecond)
@@ -217,6 +218,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 				m.log.Debug().Err(err).Msg("Connection lost while filling buffer")
 				return nil, transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, "error filling buffer"))
 			}
+			bufferFull = transports.ErrorIs(err, bufio.ErrBufferFull)
 			m.log.Debug().Err(err).Msg("Error filling buffer")
 		} else {
 			m.log.Trace().Msg("Buffer filled")
@@ -300,6 +302,15 @@ lookingForTheEnd:
 		// We got a request to pci for sure because the cr is followed by something else than \n
 		requestToPci = true
 	}
+	if bufferFull && !pciResponse && !requestToPci && !confirmation {
+		// The transport's read buffer is full without any line end or confirmation: read it away
+		// as garbage so subsequent frames can enter the buffer.
+		m.lastPackageHash.Store(0)
+		m.hashEncountered.Store(0)
+		garbage, err := ti.Read(ctx, readableBytes)
+		m.log.Warn().Int("len", len(garbage)).Msg("Dropping full buffer of garbage bytes without frame end")
+		return nil, err
+	}
 	const numberOfCyclesToWait = 15
 	const estimatedElapsedTime = numberOfCyclesToWait * 10 * time.Millisecond
 	if !pciResponse && !requestToPci && indexOfLF < 0 {
@@ -332,6 +343,12 @@ lookingForTheEnd:
 			if indexOfCR >= 0 {
 				m.log.Trace().Msg("setting requestToPci")
 				requestToPci = true
+			} else if !confirmation {
+				// No CR, LF or confirmation arrived over the wait cycles: read the buffered
+				// bytes away as garbage so subsequent frames can enter the buffer.
+				garbage, err := ti.Read(ctx, readableBytes)
+				m.log.Warn().Int("len", len(garbage)).Msg("Dropping buffered garbage bytes without frame end")
+				return nil, err
 			}
 		}
 	}

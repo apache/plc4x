@@ -32,7 +32,6 @@ import (
 // A consumer that unregisters itself when it gets an event (a one-shot listener) is a normal use
 // of the API. Handing it the event must not wait forever for the lock the hand-over holds.
 func TestSubscriber_aConsumerMayUnregisterItselfWhileHandlingAnEvent(t *testing.T) {
-	t.Skip("fails until the fix lands: handleMonitoredSAL calls the consumers under consumersMutex.RLock and Unregister takes consumersMutex.Lock")
 	subscriber := NewSubscriber(func(*Subscriber) {}, options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
 	handle := NewSubscriptionHandle(nil, "sal", NewSALMonitorTag(nil, nil, 1), apiModel.SubscriptionEvent, 0)
 	var registration apiModel.PlcConsumerRegistration

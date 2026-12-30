@@ -36,7 +36,6 @@ import (
 // (100000 bytes). It is garbage, and has to be read away: the replies that come after it are
 // received again. Over the real TCP transport, since the test transport has no buffer to fill.
 func TestMessageCodec_Receive_aFullBufferWithoutALineEndIsReadAway(t *testing.T) {
-	t.Skip("fails until the fix lands: Receive reads garbage away only up to a line feed; without any it returns nothing and leaves the full buffer as it is, so no byte after it is ever read")
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })

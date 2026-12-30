@@ -38,7 +38,6 @@ import (
 // A write the interface answers with a failed confirmation (here '#', not transmitted) did not
 // happen. Its result comes once that answer is there and says so, instead of OK.
 func TestWriter_aWriteTheInterfaceDidNotTransmitIsNotReportedAsOk(t *testing.T) {
-	t.Skip("fails until the fix lands: Write delivers its result before the answer arrives (with the map the answer later fills in) and records every matching answer, failed confirmations included, as OK")
 	driver := NewDriver(testutils.EnrichOptionsWithOptionsForTesting(t)...).(*Driver)
 	driver.SetAwaitSetupComplete(false)
 	t.Cleanup(func() { assert.NoError(t, driver.Close()) })

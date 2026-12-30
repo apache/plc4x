@@ -243,7 +243,12 @@ func (m *Reader) sendMessageOverTheWire(ctx context.Context, transaction transac
 			addResponseCode(tagName, apiModel.PlcResponseCode_INVALID_DATA)
 			return transaction.EndRequest()
 		}
-		replyOrConfirmationConfirmation := messageToClient.GetReply().(readWriteModel.ReplyOrConfirmationConfirmation)
+		replyOrConfirmationConfirmation, ok := messageToClient.GetReply().(readWriteModel.ReplyOrConfirmationConfirmation)
+		if !ok {
+			m.log.Warn().Type("reply", messageToClient.GetReply()).Msg("Unexpected reply type")
+			addResponseCode(tagName, apiModel.PlcResponseCode_INTERNAL_ERROR)
+			return transaction.EndRequest()
+		}
 		if !replyOrConfirmationConfirmation.GetConfirmation().GetIsSuccess() {
 			var responseCode apiModel.PlcResponseCode
 			switch replyOrConfirmationConfirmation.GetConfirmation().GetConfirmationType() {
@@ -279,7 +284,13 @@ func (m *Reader) sendMessageOverTheWire(ctx context.Context, transaction transac
 
 		m.log.Trace().Msg("Handling confirmed data")
 		// TODO: check if we can use a plcValueSerializer
-		encodedReply := embeddedReply.GetReply().(readWriteModel.ReplyEncodedReply).GetEncodedReply()
+		replyEncodedReply, ok := embeddedReply.GetReply().(readWriteModel.ReplyEncodedReply)
+		if !ok {
+			m.log.Warn().Type("reply", embeddedReply.GetReply()).Msg("Unexpected embedded reply type")
+			addResponseCode(tagName, apiModel.PlcResponseCode_INTERNAL_ERROR)
+			return transaction.EndRequest()
+		}
+		encodedReply := replyEncodedReply.GetEncodedReply()
 		if err := MapEncodedReply(m.log, transaction, encodedReply, tagName, addResponseCode, addPlcValue); err != nil {
 			log.Error().Err(err).Msg("error encoding reply")
 			addResponseCode(tagName, apiModel.PlcResponseCode_INTERNAL_ERROR)

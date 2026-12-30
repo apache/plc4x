@@ -106,20 +106,30 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 			defer responseMu.Unlock()
 			responseCodes[name] = responseCode
 		}
+		type pendingWrite struct {
+			tagName     string
+			transaction transactions.RequestTransaction
+		}
+		var pending []pendingWrite
 		for tagName, messageToSend := range messages {
 			if err := ctx.Err(); err != nil {
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, err))
 				return
 			}
 			tagNameCopy := tagName
+			messageCopy := messageToSend
 			// Start a new request-transaction (Is ended in the response-handler)
 			transaction := m.tm.StartTransaction("write")
 			transaction.Submit("writeOperation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
-				ctx, cancel := context.WithCancel(ctx)
-				context.AfterFunc(transactionContext, cancel)
+				reqCtx, cancel := context.WithCancel(ctx)
+				stopAfter := context.AfterFunc(transactionContext, cancel)
+				finish := func() {
+					stopAfter()
+					cancel()
+				}
 				// Send the  over the wire
 				m.log.Trace().Msg("Send ")
-				if err := m.messageCodec.SendRequest(ctx, "write", messageToSend, func(receivedMessage spi.Message) bool {
+				if err := m.messageCodec.SendRequest(reqCtx, "write", messageCopy, func(receivedMessage spi.Message) bool {
 					cbusMessage, ok := receivedMessage.(readWriteModel.CBusMessage)
 					if !ok {
 						return false
@@ -138,17 +148,58 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 					if !ok {
 						return false
 					}
-					return confirmation.GetConfirmation().GetAlpha().GetCharacter() == messageToSend.(readWriteModel.CBusMessageToServer).GetRequest().(readWriteModel.RequestCommand).GetAlpha().GetCharacter()
+					alphaRetriever, ok := messageCopy.(readWriteModel.CBusMessageToServer).GetRequest().(interface{ GetAlpha() readWriteModel.Alpha })
+					if !ok {
+						return false
+					}
+					return confirmation.GetConfirmation().GetAlpha().GetCharacter() == alphaRetriever.GetAlpha().GetCharacter()
 				}, func(receivedMessage spi.Message) error {
+					finish()
+					messageToClient := receivedMessage.(readWriteModel.CBusMessageToClient)
+					if _, ok := messageToClient.GetReply().(readWriteModel.ServerErrorReply); ok {
+						m.log.Trace().Msg("We got a server failure")
+						addResponseCode(tagNameCopy, apiModel.PlcResponseCode_INVALID_DATA)
+						return transaction.EndRequest()
+					}
+					confirmation, ok := messageToClient.GetReply().(readWriteModel.ReplyOrConfirmationConfirmation)
+					if !ok {
+						m.log.Warn().Type("reply", messageToClient.GetReply()).Msg("Unexpected write reply type")
+						addResponseCode(tagNameCopy, apiModel.PlcResponseCode_INTERNAL_ERROR)
+						return transaction.EndRequest()
+					}
+					if !confirmation.GetConfirmation().GetIsSuccess() {
+						var responseCode apiModel.PlcResponseCode
+						switch confirmation.GetConfirmation().GetConfirmationType() {
+						case readWriteModel.ConfirmationType_NOT_TRANSMITTED_TO_MANY_RE_TRANSMISSIONS:
+							responseCode = apiModel.PlcResponseCode_REMOTE_ERROR
+						case readWriteModel.ConfirmationType_NOT_TRANSMITTED_CORRUPTION:
+							responseCode = apiModel.PlcResponseCode_INVALID_DATA
+						case readWriteModel.ConfirmationType_NOT_TRANSMITTED_SYNC_LOSS:
+							responseCode = apiModel.PlcResponseCode_REMOTE_BUSY
+						case readWriteModel.ConfirmationType_NOT_TRANSMITTED_TOO_LONG:
+							responseCode = apiModel.PlcResponseCode_INVALID_DATA
+						default:
+							addResponseCode(tagNameCopy, apiModel.PlcResponseCode_INTERNAL_ERROR)
+							return transaction.FailRequest(errors.Errorf("Every code should be mapped here: %v", confirmation.GetConfirmation().GetConfirmationType()))
+						}
+						m.log.Trace().
+							Str("tagName", tagNameCopy).
+							Stringer("responseCode", responseCode).
+							Msg("Was no success")
+						addResponseCode(tagNameCopy, responseCode)
+						return transaction.EndRequest()
+					}
 					// Convert the response into an
-					addResponseCode(tagName, apiModel.PlcResponseCode_OK)
+					addResponseCode(tagNameCopy, apiModel.PlcResponseCode_OK)
 					return transaction.EndRequest()
 				}, func(err error) error {
+					finish()
 					m.log.Debug().Str("tagName", tagNameCopy).Msg("Error waiting for tag")
 					addResponseCode(tagNameCopy, apiModel.PlcResponseCode_REQUEST_TIMEOUT)
 					// TODO: ok or not ok?
 					return transaction.EndRequest()
 				}); err != nil {
+					finish()
 					m.log.Debug().Str("tagName", tagNameCopy).Err(err).Msg("Error sending message for tag")
 					addResponseCode(tagNameCopy, apiModel.PlcResponseCode_INTERNAL_ERROR)
 					if err := transaction.FailRequest(err); err != nil {
@@ -156,6 +207,17 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 					}
 				}
 			})
+			pending = append(pending, pendingWrite{tagName: tagNameCopy, transaction: transaction})
+		}
+		for _, p := range pending {
+			if err := p.transaction.AwaitCompletion(ctx); err != nil {
+				m.log.Debug().Err(err).Str("tagName", p.tagName).Msg("Error while awaiting write completion")
+				responseMu.Lock()
+				if _, exists := responseCodes[p.tagName]; !exists {
+					responseCodes[p.tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
+				}
+				responseMu.Unlock()
+			}
 		}
 		readResponse := spiModel.NewDefaultPlcWriteResponse(writeRequest, responseCodes)
 		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, readResponse, nil))

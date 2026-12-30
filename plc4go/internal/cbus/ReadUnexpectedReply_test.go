@@ -34,7 +34,6 @@ import (
 // "++") cannot be mapped. The read ends at once with a failure code; the unmapped reply must not
 // panic in the codec and leave the read waiting for its timeout.
 func TestReader_aConfirmationWithAPowerUpReplyEndsTheReadAsFailed(t *testing.T) {
-	t.Skip("fails until the fix lands: readSync asserts the embedded reply to ReplyEncodedReply unchecked, panics in the codec's handler and the read waits for its timeout")
 	driver := NewDriver(testutils.EnrichOptionsWithOptionsForTesting(t)...).(*Driver)
 	driver.SetAwaitSetupComplete(false)
 	t.Cleanup(func() { assert.NoError(t, driver.Close()) })

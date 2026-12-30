@@ -34,7 +34,6 @@ import (
 // to the subscribers must not panic: the panic ends the SAL handler goroutine for good, after
 // which the monitored SAL channel fills and blocks the receive worker of the connection.
 func TestSubscriber_handleMonitoredSAL_aSalWithoutItsOptionalPartsDoesNotPanic(t *testing.T) {
-	t.Skip("fails until the fix lands: offerSAL dereferences the SAL data and the reply network without checking that the frame carried them")
 	for name, sal := range map[string]readWriteModel.MonitoredSAL{
 		"short form without SAL data": readWriteModel.NewMonitoredSALShortFormBasicMode(
 			0, 0, nil, nil, nil, readWriteModel.ApplicationIdContainer_LIGHTING_38, nil),
