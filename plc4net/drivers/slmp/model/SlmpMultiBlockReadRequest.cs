@@ -48,13 +48,13 @@ namespace org.apache.plc4net.drivers.slmp.readwrite.model
             var numberOfWordDeviceBlocks = readBuffer.ReadByte("numberOfWordDeviceBlocks", 8);
             var numberOfBitDeviceBlocks = readBuffer.ReadByte("numberOfBitDeviceBlocks", 8);
             var wordDeviceBlocks = new System.Collections.Generic.List<SlmpDeviceBlock>();
-            var _wordDeviceBlocksCnt = (int) (numberOfWordDeviceBlocks);
+            var _wordDeviceBlocksCnt = readBuffer.GetCount("wordDeviceBlocks", (long) (numberOfWordDeviceBlocks), 1);
             for (var _wordDeviceBlocksI = 0; _wordDeviceBlocksI < _wordDeviceBlocksCnt; _wordDeviceBlocksI++)
             {
                 wordDeviceBlocks.Add(SlmpDeviceBlock.StaticParse(readBuffer));
             }
             var bitDeviceBlocks = new System.Collections.Generic.List<SlmpDeviceBlock>();
-            var _bitDeviceBlocksCnt = (int) (numberOfBitDeviceBlocks);
+            var _bitDeviceBlocksCnt = readBuffer.GetCount("bitDeviceBlocks", (long) (numberOfBitDeviceBlocks), 1);
             for (var _bitDeviceBlocksI = 0; _bitDeviceBlocksI < _bitDeviceBlocksCnt; _bitDeviceBlocksI++)
             {
                 bitDeviceBlocks.Add(SlmpDeviceBlock.StaticParse(readBuffer));

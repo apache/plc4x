@@ -55,7 +55,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             if (!Equals(dataLength, (ushort) (0xFFFF)))
                 throw new ParseException($"Expected constant {DataLength} for 'dataLength' but got {dataLength}");
             var messageObjects = new System.Collections.Generic.List<AlarmMessageObjectQueryType>();
-            var _messageObjectsCnt = (int) (numberOfObjects);
+            var _messageObjectsCnt = readBuffer.GetCount("messageObjects", (long) (numberOfObjects), 1);
             for (var _messageObjectsI = 0; _messageObjectsI < _messageObjectsCnt; _messageObjectsI++)
             {
                 messageObjects.Add(AlarmMessageObjectQueryType.StaticParse(readBuffer));

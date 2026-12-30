@@ -47,7 +47,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var transportSize = (DataTransportSize) readBuffer.ReadByte("transportSize", 8);
             var valueLength = (ushort) (S7StaticHelper.RightShift3(readBuffer, transportSize));
             var data = new System.Collections.Generic.List<byte>();
-            var _dataCnt = (int) (S7StaticHelper.EventItemLength(readBuffer, valueLength));
+            var _dataCnt = readBuffer.GetCount("data", (long) (S7StaticHelper.EventItemLength(readBuffer, valueLength)), 8);
             for (var _dataI = 0; _dataI < _dataCnt; _dataI++)
             {
                 data.Add(readBuffer.ReadByte("data", 8));

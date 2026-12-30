@@ -42,7 +42,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
         {
             var numItems = readBuffer.ReadByte("numItems", 8);
             var items = new System.Collections.Generic.List<S7VarRequestParameterItem>();
-            var _itemsCnt = (int) (numItems);
+            var _itemsCnt = readBuffer.GetCount("items", (long) (numItems), 1);
             for (var _itemsI = 0; _itemsI < _itemsCnt; _itemsI++)
             {
                 items.Add(S7VarRequestParameterItem.StaticParse(readBuffer));

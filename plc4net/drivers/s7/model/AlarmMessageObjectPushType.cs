@@ -67,7 +67,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var ackStateGoing = State.StaticParse(readBuffer);
             var ackStateComing = State.StaticParse(readBuffer);
             var associatedValues = new System.Collections.Generic.List<AssociatedValueType>();
-            var _associatedValuesCnt = (int) (numberOfValues);
+            var _associatedValuesCnt = readBuffer.GetCount("AssociatedValues", (long) (numberOfValues), 1);
             for (var _associatedValuesI = 0; _associatedValuesI < _associatedValuesCnt; _associatedValuesI++)
             {
                 associatedValues.Add(AssociatedValueType.StaticParse(readBuffer));

@@ -48,13 +48,13 @@ namespace org.apache.plc4net.drivers.slmp.readwrite.model
             var numberOfWordAccessPoints = readBuffer.ReadByte("numberOfWordAccessPoints", 8);
             var numberOfDoubleWordAccessPoints = readBuffer.ReadByte("numberOfDoubleWordAccessPoints", 8);
             var wordAccessPoints = new System.Collections.Generic.List<SlmpWordWriteItem>();
-            var _wordAccessPointsCnt = (int) (numberOfWordAccessPoints);
+            var _wordAccessPointsCnt = readBuffer.GetCount("wordAccessPoints", (long) (numberOfWordAccessPoints), 1);
             for (var _wordAccessPointsI = 0; _wordAccessPointsI < _wordAccessPointsCnt; _wordAccessPointsI++)
             {
                 wordAccessPoints.Add(SlmpWordWriteItem.StaticParse(readBuffer));
             }
             var doubleWordAccessPoints = new System.Collections.Generic.List<SlmpDoubleWordWriteItem>();
-            var _doubleWordAccessPointsCnt = (int) (numberOfDoubleWordAccessPoints);
+            var _doubleWordAccessPointsCnt = readBuffer.GetCount("doubleWordAccessPoints", (long) (numberOfDoubleWordAccessPoints), 1);
             for (var _doubleWordAccessPointsI = 0; _doubleWordAccessPointsI < _doubleWordAccessPointsCnt; _doubleWordAccessPointsI++)
             {
                 doubleWordAccessPoints.Add(SlmpDoubleWordWriteItem.StaticParse(readBuffer));

@@ -240,6 +240,15 @@ Bug Fixes
   than what is left of the message now fails with a
   ParseException that names the array, before anything is read.
 
+- plc4net: an array with a count took that count from the message
+  as an int without a check, so a negative count read an empty
+  array, a count of 2^32 or more wrapped, and a count of elements
+  that read nothing grew the list without a bound. A count that
+  is negative, or names more elements than what is left of the
+  message can hold (every element takes at least one bit), now
+  fails with a ParseException that names the array before its
+  first element is read.
+
 - plc4py: an array whose end is given by a length in bytes was
   read element by element until its end, so an element that read
   nothing or moved the read position back was read again and

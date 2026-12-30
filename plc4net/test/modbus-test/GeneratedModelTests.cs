@@ -88,6 +88,17 @@ namespace org.apache.plc4net.drivers.modbus.test
         }
 
         [Fact]
+        public void A_fifo_count_beyond_the_frame_fails_before_the_first_value()
+        {
+            // Read FIFO queue response: byte count 6, FIFO count 3, but only one value follows.
+            var bytes = Convert.FromHexString("18" + "0006" + "0003" + "1234");
+
+            var exception = Assert.Throws<ParseException>(() =>
+                ModbusPDU.StaticParse(new ReadBuffer(bytes), true));
+            Assert.Contains("fifoValue", exception.Message);
+        }
+
+        [Fact]
         public void The_discriminated_type_resolves_to_the_expected_concrete_classes()
         {
             var testCase = LoadSuite("tcp").TestCases.Single(t => t.Name == "Read Input Registers Request");

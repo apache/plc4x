@@ -44,7 +44,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var functionId = readBuffer.ReadByte("functionId", 8);
             var numberOfObjects = readBuffer.ReadByte("numberOfObjects", 8);
             var messageObjects = new System.Collections.Generic.List<AlarmMessageObjectAckType>();
-            var _messageObjectsCnt = (int) (numberOfObjects);
+            var _messageObjectsCnt = readBuffer.GetCount("messageObjects", (long) (numberOfObjects), 1);
             for (var _messageObjectsI = 0; _messageObjectsI < _messageObjectsCnt; _messageObjectsI++)
             {
                 messageObjects.Add(AlarmMessageObjectAckType.StaticParse(readBuffer));

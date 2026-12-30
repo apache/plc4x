@@ -63,7 +63,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
             var nextObjectId = readBuffer.ReadByte("nextObjectId", 8);
             var numberOfObjects = readBuffer.ReadByte("numberOfObjects", 8);
             var objects = new System.Collections.Generic.List<ModbusDeviceInformationObject>();
-            var _objectsCnt = (int) (numberOfObjects);
+            var _objectsCnt = readBuffer.GetCount("objects", (long) (numberOfObjects), 1);
             for (var _objectsI = 0; _objectsI < _objectsCnt; _objectsI++)
             {
                 objects.Add(ModbusDeviceInformationObject.StaticParse(readBuffer));

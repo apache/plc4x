@@ -330,6 +330,29 @@ namespace org.apache.plc4net.spi.generation
             return GetPos() + (int) byteLength * 8;
         }
 
+        /// <summary>
+        /// Returns the number of elements of an array whose count the message gives (an mspec array
+        /// with a <c>count</c>). Every element takes at least <paramref name="minElementBits"/> bits, and
+        /// at least one: a count that is negative, or names more elements than the bits left in the
+        /// buffer can hold, fails with a <see cref="ParseException"/> naming the array, before its first
+        /// element is read.
+        /// </summary>
+        public int GetCount(string arrayName, long count, int minElementBits)
+        {
+            if (count < 0)
+            {
+                throw new ParseException($"the count of {arrayName} is negative: {count}");
+            }
+            var bitsPerElement = Math.Max(1, minElementBits);
+            var bitsLeft = (long) _endBit - _reader.Position;
+            if (count > bitsLeft / bitsPerElement)
+            {
+                throw new ParseException(
+                    $"the count of {arrayName} is {count}, but only {bitsLeft} bits are left for elements of at least {bitsPerElement} bits");
+            }
+            return (int) count;
+        }
+
         private void CheckByteLength(string name, long byteLength)
         {
             var bytesLeft = (_endBit - _reader.Position) / 8;

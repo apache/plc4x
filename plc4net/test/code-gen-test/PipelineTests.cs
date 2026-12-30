@@ -341,6 +341,45 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
+        public void A_count_array_takes_its_count_through_the_read_buffer_check()
+        {
+            var model = MspecModelBuilder.Build(@"
+[type E
+    [simple uint 8 value]
+]
+[type T
+    [simple uint 32 n]
+    [array uint 16 words count 'n']
+    [array E items count 'n - 1']
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
+
+            // A simple element checks the count against its own width, a complex one against one bit.
+            Assert.Contains("var _wordsCnt = readBuffer.GetCount(\"words\", (long) (n), 16);", code);
+            Assert.Contains("var _itemsCnt = readBuffer.GetCount(\"items\", (long) ((n - 1)), 1);", code);
+            Assert.DoesNotContain("Cnt = (int)", code);
+        }
+
+        [Fact]
+        public void A_dataIo_list_case_takes_its_count_through_the_read_buffer_check()
+        {
+            var model = MspecModelBuilder.Build(@"
+[dataIo DataItem(uint 8 kind, uint 16 numberOfValues)
+    [typeSwitch kind
+        ['1' List
+            [array uint 16 value count 'numberOfValues']
+        ]
+    ]
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/DataItem.cs"];
+
+            Assert.Contains("var _valueCnt = readBuffer.GetCount(\"value\", (long) (numberOfValues), 16);", code);
+            Assert.Contains("for (var _i = 0; _i < _valueCnt; _i++)", code);
+        }
+
+        [Fact]
         public void A_vstring_field_uses_its_run_time_length_expression()
         {
             var model = MspecModelBuilder.Build(@"

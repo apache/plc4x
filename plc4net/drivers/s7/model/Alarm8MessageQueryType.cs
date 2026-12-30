@@ -53,7 +53,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var transportSize = (DataTransportSize) readBuffer.ReadByte("transportSize", 8);
             var byteCount = readBuffer.ReadUshort("byteCount", 16);
             var messageObjects = new System.Collections.Generic.List<AlarmMessageObjectQueryType>();
-            var _messageObjectsCnt = (int) ((byteCount / 12));
+            var _messageObjectsCnt = readBuffer.GetCount("messageObjects", (long) ((byteCount / 12)), 1);
             for (var _messageObjectsI = 0; _messageObjectsI < _messageObjectsCnt; _messageObjectsI++)
             {
                 messageObjects.Add(AlarmMessageObjectQueryType.StaticParse(readBuffer));

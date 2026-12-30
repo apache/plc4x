@@ -51,7 +51,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var timeBase = (TimeBase) readBuffer.ReadByte("timeBase", 8);
             var timeFactor = readBuffer.ReadByte("timeFactor", 8);
             var item = new System.Collections.Generic.List<CycServiceItemType>();
-            var _itemCnt = (int) (itemsCount);
+            var _itemCnt = readBuffer.GetCount("item", (long) (itemsCount), 1);
             for (var _itemI = 0; _itemI < _itemCnt; _itemI++)
             {
                 item.Add(CycServiceItemType.StaticParse(readBuffer));

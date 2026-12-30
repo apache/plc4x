@@ -45,7 +45,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
         {
             var itemsCount = readBuffer.ReadUshort("itemsCount", 16);
             var items = new System.Collections.Generic.List<AssociatedValueType>();
-            var _itemsCnt = (int) (itemsCount);
+            var _itemsCnt = readBuffer.GetCount("items", (long) (itemsCount), 1);
             for (var _itemsI = 0; _itemsI < _itemsCnt; _itemsI++)
             {
                 items.Add(AssociatedValueType.StaticParse(readBuffer));

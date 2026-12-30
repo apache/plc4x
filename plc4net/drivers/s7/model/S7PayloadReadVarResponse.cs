@@ -40,7 +40,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
         public static new S7PayloadReadVarResponse StaticParse(ReadBuffer readBuffer, byte messageType, S7Parameter parameter)
         {
             var items = new System.Collections.Generic.List<S7VarPayloadDataItem>();
-            var _itemsCnt = (int) (((S7ParameterReadVarResponse) parameter).NumItems);
+            var _itemsCnt = readBuffer.GetCount("items", (long) (((S7ParameterReadVarResponse) parameter).NumItems), 1);
             for (var _itemsI = 0; _itemsI < _itemsCnt; _itemsI++)
             {
                 items.Add(S7VarPayloadDataItem.StaticParse(readBuffer, _itemsI == _itemsCnt - 1));

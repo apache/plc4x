@@ -95,6 +95,40 @@ namespace org.apache.plc4net.spi.test.generation
             Assert.Contains("items", e.Message);
         }
 
+        [Theory]
+        [InlineData(0L, 8, 0)]
+        [InlineData(2L, 8, 2)]
+        [InlineData(16L, 1, 16)]
+        // A complex element counts as at least one bit.
+        [InlineData(16L, 0, 16)]
+        public void A_count_the_bits_left_can_hold_is_returned(long count, int minElementBits, int expected)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            Assert.Equal(expected, rb.GetCount("items", count, minElementBits));
+            Assert.Equal(8, rb.GetPos());
+        }
+
+        [Theory]
+        [InlineData(-1L, 8)]
+        [InlineData(3L, 8)]
+        [InlineData(2L, 16)]
+        [InlineData(17L, 1)]
+        [InlineData(17L, 0)]
+        // (int) n wraps to 1 for this count.
+        [InlineData(0x100000001L, 8)]
+        [InlineData(long.MaxValue, 1)]
+        public void A_count_outside_the_buffer_fails_before_the_first_element(long count, int minElementBits)
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02, 0x03 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.GetCount("items", count, minElementBits));
+            Assert.Contains("items", e.Message);
+            Assert.Equal(8, rb.GetPos());
+        }
+
         [Fact]
         public void An_array_element_that_moved_the_position_back_fails_the_array()
         {

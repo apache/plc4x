@@ -44,7 +44,7 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
             var byteCount = readBuffer.ReadUshort("byteCount", 16);
             var fifoCount = readBuffer.ReadUshort("fifoCount", 16);
             var fifoValue = new System.Collections.Generic.List<ushort>();
-            var _fifoValueCnt = (int) (fifoCount);
+            var _fifoValueCnt = readBuffer.GetCount("fifoValue", (long) (fifoCount), 16);
             for (var _fifoValueI = 0; _fifoValueI < _fifoValueCnt; _fifoValueI++)
             {
                 fifoValue.Add(readBuffer.ReadUshort("fifoValue", 16));

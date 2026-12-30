@@ -40,7 +40,7 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
         public static new S7PayloadUserData StaticParse(ReadBuffer readBuffer, byte messageType, S7Parameter parameter)
         {
             var items = new System.Collections.Generic.List<S7PayloadUserDataItem>();
-            var _itemsCnt = (int) (((S7ParameterUserData) parameter).Items.Count);
+            var _itemsCnt = readBuffer.GetCount("items", (long) (((S7ParameterUserData) parameter).Items.Count), 1);
             for (var _itemsI = 0; _itemsI < _itemsCnt; _itemsI++)
             {
                 items.Add(S7PayloadUserDataItem.StaticParse(readBuffer, (byte) (((S7ParameterUserDataItemCPUFunctions) ((S7ParameterUserData) parameter).Items[0]).CpuFunctionGroup), (byte) (((S7ParameterUserDataItemCPUFunctions) ((S7ParameterUserData) parameter).Items[0]).CpuFunctionType), (byte) (((S7ParameterUserDataItemCPUFunctions) ((S7ParameterUserData) parameter).Items[0]).CpuSubfunction)));

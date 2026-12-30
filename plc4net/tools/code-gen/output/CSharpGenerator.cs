@@ -573,7 +573,9 @@ namespace org.apache.plc4net.tools.codegen.output
             }
             else
             {
-                c.Line($"var _{name}Cnt = (int) ({r.Render(af.LoopExpression)});");
+                // The count comes from the message: GetCount fails it with a ParseException when it is
+                // negative or names more elements than the bits left can hold, before the first one.
+                c.Line($"var _{name}Cnt = readBuffer.GetCount(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}), {MinElementBits(element)});");
                 c.Line($"for (var _{name}I = 0; _{name}I < _{name}Cnt; _{name}I++)");
             }
             c.Line("{");
@@ -1609,7 +1611,7 @@ namespace org.apache.plc4net.tools.codegen.output
             var element = (SimpleTypeReference) af.Type!;
             var wrap = DataIoPlcWrapper(element);
             c.Line("var value = new System.Collections.Generic.List<IPlcValue>();");
-            c.Line($"var _valueCnt = (int) ({r.Render(af.LoopExpression)});");
+            c.Line($"var _valueCnt = readBuffer.GetCount(\"{af.Name}\", (long) ({r.Render(af.LoopExpression)}), {MinElementBits(element)});");
             c.Line("for (var _i = 0; _i < _valueCnt; _i++)");
             c.Line("{");
             c.Indent();
@@ -2211,6 +2213,12 @@ namespace org.apache.plc4net.tools.codegen.output
 
         // An array field's element type is always given in the grammar.
         private static TypeReference ElementType(ArrayField af) => af.Type!;
+
+        /// <summary>The fewest bits one element of an array takes: its width when that is fixed, otherwise
+        /// one bit (a complex element or a vstring), so a count is never checked against more than the
+        /// element can need.</summary>
+        private static int MinElementBits(TypeReference? element) =>
+            Math.Max(1, CSharpTypeMapper.FixedBitLength(element));
 
         private string PropertyType(Field f)
         {
