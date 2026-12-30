@@ -332,6 +332,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: a request waiting for its answer when the
+  connection was closed or failed waited for the request timeout
+  before it failed, although the driver knew at once. It now
+  fails at once with the error that ended the connection.
+
 - plc4go S7: connecting to a device that does not answer the
   COTP connection request (or the S7 setup) no longer hangs
   forever; the connect fails with a timeout. The timeout handler

@@ -21,6 +21,7 @@ package ads
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestReadWithTimeout_givesUpAfterTheGivenTimeout(t *testing.T) {
 	neverAnswered := make(chan readWriteModel.AmsPacket)
 
 	start := time.Now()
-	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), neverAnswered, 50*time.Millisecond)
+	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), neverAnswered, nil, 50*time.Millisecond)
 	elapsed := time.Since(start)
 
 	require.Error(t, err)
@@ -53,12 +54,24 @@ func TestReadWithTimeout_givesUpAfterTheGivenTimeout(t *testing.T) {
 	assert.Less(t, elapsed, 2*time.Second, "the default timeout must not be used")
 }
 
+func TestReadWithTimeout_returnsAnErrorTheCodecReportsAtOnce(t *testing.T) {
+	neverAnswered := make(chan readWriteModel.AmsPacket)
+	failed := make(chan error, 1)
+	failed <- errors.New("disconnected")
+
+	start := time.Now()
+	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), neverAnswered, failed, 5*time.Second)
+
+	require.EqualError(t, err, "disconnected")
+	assert.Less(t, time.Since(start), time.Second, "the request must not wait for its timeout")
+}
+
 func TestReadWithTimeout_returnsTheResponseWhenItArrivesInTime(t *testing.T) {
 	answered := make(chan readWriteModel.AmsPacket, 1)
 	netId := readWriteModel.NewAmsNetId(127, 0, 0, 1, 1, 1)
 	answered <- readWriteModel.NewAdsReadResponse(netId, 851, netId, 65534, readWriteModel.ReturnCode_OK, 1, readWriteModel.ReturnCode_OK, []byte{0x01})
 
-	response, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), answered, time.Second)
+	response, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), answered, nil, time.Second)
 
 	require.NoError(t, err)
 	assert.Equal(t, []byte{0x01}, response.GetData())
