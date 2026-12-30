@@ -111,8 +111,10 @@ func withLegacyConnectionType(localLog zerolog.Logger, options map[string][]stri
 }
 
 func parseConfiguration(reader *spiOptions.OptionReader, options map[string][]string) (Configuration, error) {
-	// traceEnabled is read where the connection is made, as in every driver.
-	reader.Ignore("traceEnabled")
+	// traceEnabled is read where the connection is made, as in every driver. buildingKey is read below,
+	// after the declared options; ignored first, so a bad value of a declared option does not get it
+	// reported as unknown.
+	reader.Ignore("traceEnabled", "buildingKey")
 	parsed, err := ParseKnxnetIpOptions(reader)
 	if err != nil {
 		return Configuration{}, err
@@ -136,7 +138,6 @@ func parseConfiguration(reader *spiOptions.OptionReader, options map[string][]st
 	}
 	// buildingKey is a spelling only this driver has, which the options specification cannot declare
 	// (its names are lower case, words separated by '-'); it is read here until it is renamed.
-	reader.Ignore("buildingKey")
 	if values := options["buildingKey"]; len(values) > 0 {
 		buildingKey, err := hex.DecodeString(values[0])
 		if err != nil {

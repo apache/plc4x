@@ -181,11 +181,11 @@ New Features
   cannot read a holding register as BOOL yet), and tls-psk is not
   available.
 
-- plc4j KNXnet/IP: the nat-mode connection option, which plc4go
-  already has: with nat-mode=true the search, connect,
-  connection-state and disconnect requests name 0.0.0.0:0 as the
-  client's endpoint, so a gateway behind a NAT router answers to
-  the address and port the requests came from.
+- plc4j, plc4go KNXnet/IP: the nat-mode connection option
+  (true or false, default false): with nat-mode=true the search,
+  connect, connection-state and disconnect requests name 0.0.0.0:0
+  as the client's endpoint, so a gateway behind a NAT router
+  answers to the address and port the requests came from.
 
 Incompatible changes
 --------------------
@@ -1294,18 +1294,11 @@ Bug Fixes
   take fails the connection, as in plc4j, before anything is
   opened: group-address-num-levels other than 1, 2 or 3,
   connection-type other than LINK_LAYER, RAW or BUSMONITOR,
-  request-timeout-ms that is not a number from 1, nat-mode that is
-  not a boolean, and buildingKey that is not hex. Before, the
+  request-timeout-ms that is not a number from 1, and buildingKey
+  that is not hex. Before, the
   default was used instead (with a warning for some of them), so
   the connection ran with a setting nobody asked for. An option the
   driver does not know is now reported with a warning.
-
-- plc4go KNXnet/IP: nat-mode takes true or false, in any case,
-  as the options specification requires; 1, t, 0, f and values
-  with spaces around them were accepted before and are refused
-  now (plc4j reads a 1 as false). When the option is given more
-  than once, the first value counts, with a warning, as for every
-  other option; it was the last.
 
 ==============================================================
 Apache PLC4X 1.0.0

@@ -23,6 +23,7 @@ import (
 	"bytes"
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,15 +113,34 @@ func TestDriver_GetConnection_refusesABadOption(t *testing.T) {
 	assert.Contains(t, err.Error(), "request-timeout-ms")
 }
 
-// Every value knxnet-ip.options declares for connection-type has a tunnel layer, so the generated parse
-// never hands parseConfiguration one it cannot map.
+// Every value knxnetip.options declares for connection-type has a tunnel layer, so the generated parse
+// never hands parseConfiguration one it cannot map. The declared values are taken from the generated
+// parser's refusal, which lists them.
 func TestEveryDeclaredConnectionTypeIsKnown(t *testing.T) {
-	for _, value := range []string{"LINK_LAYER", "RAW", "BUSMONITOR"} {
+	_, err := ParseKnxnetIpOptions(spiOptions.NewOptionReader(zerolog.Nop(), map[string][]string{"connection-type": {"?"}}))
+	require.Error(t, err)
+	_, list, found := strings.Cut(err.Error(), "must be one of ")
+	require.True(t, found, err.Error())
+	list, _, _ = strings.Cut(list, ". Was ")
+	declared := strings.Split(list, ", ")
+	assert.Len(t, declared, 3, "a new value needs a tunnel layer in parseConfiguration")
+	for _, value := range declared {
 		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"connection-type": {value}})
 		assert.NoError(t, err, value)
 	}
-	_, err := ParseKnxnetIpOptions(spiOptions.NewOptionReader(zerolog.Nop(), map[string][]string{"connection-type": {"TUNNEL_RAW"}}))
-	assert.Error(t, err, "the specification declares exactly the three values")
+}
+
+// Options that come after a refused one are not reported as unknown on top of the refusal.
+func TestParseFromOptions_aRefusedValueDoesNotMakeBuildingKeyUnknown(t *testing.T) {
+	var logged bytes.Buffer
+	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"group-address-num-levels": {"7"},
+		"buildingKey":              {"0a0b0c0d"},
+		"traceEnabled":             {"true"},
+	})
+	require.Error(t, err)
+	assert.NotContains(t, logged.String(), "buildingKey")
+	assert.NotContains(t, logged.String(), "traceEnabled")
 }
 
 // The layer's own name and spaces around the value were accepted before the options were generated;
