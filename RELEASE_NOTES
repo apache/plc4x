@@ -144,6 +144,12 @@ Bug Fixes
   once per change into tables that replace the old ones, stays
   subscribed once, and stops with an error after 5 loads in a
   row during which the device changed again.
+- plc4j ADS: a subscription request with a symbolic tag that
+  could not be resolved failed as a whole with a
+  NullPointerException, and a tag whose address could no longer
+  be resolved when the request was sent was left out, so the
+  tags after it were paired with the wrong notification handles.
+  Such a tag now gets INVALID_ADDRESS and the others subscribe.
 - plc4go ADS: writing a struct padded each member to the offset
   the data type table gives it, unchecked, so an offset near
   4 GiB allocated that much; a STRING(n) with n near 2^31 made

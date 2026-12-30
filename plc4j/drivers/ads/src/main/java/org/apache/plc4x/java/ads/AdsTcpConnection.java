@@ -988,7 +988,11 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     }
 
     private CompletableFuture<PlcSubscriptionResponse> executeSubscribe(PlcSubscriptionRequest subscriptionRequest, Map<AdsTag, DirectAdsTag> resolvedTags) {
+        // One packet per tag, in the order of the tag names; a tag that cannot be subscribed to
+        // keeps its place with null and the response code it gets, so the tags after it are
+        // matched with their own packets.
         List<AmsTCPPacket> amsTCPPackets = new ArrayList<>();
+        Map<String, PlcResponseCode> notSubscribed = new HashMap<>();
         for (String tagName : subscriptionRequest.getTagNames()) {
             PlcSubscriptionTag t = subscriptionRequest.getTag(tagName);
             long cycleTime;
@@ -997,17 +1001,21 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             } catch (PlcException e) {
                 return CompletableFuture.failedFuture(e);
             }
-            String dataTypeName = resolvedTags.get((AdsTag) t.getTag()).getPlcDataType();
-            Optional<AdsDataTypeTableEntry> dataTypeOpt = getDataTypeTableEntry(dataTypeName);
+            // The address the tag was resolved to, looked up once: a table loaded meanwhile does
+            // not make the type and the address disagree.
+            DirectAdsTag directAdsTag = resolvedTags.get((AdsTag) t.getTag());
+            if (directAdsTag == null) {
+                amsTCPPackets.add(null);
+                notSubscribed.put(tagName, PlcResponseCode.INVALID_ADDRESS);
+                continue;
+            }
+            Optional<AdsDataTypeTableEntry> dataTypeOpt = getDataTypeTableEntry(directAdsTag.getPlcDataType());
             if (dataTypeOpt.isEmpty()) {
                 amsTCPPackets.add(null);
+                notSubscribed.put(tagName, PlcResponseCode.INTERNAL_ERROR);
                 continue;
             }
             AdsDataTypeTableEntry dataType = dataTypeOpt.get();
-            DirectAdsTag directAdsTag = getDirectAdsTagForSymbolicName(t.getTag());
-            if (directAdsTag == null) {
-                continue;
-            }
             // TODO: We should implement multi-dimensional arrays here ...
             int numberOfElements = (t.getArrayInfo().isEmpty()) ? 1 : t.getArrayInfo().getFirst().getSize();
             amsTCPPackets.add(new AmsTCPPacket(new AdsAddDeviceNotificationRequest(
@@ -1024,7 +1032,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         CompletableFuture<PlcSubscriptionResponse> future = new CompletableFuture<>();
         Iterator<String> nameIt = subscriptionRequest.getTagNames().iterator();
         Iterator<AmsTCPPacket> packetIt = amsTCPPackets.iterator();
-        subscribeRecursively(subscriptionRequest, nameIt, resolvedTags, responses, future, packetIt);
+        subscribeRecursively(subscriptionRequest, nameIt, resolvedTags, notSubscribed, responses, future, packetIt);
         return future;
     }
 
@@ -1050,6 +1058,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     private void subscribeRecursively(PlcSubscriptionRequest subscriptionRequest,
                                       Iterator<String> tagNames,
                                       Map<AdsTag, DirectAdsTag> resolvedTags,
+                                      Map<String, PlcResponseCode> notSubscribed,
                                       Map<String, PlcResponseItem<PlcSubscriptionHandle>> responses,
                                       CompletableFuture<PlcSubscriptionResponse> future,
                                       Iterator<AmsTCPPacket> amsTCPPackets) {
@@ -1061,8 +1070,8 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         boolean hasMorePackets = amsTCPPackets.hasNext();
         String tagName = tagNames.next();
         if (packet == null) {
-            responses.put(tagName, new DefaultPlcResponseItem<>(PlcResponseCode.INTERNAL_ERROR, null));
-            subscribeRecursively(subscriptionRequest, tagNames, resolvedTags, responses, future, amsTCPPackets);
+            responses.put(tagName, new DefaultPlcResponseItem<>(notSubscribed.get(tagName), null));
+            subscribeRecursively(subscriptionRequest, tagNames, resolvedTags, notSubscribed, responses, future, amsTCPPackets);
             return;
         }
         long invokeId = packet.getUserdata().getInvokeId();
@@ -1087,7 +1096,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                     future.complete(new DefaultPlcSubscriptionResponse(subscriptionRequest, responses));
                     return;
                 }
-                subscribeRecursively(subscriptionRequest, tagNames, resolvedTags, responses, future, amsTCPPackets);
+                subscribeRecursively(subscriptionRequest, tagNames, resolvedTags, notSubscribed, responses, future, amsTCPPackets);
             } else {
                 if (response.getResult() == ReturnCode.ADSERR_DEVICE_INVALIDSIZE) {
                     future.completeExceptionally(new PlcException("The parameter size was not correct (Internal error)"));
