@@ -44,11 +44,11 @@
             ' - LITTLE_ENDIAN_BYTE_SWAP'
             ''
     ]
-    [option 'max-coils-per-request' int default '2000' since '0.13.0'
+    [option 'max-coils-per-request' int default '2000' range '0..65535' since '0.13.0'
         doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
         [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
     ]
-    [option 'max-registers-per-request' int default '125' since '0.13.0'
+    [option 'max-registers-per-request' int default '125' range '0..65535' since '0.13.0'
         doc 'Maximum number of registers addressable in one request (Defaults to 125)'
         [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
     ]

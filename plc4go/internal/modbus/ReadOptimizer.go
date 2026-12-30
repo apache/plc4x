@@ -110,7 +110,7 @@ type unitGroupKey struct {
 
 // optimizeReadsWithSpecLimits merges tags using the largest request the modbus specification
 // allows, which is what plc4j defaults to and what a connection nobody configured otherwise uses
-// (see defaultMaxCoilsPerRequest and defaultMaxRegistersPerRequest).
+// (see the defaults of max-coils-per-request and max-registers-per-request in modbus.options).
 func optimizeReadsWithSpecLimits(tags []namedTag) []readBlock {
 	return optimizeReads(tags, maxCoilQuantity, maxRegisterQuantity)
 }

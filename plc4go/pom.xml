@@ -769,6 +769,20 @@
                   <outputDir>${project.basedir}/protocols</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/modbus/.../modbus.options -->
+              <execution>
+                <id>generate-driver-modbus-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>modbus</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/modbus</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-opcua</id>
                 <phase>generate-sources</phase>

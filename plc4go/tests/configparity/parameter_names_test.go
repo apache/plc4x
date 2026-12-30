@@ -78,6 +78,7 @@ import (
 	"github.com/apache/plc4x/plc4go/internal/s7"
 	"github.com/apache/plc4x/plc4go/internal/slmp"
 	"github.com/apache/plc4x/plc4go/internal/umas"
+	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
 // plc4jDrivers is PLC4J's driver tree, from this package. Both bindings live in one repository, so
@@ -300,7 +301,7 @@ func plc4jOptionsOf(t *testing.T, javaDir string) map[string]string {
 	require.DirExists(t, root,
 		"the plc4j sources are what this package compares against; without them it cannot answer")
 
-	sources := configurationSourcesIn(t, root)
+	sources := plc4jConfigurationSourcesOf(t, javaDir)
 
 	// A class named by a @ComplexConfigurationParameter declares its options under that
 	// parameter's prefix, wherever it lives in the same package.
@@ -339,6 +340,21 @@ func plc4jOptionsOf(t *testing.T, javaDir string) map[string]string {
 	require.NotEmpty(t, declared, "plc4j's %s driver declares no option at all, which is odd enough "+
 		"to be a bug in this extraction rather than in the driver", javaDir)
 	return declared
+}
+
+// plc4jConfigurationSourcesOf reads a driver's configuration classes: the hand-written ones, and the
+// ones generated from the protocol's options specification into src/main/generated.
+func plc4jConfigurationSourcesOf(t *testing.T, javaDir string) []javaSource {
+	t.Helper()
+	var sources []javaSource
+	for _, kind := range []string{"java", "generated"} {
+		root := filepath.Join(plc4jDrivers, javaDir, "src", "main", kind)
+		if _, err := os.Stat(root); err != nil {
+			continue
+		}
+		sources = append(sources, configurationSourcesIn(t, root)...)
+	}
+	return sources
 }
 
 type javaSource struct {
@@ -432,12 +448,8 @@ func TestEveryPlc4jDriverIsAccountedFor(t *testing.T) {
 			continue
 		}
 		javaDir := entry.Name()
-		root := filepath.Join(plc4jDrivers, javaDir, "src", "main", "java")
-		if _, err := os.Stat(root); err != nil {
-			continue
-		}
 		declaresAnything := false
-		for _, source := range configurationSourcesIn(t, root) {
+		for _, source := range plc4jConfigurationSourcesOf(t, javaDir) {
 			if bytes.Contains(source.content, []byte("@ConfigurationParameter")) {
 				declaresAnything = true
 				break
@@ -495,6 +507,92 @@ func TestPreMigrationNamesAreReported(t *testing.T) {
 		t.Run(old, func(t *testing.T) {
 			logged := parseReporting(t, modbusParse, map[string][]string{old: {"1234"}})
 			assert.Contains(t, logged, old, "the old spelling must be named")
+		})
+	}
+}
+
+// specifiedDriver is a driver whose options are declared in its protocol's options specification
+// (protocols/<protocol>/src/main/resources/protocols/<protocol>/<protocol>.options), from which
+// both bindings generate their configuration code.
+type specifiedDriver struct {
+	// parse is PLC4Go's entry point for the driver's connection options.
+	parse parseOptions
+	// declarations are the options the generated Go code says the specification declares, one
+	// list per protocol code of the driver.
+	declarations [][]spiOptions.Declaration
+	// goDir is the hand-written PLC4Go package of the driver.
+	goDir string
+}
+
+// specifiedDrivers are the drivers migrated to an options specification. The key is the driver's
+// directory under plc4j/drivers.
+var specifiedDrivers = map[string]specifiedDriver{
+	"modbus": {
+		parse: modbusParse,
+		declarations: [][]spiOptions.Declaration{
+			modbus.ModbusTcpOptionsDeclarations,
+			modbus.ModbusRtuOptionsDeclarations,
+			modbus.ModbusAsciiOptionsDeclarations,
+		},
+		goDir: "../../internal/modbus",
+	},
+}
+
+// A driver with an options specification reads exactly what the specification declares for
+// PLC4Go: every declared option, and none the specification says PLC4Go does not read.
+func TestASpecifiedDriverReadsWhatItsSpecificationDeclares(t *testing.T) {
+	for driverName, driver := range specifiedDrivers {
+		t.Run(driverName, func(t *testing.T) {
+			require.False(t, isReadBy(driver.parse, canaryOption),
+				"%s does not report an option it never read, so this probe cannot answer", driverName)
+			for _, declarations := range driver.declarations {
+				require.NotEmpty(t, declarations)
+				for _, declaration := range declarations {
+					if declaration.NotHere == "" {
+						assert.True(t, isReadBy(driver.parse, declaration.Name),
+							"the specification declares %q for plc4go, and %s does not read it", declaration.Name, driverName)
+					} else {
+						assert.False(t, isReadBy(driver.parse, declaration.Name),
+							"the specification says plc4go does not read %q (%s), and %s reads it",
+							declaration.Name, declaration.NotHere, driverName)
+					}
+				}
+			}
+		})
+	}
+}
+
+// readerGet is a hand-written read of an option by name, which a driver with an options
+// specification must not have: an option it reads belongs in the specification, where both
+// bindings and the documentation see it.
+var readerGet = regexp.MustCompile(`\.Get\("[a-z]`)
+
+// The hand-written code of a driver with an options specification reads no option itself, and
+// PLC4J's driver declares none by hand: the generated code is the only way in, on both sides.
+func TestASpecifiedDriverDeclaresNoOptionByHand(t *testing.T) {
+	for driverName, driver := range specifiedDrivers {
+		t.Run(driverName, func(t *testing.T) {
+			entries, err := os.ReadDir(driver.goDir)
+			require.NoError(t, err)
+			for _, entry := range entries {
+				name := entry.Name()
+				if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+					continue
+				}
+				content, err := os.ReadFile(filepath.Join(driver.goDir, name))
+				require.NoError(t, err)
+				if bytes.Contains(content, []byte("\n// Code generated by code-generation")) {
+					continue
+				}
+				assert.Nil(t, readerGet.Find(content),
+					"%s reads an option by hand; declare it in the options specification instead", name)
+			}
+
+			root := filepath.Join(plc4jDrivers, driverName, "src", "main", "java")
+			for _, source := range configurationSourcesIn(t, root) {
+				assert.NotContains(t, string(source.content), "@ConfigurationParameter",
+					"plc4j's %s declares an option by hand; declare it in the options specification instead", source.name)
+			}
 		})
 	}
 }

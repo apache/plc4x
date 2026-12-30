@@ -142,7 +142,7 @@ func TestConnection_rtuFlavorPingsWithAnRtuAdu(t *testing.T) {
 
 	pingAdu, ok := handlers.message.(readWriteModel.ModbusRtuADU)
 	require.True(t, ok, "expected a ModbusRtuADU, got %T", handlers.message)
-	assert.Equal(t, defaultUnitIdentifier, pingAdu.GetAddress())
+	assert.Equal(t, DefaultModbusTcpOptions().DefaultUnitIdentifier, pingAdu.GetAddress())
 
 	response := readWriteModel.NewModbusRtuADU(pingAdu.GetAddress(),
 		readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0x00, 0x00}))

@@ -18,16 +18,28 @@
  */
 package org.apache.plc4x.language.go;
 
+import freemarker.cache.ClassTemplateLoader;
 import freemarker.template.Configuration;
 import freemarker.template.Template;
+import freemarker.template.TemplateException;
+import freemarker.template.TemplateExceptionHandler;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpecs;
 import org.apache.plc4x.plugins.codegenerator.protocol.freemarker.FreemarkerLanguageOutput;
 import org.apache.plc4x.plugins.codegenerator.protocol.freemarker.FreemarkerLanguageTemplateHelper;
 import org.apache.plc4x.plugins.codegenerator.types.definitions.TypeDefinition;
+import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.*;
 
 public class GoLanguageOutput extends FreemarkerLanguageOutput {
+
+    /**
+     * The output flavor that generates a driver's connection options from the protocol's options specification
+     * ({@code <protocol>.options} beside the mspec) instead of the protocol's types.
+     */
+    public static final String CONFIGURATION_FLAVOR = "configuration";
 
     @Override
     public String getName() {
@@ -43,7 +55,30 @@ public class GoLanguageOutput extends FreemarkerLanguageOutput {
 
     @Override
     public List<String> supportedOutputFlavors() {
-        return Arrays.asList("read-write", "read-only", "passive");
+        return Arrays.asList("read-write", "read-only", "passive", CONFIGURATION_FLAVOR);
+    }
+
+    @Override
+    public void generate(File outputDir, String version, String languageName, String protocolName, String outputFlavor,
+                         Map<String, TypeDefinition> types, Map<String, Object> options) throws GenerationException {
+        if (!CONFIGURATION_FLAVOR.equals(outputFlavor)) {
+            super.generate(outputDir, version, languageName, protocolName, outputFlavor, types, options);
+            return;
+        }
+        GoOptionsHelper helper = new GoOptionsHelper(
+            OptionsSpecs.load(protocolName, getClass().getClassLoader()), protocolName, types);
+        Configuration configuration = new Configuration(Configuration.VERSION_2_3_28);
+        configuration.setDefaultEncoding("UTF-8");
+        configuration.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
+        configuration.setLogTemplateExceptions(false);
+        configuration.setWrapUncheckedExceptions(true);
+        configuration.setTemplateLoader(new ClassTemplateLoader(GoLanguageOutput.class, "/"));
+        try {
+            Template template = configuration.getTemplate("templates/go/options-template.go.ftlh");
+            renderTemplate(outputDir, template, Map.of("helper", helper));
+        } catch (IOException | TemplateException e) {
+            throw new GenerationException("Error generating the options of " + protocolName, e);
+        }
     }
 
     @Override

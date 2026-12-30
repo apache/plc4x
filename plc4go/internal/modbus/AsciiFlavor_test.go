@@ -225,7 +225,7 @@ func TestConnection_asciiFlavorPingsWithAnAsciiAdu(t *testing.T) {
 
 	pingAdu, ok := handlers.message.(readWriteModel.ModbusAsciiADU)
 	require.True(t, ok, "expected a ModbusAsciiADU, got %T", handlers.message)
-	assert.Equal(t, defaultUnitIdentifier, pingAdu.GetAddress())
+	assert.Equal(t, DefaultModbusTcpOptions().DefaultUnitIdentifier, pingAdu.GetAddress())
 
 	response := readWriteModel.NewModbusAsciiADU(pingAdu.GetAddress(),
 		readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0x00, 0x00}))

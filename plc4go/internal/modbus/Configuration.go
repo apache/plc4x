@@ -21,8 +21,6 @@ package modbus
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -73,152 +71,95 @@ func (c Configuration) adus() aduFactory {
 	return c.flavor.adus()
 }
 
-const (
-	defaultUnitIdentifier = uint8(1)
-	// defaultPingAddress reads the first holding register, as plc4j's ModbusTcpConfiguration does.
-	defaultPingAddress = "4x00001:BOOL"
-	// defaultRequestTimeout is plc4j's request-timeout-ms default of five seconds.
-	defaultRequestTimeout = 5 * time.Second
-	// defaultMaxCoilsPerRequest and defaultMaxRegistersPerRequest are plc4j's
-	// max-coils-per-request and max-registers-per-request defaults, which are the ceilings the
-	// modbus specification itself imposes - merging up to them asks for the largest request that
-	// can be answered at all.
-	defaultMaxCoilsPerRequest     = uint16(maxCoilQuantity)
-	defaultMaxRegistersPerRequest = uint16(maxRegisterQuantity)
-)
-
 // DefaultConfiguration is a connection without any options set.
 func DefaultConfiguration() Configuration {
-	return Configuration{
-		unitIdentifier:          defaultUnitIdentifier,
-		defaultPayloadByteOrder: BigEndianOrder,
-		pingAddress:             defaultPingAddress,
-		requestTimeout:          defaultRequestTimeout,
-		maxCoilsPerRequest:      defaultMaxCoilsPerRequest,
-		maxRegistersPerRequest:  defaultMaxRegistersPerRequest,
+	configuration, err := configurationFrom(zerolog.Nop(), DefaultModbusTcpOptions())
+	if err != nil {
+		// The defaults come from modbus.options, and TestTheDefaultsAreValid holds them to being valid here.
+		panic(err)
 	}
+	return configuration
 }
 
 // ParseFromOptions reads the connection options out of a parsed connection string.
+//
+// What the options are called, their types, ranges and defaults is declared in modbus.options and
+// read by the generated ParseModbusTcpOptions (modbus_options.go). The three modbus drivers declare
+// the same options there (TestTheThreeDriversDeclareTheSameOptions), so the modbus-tcp ones stand
+// for all three. What is left here is what the specification cannot say.
 func ParseFromOptions(localLog zerolog.Logger, connectionOptions map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
-	reader := spiOptions.NewOptionReader(localLog, connectionOptions)
-	defer reader.ReportUnknown("modbus")
-
-	configuration := DefaultConfiguration()
-
+	//
 	// One name for one concept: "default-unit-identifier", the same as plc4j. This driver also
 	// accepted "unit-identifier", which plc4j never declared - so one connection string set the
 	// unit here and was ignored there. Worse, "unit-identifier" *is* the name UMAS uses, where it
 	// means something subtly different: modbus has a per-tag override ({unit-id: 3}), so this is
-	// a default, while UMAS has none, so its is absolute. Two spellings meaning two things is
-	// exactly what this vocabulary exists to stop. Supplying the old name is now reported.
-	unitIdentifierString := reader.Get("default-unit-identifier")
-	if unitIdentifierString != "" {
-		parsedUint, err := strconv.ParseUint(unitIdentifierString, 10, 8)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing unit-identifier %s", unitIdentifierString)
-		}
-		configuration.unitIdentifier = uint8(parsedUint)
-	}
+	// a default, while UMAS has none, so its is absolute. Supplying the old name is reported.
+	reader := spiOptions.NewOptionReader(localLog, connectionOptions)
+	defer reader.ReportUnknown("modbus")
 
-	if byteOrderString := reader.Get("default-payload-byte-order"); byteOrderString != "" {
-		byteOrder, ok := ByteOrderByName(byteOrderString)
-		if !ok {
-			return Configuration{}, errors.Errorf("Unknown default-payload-byte-order %s", byteOrderString)
-		}
-		configuration.defaultPayloadByteOrder = byteOrder
-	}
-
-	if pingAddress := reader.Get("ping-address"); pingAddress != "" {
-		if _, err := NewTagHandler().ParseTag(pingAddress); err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing ping-address %s", pingAddress)
-		}
-		configuration.pingAddress = pingAddress
-	}
-
-	// plc4j states the request timeout in milliseconds.
-	if requestTimeoutString := reader.Get("request-timeout-ms"); requestTimeoutString != "" {
-		parsedUint, err := strconv.ParseUint(requestTimeoutString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing request-timeout-ms %s", requestTimeoutString)
-		}
-		if parsedUint == 0 {
-			return Configuration{}, errors.Errorf("request-timeout-ms must be greater than zero. Was %s", requestTimeoutString)
-		}
-		configuration.requestTimeout = time.Duration(parsedUint) * time.Millisecond
-	}
-
-	// The two ceilings the read optimizer merges within. plc4j declares them on all three modbus
-	// configurations - ModbusTcpConfiguration and its RTU and ASCII twins - and the website
-	// documents them (modbus-tcp.adoc and friends), so a connection string that sets them is one
-	// users have been told to write. This driver never read them, which made merging silently
-	// ignore a device that can't answer a full-width request.
-	maxCoilsPerRequest, err := parseMaxPerRequest(localLog, reader, "max-coils-per-request",
-		configuration.maxCoilsPerRequest, maxCoilQuantity)
+	parsed, err := ParseModbusTcpOptions(reader)
 	if err != nil {
 		return Configuration{}, err
 	}
-	configuration.maxCoilsPerRequest = maxCoilsPerRequest
-
-	maxRegistersPerRequest, err := parseMaxPerRequest(localLog, reader, "max-registers-per-request",
-		configuration.maxRegistersPerRequest, maxRegisterQuantity)
-	if err != nil {
-		return Configuration{}, err
-	}
-	configuration.maxRegistersPerRequest = maxRegistersPerRequest
-
-	// Only "true" and "false" (in any case): plc4j reads the option with Boolean.parseBoolean, so
-	// "1" or "t" would switch it on here and leave it off there.
-	if singleCoilWriteString := reader.Get("single-coil-write"); singleCoilWriteString != "" {
-		switch {
-		case strings.EqualFold(singleCoilWriteString, "true"):
-			configuration.singleCoilWrite = true
-		case strings.EqualFold(singleCoilWriteString, "false"):
-			configuration.singleCoilWrite = false
-		default:
-			return Configuration{}, errors.Errorf("single-coil-write must be true or false. Was %s", singleCoilWriteString)
-		}
-	}
-
-	return configuration, nil
+	return configurationFrom(localLog, parsed)
 }
 
-// parseMaxPerRequest reads one of the two per-request ceilings, falling back to the given default
-// when the connection string doesn't name it.
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(localLog zerolog.Logger, parsed ModbusTcpOptions) (Configuration, error) {
+	byteOrder, ok := ByteOrderByName(string(parsed.DefaultPayloadByteOrder))
+	if !ok {
+		// Unreachable as long as modbus.options and ByteOrder agree, which
+		// TestEveryDeclaredByteOrderIsKnown checks.
+		return Configuration{}, errors.Errorf("default-payload-byte-order %s has no byte order", parsed.DefaultPayloadByteOrder)
+	}
+
+	// The ping address has to be a tag this driver can read, which only the tag handler knows.
+	if _, err := NewTagHandler().ParseTag(parsed.PingAddress); err != nil {
+		return Configuration{}, errors.Wrapf(err, "Error parsing ping-address %s", parsed.PingAddress)
+	}
+
+	defaults := DefaultModbusTcpOptions()
+	return Configuration{
+		unitIdentifier:          parsed.DefaultUnitIdentifier,
+		defaultPayloadByteOrder: byteOrder,
+		pingAddress:             parsed.PingAddress,
+		requestTimeout:          parsed.RequestTimeout,
+		// The two ceilings the read optimizer merges within. plc4j declares them on all three modbus
+		// configurations and the website documents them, so a connection string that sets them is one
+		// users have been told to write.
+		maxCoilsPerRequest: clampPerRequest(localLog, "max-coils-per-request",
+			parsed.MaxCoilsPerRequest, defaults.MaxCoilsPerRequest, maxCoilQuantity),
+		maxRegistersPerRequest: clampPerRequest(localLog, "max-registers-per-request",
+			parsed.MaxRegistersPerRequest, defaults.MaxRegistersPerRequest, maxRegisterQuantity),
+		singleCoilWrite: parsed.SingleCoilWrite,
+	}, nil
+}
+
+// clampPerRequest pins one of the two per-request ceilings to something usable. The generated parse
+// has already refused what is not a number from 0 to 65535 (modbus.options declares that range).
 //
-// Both bounds are refused rather than clamped. Zero would ask the device for nothing, which it
-// answers happily, so a read would report success and no data; anything above what the
-// specification allows produces a response that doesn't fit into a modbus PDU, which no device can
-// send. Either way a request built from such a number cannot work, and saying so beats sending it.
-func parseMaxPerRequest(localLog zerolog.Logger, reader *spiOptions.OptionReader, name string, defaultValue uint16, ceiling uint16) (uint16, error) {
-	value := reader.Get(name)
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsedUint, err := strconv.ParseUint(value, 10, 16)
-	if err != nil {
-		return 0, errors.Wrapf(err, "Error parsing %s %s", name, value)
-	}
-	// Clamp rather than reject. plc4j declares these as plain ints with no validation at all
-	// (ModbusTcpConfiguration and its RTU/ASCII siblings), so a connection string that opens a
-	// connection there must open one here too -- refusing it would make the option LESS portable
-	// than it was when plc4go ignored it entirely, which is the opposite of the point.
-	//
-	// Zero would mean "no tag may ever be read" and the ceiling is what one request can physically
-	// carry, so both ends are pinned to something usable and the reason is logged.
-	if parsedUint == 0 {
-		localLog.Warn().Str("option", name).Str("value", value).Uint16("using", defaultValue).
+// Clamp rather than reject. plc4j declares these as plain ints with no validation at all
+// (ModbusTcpConfiguration and its RTU/ASCII siblings), so a connection string that opens a
+// connection there must open one here too -- refusing it would make the option LESS portable
+// than it was when plc4go ignored it entirely, which is the opposite of the point. modbus.options
+// declares this as an "in plc4go" deviation.
+//
+// Zero would mean "no tag may ever be read" and the ceiling is what one request can physically
+// carry, so both ends are pinned to something usable and the reason is logged.
+func clampPerRequest(localLog zerolog.Logger, name string, value uint16, defaultValue uint16, ceiling uint16) uint16 {
+	if value == 0 {
+		localLog.Warn().Str("option", name).Uint16("value", value).Uint16("using", defaultValue).
 			Msg("a per-request ceiling of zero would read nothing, so the default is used")
-		return defaultValue, nil
+		return defaultValue
 	}
-	if parsedUint > uint64(ceiling) {
-		localLog.Warn().Str("option", name).Str("value", value).Uint16("using", ceiling).
+	if value > ceiling {
+		localLog.Warn().Str("option", name).Uint16("value", value).Uint16("using", ceiling).
 			Msg("a per-request ceiling beyond what one modbus request can carry is clamped")
-		return ceiling, nil
+		return ceiling
 	}
-	return uint16(parsedUint), nil
+	return value
 }
 
 // withRequestTimeout bounds a single request. The codec turns the deadline of the context it is

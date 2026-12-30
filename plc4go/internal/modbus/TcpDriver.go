@@ -48,7 +48,7 @@ func NewModbusTcpDriver(_options ...options.WithOption) *TcpDriver {
 		log:      customLogger,
 		_options: _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "modbus-tcp", "Modbus TCP", "tcp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "modbus-tcp", "Modbus TCP", ModbusTcpDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -72,10 +72,11 @@ func (d *TcpDriver) GetConnection(ctx context.Context, transportUrl url.URL, tra
 			Msg("We couldn't find a transport for scheme")
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
-	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	// Modbus over UDP listens on 502 as well.
-	driverOptions["defaultTcpPort"] = []string{"502"}
-	driverOptions["defaultUdpPort"] = []string{"502"}
+	// Provide the default ports to the transports, which are used, if the user doesn't provide one in the connection
+	// string. modbus.options declares them.
+	for key, value := range ModbusTcpDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,

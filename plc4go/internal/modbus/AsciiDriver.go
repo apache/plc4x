@@ -48,7 +48,7 @@ func NewModbusAsciiDriver(_options ...options.WithOption) *AsciiDriver {
 		log:      customLogger,
 		_options: _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "modbus-ascii", "Modbus ASCII", "serial", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "modbus-ascii", "Modbus ASCII", ModbusAsciiDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -72,10 +72,11 @@ func (d *AsciiDriver) GetConnection(ctx context.Context, transportUrl url.URL, t
 			Msg("We couldn't find a transport for scheme")
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
-	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	// Modbus over UDP listens on 502 as well.
-	driverOptions["defaultTcpPort"] = []string{"502"}
-	driverOptions["defaultUdpPort"] = []string{"502"}
+	// Provide the default ports to the transports, which are used, if the user doesn't provide one in the connection
+	// string. modbus.options declares them.
+	for key, value := range ModbusAsciiDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
