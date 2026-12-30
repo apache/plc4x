@@ -490,6 +490,62 @@ class ConnectionRecoveryTest {
     }
 
     @Test
+    void aClosedContainerRefusesLeasesAndDoesNotConnectAgain() throws Exception {
+        FakeConnection first = new FakeConnection();
+        connects.add(first);
+        connects.add(new FakeConnection());
+        container.lease().get(5, TimeUnit.SECONDS).close();
+        container.close();
+
+        java.util.concurrent.ExecutionException refused = assertThrows(java.util.concurrent.ExecutionException.class,
+            () -> container.lease().get(5, TimeUnit.SECONDS));
+        assertInstanceOf(PlcConnectionException.class, refused.getCause());
+        assertEquals(1, connectCount.get(), "a closed container must not connect again");
+        assertTrue(container.isClosed());
+        verify(first.connection).close();
+    }
+
+    @Test
+    void closingTheContainerRefusesItsWaitersInsteadOfHandingThemTheClosingConnection() throws Exception {
+        FakeConnection first = new FakeConnection();
+        connects.add(first);
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        java.util.concurrent.Future<PlcConnection> waiter = container.lease();
+
+        container.close();
+
+        java.util.concurrent.ExecutionException refused = assertThrows(java.util.concurrent.ExecutionException.class,
+            () -> waiter.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(PlcConnectionException.class, refused.getCause());
+        assertTrue(lease.isReturned());
+        assertFalse(container.isLeased());
+        verify(first.connection).close();
+    }
+
+    @Test
+    void aLeaseReturnedToAClosedContainerWithoutAConnectionDoesNotConnectForAWaiter() throws Exception {
+        FakeConnection first = new FakeConnection();
+        connects.add(first);
+        connects.add(new PlcConnectionException("device unreachable")); // the reconnect after the loss
+        connects.add(new FakeConnection());
+
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+        java.util.concurrent.Future<PlcConnection> waiter = container.lease();
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+        assertTrue(container.isClosed(), "the reconnect failed");
+
+        // Closing the container gives the lease back while a caller waits and there is no connection.
+        container.close();
+
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> waiter.get(5, TimeUnit.SECONDS));
+        assertEquals(2, connectCount.get(), "a closed container must not connect again");
+        assertTrue(container.isClosed());
+        assertFalse(container.isLeased());
+    }
+
+    @Test
     void aReturnThatCannotConnectForAWaiterLeavesTheContainerFree() throws Exception {
         FakeConnection first = new FakeConnection();
         FakeConnection fourth = new FakeConnection();

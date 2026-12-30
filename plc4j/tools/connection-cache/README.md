@@ -79,4 +79,4 @@ On a connection that supports events the container registers a `ConnectionStateL
 
 The cache holds the connections it hands out, so it has to be closed. `close()` shuts the scheduler down first - so no timeout task can fire into a half-torn-down cache - then closes every container and empties the map. A closed cache rejects further `getConnection()` calls with a `PlcConnectionCacheClosedException`, and closing it again does nothing.
 
-Single connections can be evicted without closing the cache using `removeCachedConnection(connectionString)`, which force-closes the connection even if it is currently leased.
+Single connections can be evicted without closing the cache using `removeCachedConnection(connectionString)`, which force-closes the connection even if it is currently leased. A container closed this way (or by closing the cache) refuses callers still waiting for a lease and any later lease with a `PlcConnectionException`, hands a lease given back to it to nobody and never connects again; a `getConnection()` that picked up the container just before it was evicted fails rather than opening a connection nobody would close.

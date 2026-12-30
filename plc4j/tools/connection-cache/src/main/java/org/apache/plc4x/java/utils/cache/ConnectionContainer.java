@@ -90,8 +90,9 @@ class ConnectionContainer {
     private final ConnectionStateTracker stateTracker;
 
     private PlcConnection connection;
-    // Set by close(), under the lock. A reconnect after a reported loss closes the lost connection without the
-    // lock and checks this before it connects again, so a container closed meanwhile gets no new connection.
+    // Set by close(), under the lock. A closed container refuses leases, hands a returned lease to nobody and
+    // never connects again; a reconnect after a reported loss closes the lost connection without the lock and
+    // checks this before it connects again.
     private boolean closed;
     // The listener watching `connection` for a loss, or null when it does not support events. Guarded by
     // the lock; removed from the connection before the container closes or replaces it.
@@ -179,13 +180,19 @@ class ConnectionContainer {
      * Increments the active lease count and cancels the idle timeout.
      * If maxLeaseTimeMs > 0, schedules a task to force-return the connection.
      *
+     * A container that was closed (the cache was closed or evicted the connection) refuses the lease: the
+     * future fails with a {@link PlcConnectionException} and the container does not connect again.
+     *
      * @return A LeasedPlcConnection wrapper
-     * @throws IllegalStateException if the connection is closed
      */
     public Future<PlcConnection> lease() {
         lock.lock();
         try {
             CompletableFuture<PlcConnection> connectionFuture = new CompletableFuture<>();
+            if (closed) {
+                connectionFuture.completeExceptionally(closedError());
+                return connectionFuture;
+            }
 
             // If the connection is currently idle, return the connection immediately.
             if (leasedConnection == null) {
@@ -293,6 +300,10 @@ class ConnectionContainer {
      *                        This is set to true when the max lease timeout fires, ensuring that
      *                        connections returned due to timeout are validated (pinged) before being
      *                        handed out again — preventing dead connections from being recycled.
+     *                        <p>
+     *                        A lease returned to a closed container is not handed to anyone and the
+     *                        container never connects for a waiter; {@link #close()} closes the connection
+     *                        after the lease, without holding a lock.
      */
     private void returnLease(long leaseId, boolean forceValidation) {
         lock.lock();
@@ -300,6 +311,13 @@ class ConnectionContainer {
             // Verify this callback is from the current active lease — ignore stale returns
             if (leaseId != currentLeaseId) {
                 LOGGER.debug("Ignoring stale return from lease {}, current is {}: {}", leaseId, currentLeaseId, connectionString);
+                return;
+            }
+            if (closed) {
+                cancelMaxLeaseTimeout();
+                leasedConnection = null;
+                failWaiters(closedError());
+                LOGGER.trace("Returned connection to a closed container {}", connectionString);
                 return;
             }
 
@@ -566,10 +584,18 @@ class ConnectionContainer {
     /**
      * Close this connection container and the underlying connection.
      * <p>
-     * Cancels all timer tasks and closes the connection. After calling this,
-     * the container should not be used anymore.
+     * Cancels all timer tasks and closes the connection. Callers waiting for a lease are refused, and so is
+     * every later {@link #lease()}; the container never connects again.
      */
     public void close() {
+        // Closed first, so the lease closed below is not handed to a waiter (or a connection made for one).
+        lock.lock();
+        try {
+            closed = true;
+            failWaiters(closedError());
+        } finally {
+            lock.unlock();
+        }
         // Close any outstanding lease WITHOUT holding the container lock. LeasedPlcConnection.close()
         // takes the lease's own lock and only then re-enters this container via returnLease(), which
         // takes the container lock — the lease -> container order every application thread follows
@@ -585,7 +611,6 @@ class ConnectionContainer {
         PlcConnection toClose;
         lock.lock();
         try {
-            closed = true;
             cancelIdleTimeout();
             cancelMaxLeaseTimeout();
             toClose = connection;
@@ -597,6 +622,19 @@ class ConnectionContainer {
         // Closed without the lock, for the reason given in onConnectionLost: a lease handed out after the one
         // closed above may be given back by a listener the close calls.
         closeBounded(toClose);
+    }
+
+    /** Fails every caller waiting for a lease with {@code error}. Must be called with the lock held. */
+    private void failWaiters(Exception error) {
+        QueueEntry queueEntry;
+        while ((queueEntry = queue.poll()) != null) {
+            queueEntry.waitTimeoutTask.cancel(false);
+            queueEntry.future.completeExceptionally(error);
+        }
+    }
+
+    private PlcConnectionException closedError() {
+        return new PlcConnectionException("The connection cache was closed or evicted this connection: " + connectionString);
     }
 
     /**

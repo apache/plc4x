@@ -916,6 +916,14 @@ Bug Fixes
   connection whose other tags still delivered events. The cache
   now keeps the tags still subscribed, restores only those, and
   forgets the subscription when its last tag is unsubscribed.
+- plc4j connection cache: a connection closed by closing the
+  cache or by removeCachedConnection() could connect again: a
+  getConnection() that had picked it up just before, a caller
+  waiting for its lease, or a lease given back to it while
+  callers waited opened a new connection that the cache no
+  longer held and never closed. A closed connection now refuses
+  these callers with a PlcConnectionException and does not
+  connect again.
 
 ==============================================================
 Apache PLC4X 1.0.0
