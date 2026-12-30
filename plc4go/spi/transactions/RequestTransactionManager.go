@@ -174,8 +174,10 @@ func (r *requestTransactionManager) submitTransaction(transaction *requestTransa
 }
 
 func (r *requestTransactionManager) processWorklog() {
-	r.workLogMutex.RLock()
-	defer r.workLogMutex.RUnlock()
+	// Write lock: this takes transactions out of the work log, and two callers at once (two transactions ending)
+	// must not start the same one twice.
+	r.workLogMutex.Lock()
+	defer r.workLogMutex.Unlock()
 	r.runningRequestMutex.Lock()
 	defer r.runningRequestMutex.Unlock()
 	r.log.Debug().
@@ -194,6 +196,8 @@ func (r *requestTransactionManager) processWorklog() {
 			Int("nRunningRequests", len(r.runningRequests)).
 			Msg("Handling next. (Adding to running requests (length: nRunningRequests))")
 		r.runningRequests = append(r.runningRequests, next)
+		// The executor can start the operation before Submit returns. The future is stored under
+		// runningRequestMutex, which failRequest takes before it reads the future.
 		completionFuture := r.executor.Submit(r.ctx, next.transactionId, next.operation)
 		next.setCompletionFuture(completionFuture)
 		r.workLog.Remove(front)
@@ -224,9 +228,28 @@ func (r *requestTransactionManager) getNumberOfActiveRequests() int {
 }
 
 func (r *requestTransactionManager) failRequest(transaction *requestTransaction, err error) error {
-	// Try to fail it!
-	transaction.getCompletionFuture().Cancel(true, err)
-	// End it
+	// processWorklog adds a transaction to the running ones and stores its completion future under the same locks,
+	// but the operation can already run, and fail the transaction, while it does. Under these locks a transaction
+	// is either started, with its future, or waits in the work log, or was never submitted.
+	r.workLogMutex.Lock()
+	r.runningRequestMutex.Lock()
+	completionFuture := transaction.getCompletionFuture()
+	if completionFuture == nil {
+		// Not started: it never starts now, holds no slot, and its future carries the error.
+		for element := r.workLog.Front(); element != nil; element = element.Next() {
+			if element.Value.(*requestTransaction) == transaction {
+				r.workLog.Remove(element)
+				break
+			}
+		}
+		transaction.setCompletionFuture(&completedFuture{err})
+	}
+	r.runningRequestMutex.Unlock()
+	r.workLogMutex.Unlock()
+	if completionFuture == nil {
+		return nil
+	}
+	completionFuture.Cancel(true, err)
 	return r.endRequest(transaction)
 }
 
