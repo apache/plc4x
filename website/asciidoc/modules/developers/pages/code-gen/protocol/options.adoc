@@ -20,9 +20,10 @@
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
 what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
 `eip.options`; S7 its Java, Go and C# code, and what PLC4C has of it, from `s7.options`, ADS from `ads.options`,
-KNXnet/IP (`knxnet-ip`) from `knxnetip.options`, and SLMP, UMAS, AB-ETH and Firmata from `slmp.options`,
-`umas.options`, `ab-eth.options` and `firmata.options`; the other protocols and languages still declare their
-options by hand. This page describes
+KNXnet/IP (`knxnet-ip`) from `knxnetip.options`, SLMP, UMAS, AB-ETH and Firmata from `slmp.options`,
+`umas.options`, `ab-eth.options` and `firmata.options`, C-Bus from `c-bus.options`, BACnet/IP (`bacnet-ip`) from
+`bacnetip.options` and IEC 60870-5-104 from `iec-60870-5-104.options`; the other protocols and languages still
+declare their options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -711,6 +712,36 @@ ranges yet)
 value outside, PLC4J takes it
 
 |Firmata |ranges |`request-timeout-ms` (from 1): PLC4Go refuses 0, PLC4J takes it
+
+|C-Bus |only Go |`exstat`, `pun`, `local-sal`, `pcn`, `idmon`, `monitor`, `smart`, `xon-xoff`, `connect`,
+`monitored-application-1`, `monitored-application-2`: PLC4Go sets the PCI up with them when it connects, PLC4J does
+not set the PCI up (declared `not-in plc4j`). `traceEnabled`, as in every PLC4Go driver
+| |other default |`srchk`: `true` in PLC4Go, which switches checksums on when it connects; `false` in PLC4J, where
+the option says how the PCI was set up and a PCI out of reset sends none (declared `in plc4j default 'false'`)
+| |aliases in Go |the field names PLC4Go read before (`Srchk`, `MonitoredApplication1`, ...; a one-word name in
+any case, `srchk`, `SRCHK`), values `1`/`t`/`0`/`f` and other spellings `strconv.ParseBool` took for the booleans, and
+application numbers in hex (`0x38`) or octal: kept by hand with a deprecation warning, the old name winning when
+both are given
+| |aligned |PLC4J accepted `srchk` and parsed without checksums whatever it said; it reads it now
+
+|BACnet/IP |only Java |`ede-file-path`, `ede-directory-path`: PLC4Go has no EDE support (declared `not-in plc4go`)
+| |only Go |`local-port` (the UDP port the driver binds, default 47808; declared `only plc4go`) and the options of
+a driver that sends requests (`max-apdu-length-accepted`, `segmentation-supported`, `max-segments-accepted`,
+`apdu-retries`, `cov-lifetime-seconds`, `discovery-timeout-seconds`, `remote-network`, `remote-address`,
+`peer-max-apdu-length-accepted`, `peer-segmentation-supported`; declared `not-in plc4j`: PLC4J's driver is a
+passive listener). `local-device-id`, `local-network-number`, `vendor-id`, `foreign-device-bbmd`,
+`foreign-device-ttl`, `apdu-timeout-ms` and `static-devices` are declared and read by PLC4Go but not used yet;
+their descriptions say so. `traceEnabled`, as in every PLC4Go driver
+| |aliases in Go |the field names PLC4Go read before, in any case (`LocalDeviceId`, `localdeviceid`,
+`ForeignDeviceBBMD`, ...), and numbers in hex (`0x4D4D`) or octal: kept by hand with a deprecation warning, the
+old name winning when both are given. The declared names are matched as written
+| |aligned |PLC4Go refuses a bad value (it took the defaults for every option before) and a segmentation it does
+not know; discovery hands out `remote-network` and `remote-address` for a routed device
+
+|IEC 60870-5-104 |aligned |`ack-threshold`, which only PLC4Go read, is read by PLC4J too (it acknowledged every
+eighth frame)
+| |ranges |`request-timeout-ms` (from 1), `ack-threshold` (1..32767): PLC4Go refuses a value outside, PLC4J takes it
+(the generated Java does not enforce ranges yet)
 |===
 
 Runtime-only options at the transport level (Java's `tcp.no-delay`, `tcp.keep-alive`, buffer sizes, local
