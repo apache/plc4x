@@ -269,6 +269,33 @@
                   </options>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/bacnetip/.../bacnetip.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>bacnetip</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <!-- The class names the hand-written classes had (the code bacnet-ip gives BacnetIp). -->
+                    <configurationClassNames>
+                      <bacnet-ip>BacNetIpConfiguration</bacnet-ip>
+                    </configurationClassNames>
+                    <configurationClassPrefixes>
+                      <bacnet-ip>BacNet</bacnet-ip>
+                    </configurationClassPrefixes>
+                    <!-- The old accessors of the EDE file and directory stay hand-written there. -->
+                    <configurationSuperclasses>
+                      <bacnet-ip>org.apache.plc4x.java.bacnetip.configuration.BacNetIpConfigurationBase</bacnet-ip>
+                    </configurationSuperclasses>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

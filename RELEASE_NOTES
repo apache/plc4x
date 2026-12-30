@@ -420,6 +420,15 @@ Incompatible changes
   traceEnabled are no longer reported as unknown options (srchk
   was applied and reported at once).
 
+- plc4j BACnet/IP: BacNetIpConfiguration and
+  BacNetUdpTransportConfiguration are generated from
+  bacnetip.options, with the same names, options and defaults. The
+  EDE file and directory are read with getEdeFilePath() and
+  getEdeDirectoryPath() (getEdeFile(), getEdeDirectory() and their
+  setters still work and are deprecated). The driver names its
+  default port, 47808, in defaultPorts("udp"), which was empty.
+  Connection strings keep their meaning.
+
 Bug Fixes
 ---------
 

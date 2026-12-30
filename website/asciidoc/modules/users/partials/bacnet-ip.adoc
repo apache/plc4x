@@ -36,8 +36,10 @@
 |Supported Transports 4+|
  - `udp`
 5+|Config options:
-|`ede-file-path` |FILE | | |Path to the location of a single EDE file, that contains the descriptor for the target device.
-|`ede-directory-path` |FILE | | |Path to the directory used for storing multiple EDE files. These files contain the descriptors for the possible target devices.
+|`ede-file-path` |FILE | | |Path to the location of a single EDE file, that contains the descriptor for the target device. +
+Not available in plc4go: plc4go has no EDE (Engineering Data Exchange) support
+|`ede-directory-path` |FILE | | |Path to the directory used for storing multiple EDE files. These files contain the descriptors for the possible target devices. +
+Not available in plc4go: plc4go has no EDE (Engineering Data Exchange) support
 5+|Transport config options:
 5+|
 +++

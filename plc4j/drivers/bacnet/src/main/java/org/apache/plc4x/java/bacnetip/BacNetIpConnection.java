@@ -124,15 +124,15 @@ public class BacNetIpConnection extends ConnectionBase<BacNetIpConfiguration> {
 
     @Override
     protected void onConnect() throws PlcConnectionException {
-        if (configuration.getEdeFile() != null) {
-            File edeFile = configuration.getEdeFile();
+        if (configuration.getEdeFilePath() != null) {
+            File edeFile = configuration.getEdeFilePath();
             if (!edeFile.exists() || !edeFile.isFile()) {
                 throw new PlcConnectionException("File specified with 'ede-file-path' does not exist or is not a file: '"
                     + edeFile + "'");
             }
             edeModel = new EdeParser().parseFile(edeFile);
-        } else if (configuration.getEdeDirectory() != null) {
-            File edeDirectory = configuration.getEdeDirectory();
+        } else if (configuration.getEdeDirectoryPath() != null) {
+            File edeDirectory = configuration.getEdeDirectoryPath();
             if (!edeDirectory.exists() || !edeDirectory.isDirectory()) {
                 throw new PlcConnectionException("File specified with 'ede-directory-path' does not exist or is not a directory: '"
                     + edeDirectory + "'");

@@ -19,7 +19,7 @@
 package org.apache.plc4x.java.bacnetip;
 
 import org.apache.plc4x.java.bacnetip.configuration.BacNetIpConfiguration;
-import org.apache.plc4x.java.bacnetip.configuration.BacNetUdpTransportConfiguration;
+import org.apache.plc4x.java.bacnetip.configuration.BacNetTransports;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
 import org.apache.plc4x.java.spi.drivers.DriverBase;
@@ -30,6 +30,7 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class BacNetIpDriver extends DriverBase {
 
@@ -48,22 +49,27 @@ public class BacNetIpDriver extends DriverBase {
         return BacNetIpConfiguration.class;
     }
 
+    // The transports, their default ports and configuration classes are declared in bacnetip.options.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("udp".equals(transport.getTransportCode())) {
-            return BacNetUdpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            BacNetTransports.configurationClass(transport.getTransportCode());
+        return configurationClass != null ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("udp");
+        return BacNetTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("udp", "test");
+        return BacNetTransports.supportedTransportCodes();
+    }
+
+    @Override
+    public Set<Integer> defaultPorts(String transportCode) {
+        return BacNetTransports.defaultPorts(transportCode);
     }
 
     @Override
