@@ -1442,7 +1442,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
      * address, stores each resolved {@link NodeAttributes} in {@link #nodeTypeCache} and returns
      * them keyed by address.
      */
-    private CompletableFuture<Map<String, NodeAttributes>> readNodeAttributes(List<String> addresses) {
+    CompletableFuture<Map<String, NodeAttributes>> readNodeAttributes(List<String> addresses) {
         List<ReadValueId> readValueIds = new ArrayList<>(addresses.size() * BROWSE_ATTRIBUTES.length);
         for (String address : addresses) {
             NodeId nodeId = generateNodeId(OpcuaTag.of(address));
@@ -1459,7 +1459,16 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
             Map<String, NodeAttributes> fresh = new LinkedHashMap<>();
             for (int i = 0; i < addresses.size(); i++) {
                 String address = addresses.get(i);
-                NodeAttributes attributes = attributesFrom(results, i * BROWSE_ATTRIBUTES.length);
+                NodeAttributes attributes;
+                try {
+                    attributes = attributesFrom(address, results, i * BROWSE_ATTRIBUTES.length);
+                } catch (PlcRuntimeException e) {
+                    // That node goes without resolved attributes (a browse lists it with the
+                    // NodeClass defaults, a write infers the type from the value); the others in
+                    // the same read keep theirs.
+                    LOGGER.warn("Ignoring the attributes the server reported for a node: {}", e.getMessage());
+                    continue;
+                }
                 nodeTypeCache.put(address, attributes);
                 fresh.put(address, attributes);
             }
@@ -1472,7 +1481,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
      * ValueRank, ArrayDimensions, AccessLevel — in {@link #BROWSE_ATTRIBUTES} order) starting at
      * {@code offset} in a Read response.
      */
-    private static NodeAttributes attributesFrom(List<DataValue> results, int offset) {
+    private static NodeAttributes attributesFrom(String address, List<DataValue> results, int offset) {
         DataValue dataTypeValue = results.get(offset);
         DataValue valueRankValue = results.get(offset + 1);
         DataValue arrayDimensionsValue = results.get(offset + 2);
@@ -1488,7 +1497,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         return new NodeAttributes(
             concreteDataType(dataTypeNodeId),
             isUnsignedAbstract(dataTypeNodeId),
-            arrayInfoOf(valueRankValue, arrayDimensionsValue),
+            arrayInfoOf(address, valueRankValue, arrayDimensionsValue),
             readable, writable);
     }
 
@@ -1540,27 +1549,44 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
     }
 
     /**
+     * The most dimensions an array node may have. OPC UA sets no maximum, but the ValueRank is a
+     * 32-bit number of dimensions read from the server, and one entry is built per dimension.
+     */
+    static final int MAX_ARRAY_DIMENSIONS = 64;
+
+    /**
      * Builds the array shape from the ValueRank and ArrayDimensions attributes. ValueRank &lt; 0
      * (-1 scalar, -2 any, -3 scalar-or-one-dim) yields no array info; ValueRank &gt;= 0 marks an
      * array, its per-dimension sizes taken from ArrayDimensions when the server supplies them.
+     * A node with more than {@link #MAX_ARRAY_DIMENSIONS} dimensions, or a dimension larger than
+     * a Java array can index, is refused: its shape cannot be represented, so the node gets no
+     * resolved attributes.
      */
-    private static List<ArrayInfo> arrayInfoOf(DataValue valueRankValue, DataValue arrayDimensionsValue) {
+    private static List<ArrayInfo> arrayInfoOf(String address, DataValue valueRankValue, DataValue arrayDimensionsValue) {
         Integer valueRank = int32Value(valueRankValue);
         if (valueRank == null || valueRank < 0) {
             return Collections.emptyList();
         }
         List<Long> dimensions = uint32Values(arrayDimensionsValue);
+        int rank = (dimensions != null && !dimensions.isEmpty()) ? dimensions.size() : valueRank;
+        if (rank > MAX_ARRAY_DIMENSIONS) {
+            throw new PlcRuntimeException(String.format("Node %s has %d array dimensions, more than "
+                + "the %d this driver supports", address, rank, MAX_ARRAY_DIMENSIONS));
+        }
         List<ArrayInfo> arrayInfo = new ArrayList<>();
         if (dimensions != null && !dimensions.isEmpty()) {
             for (Long dimension : dimensions) {
+                if (dimension != null && dimension > Integer.MAX_VALUE) {
+                    throw new PlcRuntimeException(String.format("Node %s has an array dimension of "
+                        + "%d, more than an array can hold", address, dimension));
+                }
                 // A dimension of 0 means "unknown size" per the spec — represent it as an empty range.
                 int upper = (dimension == null || dimension <= 0) ? -1 : (int) (dimension - 1);
                 arrayInfo.add(new DefaultArrayInfo(0, upper));
             }
         } else {
             // We know the rank but not the sizes (ValueRank 0 => one-or-more dimensions).
-            int rank = Math.max(valueRank, 1);
-            for (int i = 0; i < rank; i++) {
+            for (int i = 0; i < Math.max(rank, 1); i++) {
                 arrayInfo.add(new DefaultArrayInfo(0, -1));
             }
         }

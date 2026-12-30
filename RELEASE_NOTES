@@ -276,6 +276,12 @@ Bug Fixes
   secured channel. Such logins without tls.trust-store or
   server-certificate-file now fail; allow-insecure-credentials=
   true sends them anyway. Anonymous access is unchanged.
+- plc4j OPC UA: a node's array shape was built with one entry per
+  dimension of the ValueRank the server reported, up to 2^31 of
+  them. A node with more than 64 dimensions, or a dimension larger
+  than an array can hold, now goes without the attributes read
+  from the server, as if they could not be read, and a warning is
+  logged.
 - plc4go OPC UA: a username/password login encrypted the password
   to the server certificate of the CreateSession response, which
   this driver does not verify. A connection string with a
