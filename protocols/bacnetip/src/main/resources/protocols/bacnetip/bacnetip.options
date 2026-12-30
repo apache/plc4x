@@ -22,8 +22,7 @@
 //
 // plc4j's driver is a passive listener: it joins the network, receives COV notifications and names their objects
 // from EDE files; it sends no request. plc4go's reads, writes and subscribes, and has the options of a BACnet
-// client. Before this file, plc4go read its options under the names of its Configuration fields in any case
-// (LocalDeviceId, localdeviceid); those spellings keep working there with a deprecation warning.
+// client. The UDP port it binds is the udp transport's option udp.local-port.
 
 // The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
 // PLC4Py have no BACnet/IP driver.
@@ -38,19 +37,6 @@
         doc 'Path to the directory used for storing multiple EDE files. These files contain the descriptors for the possible target devices.'
         [not-in plc4go reason 'plc4go has no EDE (Engineering Data Exchange) support']
     ]
-    // Read by the driver to bind its UDP socket (Driver.go).
-    [option 'local-port' int default '47808' range '0..65535'
-        doc 'Local UDP port the driver binds to. BACnet devices answer to the well-known port 47808; 0 binds an ephemeral port, for several BACnet connections in one process.'
-        [only plc4go reason 'plc4j binds the port of its udp transport option udp.local-port, by default an ephemeral one']
-    ]
-    [option 'local-device-id' long default '260001' range '0..4294967295'
-        doc 'Device instance number of this client (0 to 4194303 in BACnet). Not used yet: the driver sends no I-Am.'
-        [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
-    ]
-    [option 'local-network-number' int default '0' range '0..65535'
-        doc 'BACnet network number of this client; 0 is the local network. Not used yet.'
-        [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
-    ]
     [option 'max-apdu-length-accepted' int default '1476' range '0..65535'
         doc 'Largest APDU, in octets, this client accepts, declared in its confirmed requests. Rounded down to a size BACnet defines (1476, 1024, 480, 206, 128 or 50).'
         [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
@@ -63,20 +49,8 @@
         doc 'Largest number of segments of a response this client accepts, declared in its confirmed requests (rounded up to 2, 4, 8, 16, 32, 64 or more than 64; 0 is unspecified).'
         [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
     ]
-    [option 'vendor-id' int default '19789' range '0..65535'
-        doc 'BACnet vendor id of this client (19789 is 0x4D4D, a placeholder). Not used yet.'
-        [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
-    ]
-    [option 'foreign-device-bbmd' string
-        doc 'BBMD to register at as a foreign device (<ip>:<port>). Not used yet: a connection does not register; an application that needs broadcasts from another subnet names the BBMD to the discovery (bbmd-addresses).'
-        [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
-    ]
-    [option 'foreign-device-ttl' int default '0' range '0..65535'
-        doc 'Time to live, in seconds, of the foreign-device registration. Not used yet, see foreign-device-bbmd.'
-        [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
-    ]
-    [option 'apdu-timeout-ms' duration default '3000' range '0..'
-        doc 'Time, in milliseconds, to wait for the answer to a confirmed request. Not used yet: the driver waits for fixed times.'
+    [option 'apdu-timeout-ms' duration default '3000' range '1..'
+        doc 'Time, in milliseconds, to wait for the answer to a confirmed request (a read, a write, a COV subscription) that is not sent in segments. A request sent in segments waits for each segment acknowledgement and for the answer by the segment timeout of 5 seconds.'
         [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
     ]
     [option 'apdu-retries' int default '3' range '0..255'
@@ -90,10 +64,6 @@
     [option 'discovery-timeout-seconds' long default '5' range '0..4294967295'
         doc 'How long, in seconds, a discovery through this driver waits for answers to its Who-Is.'
         [not-in plc4j reason 'plc4j''s BACnet/IP driver has no discovery']
-    ]
-    [option 'static-devices' string
-        doc 'Devices that do not answer a Who-Is, as a comma-separated list of <device-id>@<network>:<host>:<port>. Not used yet.'
-        [not-in plc4j reason 'plc4j''s BACnet/IP driver is a passive listener and sends no request']
     ]
     [option 'remote-network' int default '0' range '0..65535'
         doc 'BACnet network of the device when it sits behind a BACnet router; the connection then addresses the router, and its requests name the device by remote-network and remote-address. 0 is the local network. Set together with remote-address.'

@@ -30,18 +30,6 @@ import (
 
 // BacnetIpOptions are the connection options of bacnet-ip.
 type BacnetIpOptions struct {
-	// LocalPort is local-port.
-	// Local UDP port the driver binds to. BACnet devices answer to the well-known port 47808; 0 binds an ephemeral port, for several BACnet connections in one process.
-	LocalPort uint16
-
-	// LocalDeviceId is local-device-id.
-	// Device instance number of this client (0 to 4194303 in BACnet). Not used yet: the driver sends no I-Am.
-	LocalDeviceId uint32
-
-	// LocalNetworkNumber is local-network-number.
-	// BACnet network number of this client; 0 is the local network. Not used yet.
-	LocalNetworkNumber uint16
-
 	// MaxApduLengthAccepted is max-apdu-length-accepted.
 	// Largest APDU, in octets, this client accepts, declared in its confirmed requests. Rounded down to a size BACnet defines (1476, 1024, 480, 206, 128 or 50).
 	MaxApduLengthAccepted uint16
@@ -54,20 +42,8 @@ type BacnetIpOptions struct {
 	// Largest number of segments of a response this client accepts, declared in its confirmed requests (rounded up to 2, 4, 8, 16, 32, 64 or more than 64; 0 is unspecified).
 	MaxSegmentsAccepted uint8
 
-	// VendorId is vendor-id.
-	// BACnet vendor id of this client (19789 is 0x4D4D, a placeholder). Not used yet.
-	VendorId uint16
-
-	// ForeignDeviceBbmd is foreign-device-bbmd.
-	// BBMD to register at as a foreign device (<ip>:<port>). Not used yet: a connection does not register; an application that needs broadcasts from another subnet names the BBMD to the discovery (bbmd-addresses).
-	ForeignDeviceBbmd string
-
-	// ForeignDeviceTtl is foreign-device-ttl.
-	// Time to live, in seconds, of the foreign-device registration. Not used yet, see foreign-device-bbmd.
-	ForeignDeviceTtl uint16
-
 	// ApduTimeout is apdu-timeout-ms.
-	// Time, in milliseconds, to wait for the answer to a confirmed request. Not used yet: the driver waits for fixed times.
+	// Time, in milliseconds, to wait for the answer to a confirmed request (a read, a write, a COV subscription) that is not sent in segments. A request sent in segments waits for each segment acknowledgement and for the answer by the segment timeout of 5 seconds.
 	ApduTimeout time.Duration
 
 	// ApduRetries is apdu-retries.
@@ -81,10 +57,6 @@ type BacnetIpOptions struct {
 	// DiscoveryTimeoutSeconds is discovery-timeout-seconds.
 	// How long, in seconds, a discovery through this driver waits for answers to its Who-Is.
 	DiscoveryTimeoutSeconds uint32
-
-	// StaticDevices is static-devices.
-	// Devices that do not answer a Who-Is, as a comma-separated list of <device-id>@<network>:<host>:<port>. Not used yet.
-	StaticDevices string
 
 	// RemoteNetwork is remote-network.
 	// BACnet network of the device when it sits behind a BACnet router; the connection then addresses the router, and its requests name the device by remote-network and remote-address. 0 is the local network. Set together with remote-address.
@@ -105,20 +77,15 @@ type BacnetIpOptions struct {
 
 // String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
 func (o BacnetIpOptions) String() string {
-	return fmt.Sprintf("BacnetIpOptions{LocalPort: %v, LocalDeviceId: %v, LocalNetworkNumber: %v, MaxApduLengthAccepted: %v, SegmentationSupported: %v, MaxSegmentsAccepted: %v, VendorId: %v, ForeignDeviceBbmd: %v, ForeignDeviceTtl: %v, ApduTimeout: %v, ApduRetries: %v, CovLifetimeSeconds: %v, DiscoveryTimeoutSeconds: %v, StaticDevices: %v, RemoteNetwork: %v, RemoteAddress: %v, PeerMaxApduLengthAccepted: %v, PeerSegmentationSupported: %v}", o.LocalPort, o.LocalDeviceId, o.LocalNetworkNumber, o.MaxApduLengthAccepted, o.SegmentationSupported, o.MaxSegmentsAccepted, o.VendorId, o.ForeignDeviceBbmd, o.ForeignDeviceTtl, o.ApduTimeout, o.ApduRetries, o.CovLifetimeSeconds, o.DiscoveryTimeoutSeconds, o.StaticDevices, o.RemoteNetwork, o.RemoteAddress, o.PeerMaxApduLengthAccepted, o.PeerSegmentationSupported)
+	return fmt.Sprintf("BacnetIpOptions{MaxApduLengthAccepted: %v, SegmentationSupported: %v, MaxSegmentsAccepted: %v, ApduTimeout: %v, ApduRetries: %v, CovLifetimeSeconds: %v, DiscoveryTimeoutSeconds: %v, RemoteNetwork: %v, RemoteAddress: %v, PeerMaxApduLengthAccepted: %v, PeerSegmentationSupported: %v}", o.MaxApduLengthAccepted, o.SegmentationSupported, o.MaxSegmentsAccepted, o.ApduTimeout, o.ApduRetries, o.CovLifetimeSeconds, o.DiscoveryTimeoutSeconds, o.RemoteNetwork, o.RemoteAddress, o.PeerMaxApduLengthAccepted, o.PeerSegmentationSupported)
 }
 
 // DefaultBacnetIpOptions are the options of a bacnet-ip connection string that sets none.
 func DefaultBacnetIpOptions() BacnetIpOptions {
 	return BacnetIpOptions{
-		LocalPort:                 47808,
-		LocalDeviceId:             260001,
-		LocalNetworkNumber:        0,
 		MaxApduLengthAccepted:     1476,
 		SegmentationSupported:     "segmented-both",
 		MaxSegmentsAccepted:       16,
-		VendorId:                  19789,
-		ForeignDeviceTtl:          0,
 		ApduTimeout:               3000 * time.Millisecond,
 		ApduRetries:               3,
 		CovLifetimeSeconds:        600,
@@ -131,27 +98,6 @@ func DefaultBacnetIpOptions() BacnetIpOptions {
 // ParseBacnetIpOptions reads the options of bacnet-ip through the reader, which records what was read.
 func ParseBacnetIpOptions(reader *spiOptions.OptionReader) (BacnetIpOptions, error) {
 	result := DefaultBacnetIpOptions()
-	if value := reader.Get("local-port"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("local-port", value, 0, 65535)
-		if err != nil {
-			return BacnetIpOptions{}, err
-		}
-		result.LocalPort = uint16(parsed)
-	}
-	if value := reader.Get("local-device-id"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("local-device-id", value, 0, 4294967295)
-		if err != nil {
-			return BacnetIpOptions{}, err
-		}
-		result.LocalDeviceId = uint32(parsed)
-	}
-	if value := reader.Get("local-network-number"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("local-network-number", value, 0, 65535)
-		if err != nil {
-			return BacnetIpOptions{}, err
-		}
-		result.LocalNetworkNumber = uint16(parsed)
-	}
 	if value := reader.Get("max-apdu-length-accepted"); value != "" {
 		parsed, err := spiOptions.ParseUnsigned("max-apdu-length-accepted", value, 0, 65535)
 		if err != nil {
@@ -173,25 +119,8 @@ func ParseBacnetIpOptions(reader *spiOptions.OptionReader) (BacnetIpOptions, err
 		}
 		result.MaxSegmentsAccepted = uint8(parsed)
 	}
-	if value := reader.Get("vendor-id"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("vendor-id", value, 0, 65535)
-		if err != nil {
-			return BacnetIpOptions{}, err
-		}
-		result.VendorId = uint16(parsed)
-	}
-	if value := reader.Get("foreign-device-bbmd"); value != "" {
-		result.ForeignDeviceBbmd = value
-	}
-	if value := reader.Get("foreign-device-ttl"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("foreign-device-ttl", value, 0, 65535)
-		if err != nil {
-			return BacnetIpOptions{}, err
-		}
-		result.ForeignDeviceTtl = uint16(parsed)
-	}
 	if value := reader.Get("apdu-timeout-ms"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("apdu-timeout-ms", value, 0, 2147483647)
+		parsed, err := spiOptions.ParseUnsigned("apdu-timeout-ms", value, 1, 2147483647)
 		if err != nil {
 			return BacnetIpOptions{}, err
 		}
@@ -217,9 +146,6 @@ func ParseBacnetIpOptions(reader *spiOptions.OptionReader) (BacnetIpOptions, err
 			return BacnetIpOptions{}, err
 		}
 		result.DiscoveryTimeoutSeconds = uint32(parsed)
-	}
-	if value := reader.Get("static-devices"); value != "" {
-		result.StaticDevices = value
 	}
 	if value := reader.Get("remote-network"); value != "" {
 		parsed, err := spiOptions.ParseUnsigned("remote-network", value, 0, 65535)
@@ -253,20 +179,13 @@ func ParseBacnetIpOptions(reader *spiOptions.OptionReader) (BacnetIpOptions, err
 var BacnetIpOptionsDeclarations = []spiOptions.Declaration{
 	{Name: "ede-file-path", Type: "file", NotHere: "plc4go has no EDE (Engineering Data Exchange) support"},
 	{Name: "ede-directory-path", Type: "file", NotHere: "plc4go has no EDE (Engineering Data Exchange) support"},
-	{Name: "local-port", Type: "int", Default: "47808"},
-	{Name: "local-device-id", Type: "long", Default: "260001"},
-	{Name: "local-network-number", Type: "int", Default: "0"},
 	{Name: "max-apdu-length-accepted", Type: "int", Default: "1476"},
 	{Name: "segmentation-supported", Type: "string", Default: "segmented-both"},
 	{Name: "max-segments-accepted", Type: "int", Default: "16"},
-	{Name: "vendor-id", Type: "int", Default: "19789"},
-	{Name: "foreign-device-bbmd", Type: "string"},
-	{Name: "foreign-device-ttl", Type: "int", Default: "0"},
 	{Name: "apdu-timeout-ms", Type: "duration", Default: "3000"},
 	{Name: "apdu-retries", Type: "int", Default: "3"},
 	{Name: "cov-lifetime-seconds", Type: "long", Default: "600"},
 	{Name: "discovery-timeout-seconds", Type: "long", Default: "5"},
-	{Name: "static-devices", Type: "string"},
 	{Name: "remote-network", Type: "int", Default: "0"},
 	{Name: "remote-address", Type: "string"},
 	{Name: "peer-max-apdu-length-accepted", Type: "int", Default: "0"},

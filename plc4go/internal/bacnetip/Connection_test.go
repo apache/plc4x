@@ -22,6 +22,7 @@ package bacnetip
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,11 +52,11 @@ func TestConnection_GetMetadata_DeclaresCapabilities(t *testing.T) {
 
 func TestConnection_ConfigurationParsedFromOptions(t *testing.T) {
 	conn := newTestConnection(t, map[string][]string{
-		"local-device-id":          {"42"},
+		"apdu-timeout-ms":          {"42"},
 		"max-apdu-length-accepted": {"480"},
 		"segmentation-supported":   {"no-segmentation"},
 	})
-	assert.Equal(t, uint32(42), conn.configuration.LocalDeviceId)
+	assert.Equal(t, 42*time.Millisecond, conn.configuration.ApduTimeout)
 	assert.Equal(t, uint16(480), conn.configuration.MaxApduLengthAccepted)
 	assert.Equal(t, "no-segmentation", conn.configuration.SegmentationSupported)
 }

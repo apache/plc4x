@@ -173,7 +173,10 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 			ctx, cancel := context.WithCancel(ctx)
 			context.AfterFunc(transactionContext, cancel)
 
-			err := m.messageCodec.SendRequest(ctx, "write", wrapAPDU(apdu, true, m.routedDest), func(message spi.Message) bool {
+			// The answer is awaited for apdu-timeout-ms.
+			requestCtx, cancelRequest := m.driverContext.withApduTimeout(ctx)
+			context.AfterFunc(transactionContext, cancelRequest)
+			err := m.messageCodec.SendRequest(requestCtx, "write", wrapAPDU(apdu, true, m.routedDest), func(message spi.Message) bool {
 				return m.acceptsResponse(message, invokeId)
 			}, func(message spi.Message) error {
 				bvlc := message.(readWriteModel.BVLC)

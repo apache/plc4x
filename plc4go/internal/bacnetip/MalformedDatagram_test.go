@@ -43,7 +43,7 @@ func connectFakeDevice(t *testing.T, log zerolog.Logger, device *fakeBacnetDevic
 	t.Helper()
 	driver := NewDriver(options.WithCustomLogger(log))
 	t.Cleanup(func() { _ = driver.Close() })
-	connectionOptions["local-port"] = []string{"0"}
+	connectionOptions["udp.local-port"] = []string{"0"}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	connection, err := driver.GetConnection(ctx,

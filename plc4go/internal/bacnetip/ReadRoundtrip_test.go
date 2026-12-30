@@ -180,7 +180,7 @@ func TestNativeBacnetRead_DirectConnection(t *testing.T) {
 	dm.RegisterDriver(NewDriver(options.WithCustomLogger(log)))
 	apiTransports.RegisterUdpTransport(dm)
 
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=3000", device.port())
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?udp.local-port=0&apdu-timeout-ms=3000", device.port())
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	conn, err := dm.GetConnection(ctx, connStr)
@@ -209,7 +209,7 @@ func TestNativeBacnetRead_ViaCache(t *testing.T) {
 		assert.NoError(t, connCache.Close())
 	})
 
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=3000", device.port())
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?udp.local-port=0&apdu-timeout-ms=3000", device.port())
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	conn, err := connCache.GetConnection(ctx, connStr)

@@ -60,7 +60,7 @@ func TestNativeBacnetWrite_LeaseResetOnLiveSocket(t *testing.T) {
 	connCache := cache.NewPlcConnectionCache(dm, cache.WithCustomLogger(log))
 	t.Cleanup(func() { assert.NoError(t, connCache.Close()) })
 
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=3000", device.port())
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?udp.local-port=0&apdu-timeout-ms=3000", device.port())
 
 	// Lease #1: priming read (creates the connection; scan analogue).
 	{
@@ -109,7 +109,7 @@ func TestNativeBacnetWrite_LeaseResetWithIdleGap(t *testing.T) {
 	connCache := cache.NewPlcConnectionCache(dm, cache.WithCustomLogger(log))
 	t.Cleanup(func() { assert.NoError(t, connCache.Close()) })
 
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=5000", device.port())
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?udp.local-port=0&apdu-timeout-ms=5000", device.port())
 
 	{
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

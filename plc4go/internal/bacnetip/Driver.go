@@ -31,6 +31,7 @@ import (
 
 	plc4go "github.com/apache/plc4x/plc4go/pkg/api"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	readWriteModel "github.com/apache/plc4x/plc4go/protocols/bacnetip/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
@@ -106,12 +107,12 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	// that reply to the source port, but for BACnet that means responses get
 	// dropped by the kernel.
 	//
-	// Use CreateTransportInstanceForLocalAddress with a fixed 0.0.0.0:47808
-	// bind. Callers that need to co-locate multiple BACnet connections in one
-	// process can override via the "local-port" driver option (uint), or 0
-	// for explicit ephemeral (declared in bacnetip.options).
-	localAddress := &net.UDPAddr{IP: net.IPv4zero, Port: int(parsed.LocalPort)}
-	connectionLog.Info().Stringer("localAddress", localAddress).Msg("BACnet driver binding local UDP")
+	// So the driver asks the transport for 0.0.0.0:47808. The udp transport's
+	// option udp.local-port binds another port instead, or with 0 an ephemeral
+	// one, for several BACnet connections in one process.
+	localAddress := &net.UDPAddr{IP: net.IPv4zero, Port: int(readWriteModel.Constant_BACNETUDPDEFAULTPORT)}
+	connectionLog.Info().Stringer("localAddress", localAddress).Strs("udp.local-port", driverOptions["udp.local-port"]).
+		Msg("BACnet driver binding local UDP")
 
 	localAddressTransport, ok := transport.(spiTransports.LocalAddressAware)
 	if !ok {
@@ -127,7 +128,7 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		connectionLog.Error().
 			Stringer("transportUrl", &transportUrl).
 			Strs("defaultUdpPort", driverOptions["defaultUdpPort"]).
-			Uint16("localPort", parsed.LocalPort).
+			Strs("udp.local-port", driverOptions["udp.local-port"]).
 			Msg("We couldn't create a transport instance for port")
 		return nil, errors.Wrapf(err, "couldn't initialize transport configuration for given transport url %s", transportUrl.String())
 	}

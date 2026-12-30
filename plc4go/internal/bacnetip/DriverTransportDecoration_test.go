@@ -66,7 +66,7 @@ func TestDriverAcceptsDecoratedUdpTransport(t *testing.T) {
 		url.URL{Scheme: "udp", Host: "127.0.0.1:47808"},
 		map[string]transports.Transport{"udp": decorated},
 		// An ephemeral local port keeps the test off the well-known BACnet port.
-		map[string][]string{"local-port": {"0"}},
+		map[string][]string{"udp.local-port": {"0"}},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, connection)
@@ -95,7 +95,7 @@ func TestDriverInjectsNoOptionNothingReads(t *testing.T) {
 		context.Background(),
 		url.URL{Scheme: "udp", Host: "127.0.0.1:47808"},
 		map[string]transports.Transport{"udp": decorated},
-		map[string][]string{"local-port": {"0"}},
+		map[string][]string{"udp.local-port": {"0"}},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, connection)

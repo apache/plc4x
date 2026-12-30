@@ -242,8 +242,9 @@ func (m *Subscriber) sendSubscribeCOV(ctx context.Context, handle *SubscriptionH
 	)
 
 	// Synchronous round-trip: we block until SendRequest dispatches the
-	// SimpleAck back through the codec. Phase 5 will replace this with a real
-	// transaction-manager-backed retry loop honoring ApduTimeoutMs/Retries.
+	// SimpleAck back through the codec, for at most apdu-timeout-ms.
+	ctx, cancelRequest := m.connection.driverContext.withApduTimeout(ctx)
+	defer cancelRequest()
 	done := make(chan apiModel.PlcResponseCode, 1)
 	err := m.connection.messageCodec.SendRequest(ctx, "subscribe-cov", wrapAPDU(apdu, true, m.connection.routedDest),
 		func(message spi.Message) bool {

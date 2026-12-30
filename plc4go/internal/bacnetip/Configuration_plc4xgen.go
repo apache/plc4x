@@ -49,14 +49,6 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		return err
 	}
 
-	if err := writeBuffer.WriteUint32("localDeviceId", 32, d.LocalDeviceId); err != nil {
-		return err
-	}
-
-	if err := writeBuffer.WriteUint16("localNetworkNumber", 16, d.LocalNetworkNumber); err != nil {
-		return err
-	}
-
 	if err := writeBuffer.WriteUint16("maxApduLengthAccepted", 16, d.MaxApduLengthAccepted); err != nil {
 		return err
 	}
@@ -72,19 +64,7 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		}
 	}
 
-	if err := writeBuffer.WriteUint16("vendorId", 16, d.VendorId); err != nil {
-		return err
-	}
-
-	if err := writeBuffer.WriteString("foreignDeviceBBMD", uint32(len(d.ForeignDeviceBBMD)*8), d.ForeignDeviceBBMD, utils.WithEncoding("UTF-8")); err != nil {
-		return err
-	}
-
-	if err := writeBuffer.WriteUint16("foreignDeviceTTL", 16, d.ForeignDeviceTTL); err != nil {
-		return err
-	}
-
-	if err := writeBuffer.WriteUint32("apduTimeoutMs", 32, d.ApduTimeoutMs); err != nil {
+	if err := writeBuffer.WriteString("apduTimeout", uint32(len(fmt.Sprintf("%s", d.ApduTimeout))*8), fmt.Sprintf("%s", d.ApduTimeout), utils.WithEncoding("UTF-8")); err != nil {
 		return err
 	}
 	{
@@ -100,10 +80,6 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	}
 
 	if err := writeBuffer.WriteUint32("discoveryTimeoutSeconds", 32, d.DiscoveryTimeoutSeconds); err != nil {
-		return err
-	}
-
-	if err := writeBuffer.WriteString("staticDevices", uint32(len(d.StaticDevices)*8), d.StaticDevices, utils.WithEncoding("UTF-8")); err != nil {
 		return err
 	}
 

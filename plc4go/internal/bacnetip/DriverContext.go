@@ -20,7 +20,10 @@
 package bacnetip
 
 import (
+	"context"
+
 	"github.com/apache/plc4x/plc4go/protocols/bacnetip/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 // DriverContext carries the resolved Configuration plus values derived from it
@@ -68,6 +71,17 @@ func NewDriverContext(configuration Configuration) DriverContext {
 		awaitSetupComplete:           true,
 		awaitDisconnectComplete:      true,
 	}
+}
+
+// withApduTimeout bounds the wait for the answer to a confirmed request that is not sent in segments by
+// apdu-timeout-ms. A context without a deadline would leave the wait to the codec's receive timeout of a
+// minute. A DriverContext built without a configuration (tests) has no APDU timeout and waits as the caller's
+// context says.
+func (d DriverContext) withApduTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if d.configuration.ApduTimeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+	return utils.WithNamedTimeout(ctx, "apdu-timeout-ms", d.configuration.ApduTimeout)
 }
 
 // segmentationAcceptsSegmentedRequests reports whether a peer declaring the

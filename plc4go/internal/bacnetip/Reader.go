@@ -273,9 +273,11 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 				return
 			}
 
-			// Send the  over the wire
-			m.log.Trace().Msg("Send ")
-			if err := m.messageCodec.SendRequest(ctx, "read", wrapAPDU(apdu, true, m.routedDest), acceptsReadResponse, handleReadResponse, handleReadError); err != nil {
+			// Send the request over the wire; the answer is awaited for apdu-timeout-ms.
+			m.log.Trace().Msg("Send read request")
+			requestCtx, cancelRequest := m.driverContext.withApduTimeout(ctx)
+			context.AfterFunc(transactionContext, cancelRequest)
+			if err := m.messageCodec.SendRequest(requestCtx, "read", wrapAPDU(apdu, true, m.routedDest), acceptsReadResponse, handleReadResponse, handleReadError); err != nil {
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
 					readRequest,
 					nil,
