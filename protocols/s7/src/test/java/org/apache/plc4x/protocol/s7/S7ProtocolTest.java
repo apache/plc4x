@@ -18,9 +18,14 @@
  */
 package org.apache.plc4x.protocol.s7;
 
+import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpecs;
 import org.apache.plc4x.plugins.codegenerator.protocol.TypeContext;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -32,6 +37,16 @@ class S7ProtocolTest {
         assertNotNull(typeContext);
         assertNotNull(typeContext.getUnresolvedTypeReferences());
         assertSame(0, typeContext.getUnresolvedTypeReferences().size());
+    }
+
+    // The options file is found and read the way the generators find it: through the protocol.
+    @Test
+    void getOptionsSpec() throws Exception {
+        OptionsSpec spec = OptionsSpecs.load("s7", getClass().getClassLoader());
+        assertEquals(List.of("plc4j", "plc4go"), spec.languages());
+        OptionsSpec.Driver s7 = spec.driver("s7").orElseThrow();
+        assertEquals("cotp", s7.defaultTransportIn("plc4j"));
+        assertEquals("tcp", s7.defaultTransportIn("plc4go"));
     }
 
 }
