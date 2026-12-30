@@ -164,6 +164,19 @@ _STRUCT_CLASS_IDENTIFIER = 2
 
 _logger = logging.getLogger(__name__)
 
+# What a read or write variables request carries besides its variable references: the
+# Modbus function code, the pairing key, the UMAS function key, the project CRC (4 bytes)
+# and the variable count. The frame size the device declares counts from the function code
+# on: the echo request of the handshake carries frame size - 3 bytes of payload.
+VARIABLE_REQUEST_HEADER_BYTES = 8
+# The variable count of a read or write variables request is one byte.
+MAX_VARIABLES_PER_REQUEST = 0xFF
+# The reference of a whole array in a write request: data size index, block, base offset,
+# offset and array length.
+ARRAY_WRITE_REFERENCE_BYTES = 9
+# The MBAP length field is 16 bits wide and counts the unit identifier before the PDU.
+MAX_PDU_BYTES = 0xFFFF - 1
+
 
 @dataclass
 class UmasDevice:
@@ -618,69 +631,77 @@ class UmasDevice:
         else:
             raise PlcFieldParseException("Unable to read non system addresses")
 
-    def _sort_tags_based_on_memory_address(self, request):
-        tag_list: List[List[Tuple[str, VariableReadRequestReference]]] = [[]]
-        current_list_index = 0
-        current_list = tag_list[current_list_index]
-        byte_count: int = 0
-        for kea, tag in request.tags.items():
-            umas_tag = cast(UmasTag, tag)
-            base_tag_name = umas_tag.tag_name.split(".")[0]
-            if base_tag_name[:1] != "%":
-                variable = self.variables[base_tag_name]
-            else:
-                variable = self._get_internal_words(base_tag_name)
+    def _frame_limit(self) -> int:
+        """The most bytes one request may take from the Modbus function code on: the frame
+        size the device declared when connecting, or what the MBAP length field can
+        announce before it did."""
+        if self.max_frame_size > 0:
+            return min(self.max_frame_size, MAX_PDU_BYTES)
+        return MAX_PDU_BYTES
 
-            if byte_count + variable.get_byte_length() > self.max_frame_size:
-                current_list_index += 1
-                tag_list.append([])
-                current_list = tag_list[current_list_index]
-                byte_count = 0
-            byte_count += variable.get_byte_length()
-            current_list.append(
-                (
-                    kea,
-                    variable.get_read_variable_reference(umas_tag.tag_name),
-                )
-            )
-
-        sorted_tag_lists: List[List[Tuple[str, VariableReadRequestReference]]] = []
-        for request in tag_list:
-            sorted_tags = sorted(
+    def _split_into_requests(
+        self, references: List[Tuple[str, Any]]
+    ) -> List[List[Tuple[str, Any]]]:
+        """Splits variable references into requests which each fit the frame size with
+        their header and hold at most 255 variables. A reference that does not fit a
+        frame on its own still goes into a request of its own."""
+        limit = self._frame_limit()
+        requests: List[List[Tuple[str, Any]]] = [[]]
+        request_bytes = VARIABLE_REQUEST_HEADER_BYTES
+        for key, reference in references:
+            reference_bytes = reference.length_in_bytes()
+            current = requests[-1]
+            if current and (
+                request_bytes + reference_bytes > limit
+                or len(current) >= MAX_VARIABLES_PER_REQUEST
+            ):
+                requests.append([])
+                request_bytes = VARIABLE_REQUEST_HEADER_BYTES
+            requests[-1].append((key, reference))
+            request_bytes += reference_bytes
+        return [
+            sorted(
                 request,
                 key=lambda x: (x[1].block * 100000) + x[1].base_offset + x[1].offset,
             )
-            sorted_tag_lists.append(sorted_tags)
+            for request in requests
+        ]
 
-        return sorted_tag_lists
+    def _variable_of(self, umas_tag: UmasTag) -> UmasVariable:
+        base_tag_name = umas_tag.tag_name.split(".")[0]
+        if base_tag_name[:1] != "%":
+            return self.variables[base_tag_name]
+        return self._get_internal_words(base_tag_name)
 
-    def _max_write_payload_bytes(self) -> int:
-        """What one variable of a write request may carry: the frame size the device
-        declared when connecting, if it did."""
-        if self.max_frame_size > 0:
-            return min(self.max_frame_size, MAX_WRITE_PAYLOAD_BYTES)
-        return MAX_WRITE_PAYLOAD_BYTES
-
-    def _sort_write_tags_based_on_memory_address(self, request):
-        tag_list: List[List[Tuple[str, VariableWriteRequestReference]]] = [[]]
-        current_list_index = 0
-        current_list = tag_list[current_list_index]
-        byte_count: int = 0
+    def _sort_tags_based_on_memory_address(self, request):
+        references: List[Tuple[str, VariableReadRequestReference]] = []
         for kea, tag in request.tags.items():
             umas_tag = cast(UmasTag, tag)
-            base_tag_name = umas_tag.tag_name.split(".")[0]
-            if base_tag_name[:1] != "%":
-                variable = self.variables[base_tag_name]
-            else:
-                variable = self._get_internal_words(base_tag_name)
+            variable = self._variable_of(umas_tag)
+            references.append(
+                (kea, variable.get_read_variable_reference(umas_tag.tag_name))
+            )
+        return self._split_into_requests(references)
 
-            if byte_count + variable.get_byte_length() > self.max_frame_size:
-                current_list_index += 1
-                tag_list.append([])
-                current_list = tag_list[current_list_index]
-                byte_count = 0
-            byte_count += variable.get_byte_length() + variable.data_type
-            current_list.append(
+    def _max_write_payload_bytes(self) -> int:
+        """What one variable of a write request may carry: the frame size less the
+        request header and the reference of a whole array."""
+        return max(
+            0,
+            min(
+                self._frame_limit()
+                - VARIABLE_REQUEST_HEADER_BYTES
+                - ARRAY_WRITE_REFERENCE_BYTES,
+                MAX_WRITE_PAYLOAD_BYTES,
+            ),
+        )
+
+    def _sort_write_tags_based_on_memory_address(self, request):
+        references: List[Tuple[str, VariableWriteRequestReference]] = []
+        for kea, tag in request.tags.items():
+            umas_tag = cast(UmasTag, tag)
+            variable = self._variable_of(umas_tag)
+            references.append(
                 (
                     kea,
                     variable.get_write_variable_reference(
@@ -690,16 +711,7 @@ class UmasDevice:
                     ),
                 )
             )
-
-        sorted_tag_lists: List[List[Tuple[str, VariableWriteRequestReference]]] = []
-        for request in tag_list:
-            sorted_tags = sorted(
-                request,
-                key=lambda x: (x[1].block * 100000) + x[1].base_offset + x[1].offset,
-            )
-            sorted_tag_lists.append(sorted_tags)
-
-        return sorted_tag_lists
+        return self._split_into_requests(references)
 
     async def read(
         self, request: PlcReadRequest, transport: Transport

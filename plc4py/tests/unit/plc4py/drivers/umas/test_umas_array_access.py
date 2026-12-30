@@ -74,7 +74,7 @@ def test_the_device_bounds_a_write_by_its_frame_size():
     request = SimpleNamespace(
         tags={"a": UmasTagBuilder.create("A")}, values={"a": ints(*range(60))}
     )
-    with pytest.raises(PlcRuntimeException, match="more than the 100 bytes"):
+    with pytest.raises(PlcRuntimeException, match="more than the 83 bytes"):
         device._sort_write_tags_based_on_memory_address(request)
 
 

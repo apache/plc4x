@@ -325,6 +325,16 @@ Bug Fixes
   length field; an answer that does not parse fails its own
   request and the next frame is still read.
 
+- plc4py UMAS: reads and writes were split into requests by
+  adding up the variable references without the 8 bytes of
+  request header, and a whole array write could carry as many
+  bytes as the device's frame size, so a request could exceed the
+  frame size the device declared; a request could also hold more
+  than the 255 variables its one-byte count can name. Requests now
+  fit the frame size with their header and hold at most 255
+  variables, and a whole array write carries at most the frame
+  size less 17 bytes.
+
 - plc4j UMAS: the data dictionary download requested and kept
   every type definition the device declared. It now requests
   at most 8192 and keeps at most 16 MiB of definitions with
