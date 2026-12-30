@@ -91,6 +91,11 @@ Bug Fixes
   (1 KiB per member plus its address: about half a million
   members with short names) across its symbols, logs a warning
   when it stops there, and still lists every symbol.
+- plc4go UMAS: browsing a data dictionary in which each struct
+  holds several members of the next one, or of itself, listed
+  every path through it and ran out of memory. A struct is no
+  longer listed again inside itself, and a browse query lists
+  members for at most an estimated 512 MiB, as ADS does.
 - plc4go ADS: a data type table from the device in which a
   struct contains itself, directly or through other types, made
   reading or subscribing a value of that type recurse until the

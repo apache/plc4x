@@ -139,6 +139,10 @@ type Connection struct {
 	// connection whose handshake couldn't download it doesn't download it several times over.
 	dictionaryMutex sync.Mutex
 
+	// maxBrowseCost is what one browse query may spend on listing members, see maxBrowseCost (the
+	// constant). Tests lower it to keep their tables small.
+	maxBrowseCost int
+
 	wg sync.WaitGroup // use to track spawned go routines
 
 	log      zerolog.Logger
@@ -172,6 +176,7 @@ func NewConnection(
 		tm:            tm,
 		session:       newSession(configuration.maxFrameSize),
 		options:       connectionOptions,
+		maxBrowseCost: maxBrowseCost,
 		log:           customLogger,
 		_options:      _options,
 	}

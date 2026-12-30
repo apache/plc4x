@@ -33,10 +33,38 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
-// maxTypeNestingDepth bounds how far the browser follows a type into its members and array elements.
-// The dictionary comes from the device and nothing stops it from describing a struct which contains
-// itself, which would otherwise recurse until the stack gives out.
+// maxTypeNestingDepth bounds how deeply the browser lists members of members, one level per
+// member; structs a project nests stay well inside it. A struct which contains itself is cut off
+// before that, see browseWalk.
 const maxTypeNestingDepth = 16
+
+// The members a browse query lists come from the type tables the device sends, where a struct may
+// hold several members of the next struct type, level after level: without a bound the result grows
+// exponentially with the depth even though no type contains itself. So listing a member costs its
+// name plus browseCostPerMember (what a listed member takes besides its name, rounded up), plus
+// browseCostPerDimension for every array dimension it reports (an array type may declare 255), and
+// one query lists members for at most maxBrowseCost: about half a million members with short names,
+// more than the largest projects declare in all their symbols together. The symbols themselves are
+// always listed. These are the bounds the ADS browser uses.
+const (
+	browseCostPerMember    = 1024
+	browseCostPerDimension = 64
+	maxBrowseCost          = 512 << 20
+)
+
+// browseWalk is what one browse query keeps track of while it lists members.
+type browseWalk struct {
+	// left is what is left of the query's budget, and exhausted says that members were left out
+	// because it ran out.
+	left      int
+	exhausted bool
+	// expanding holds the struct types whose members are being listed on the way to the current
+	// item: a struct among them contains itself, and is listed without its members again. Only the
+	// path counts, the same type side by side in two members is ordinary.
+	expanding map[uint16]bool
+	// selfContaining says that a struct containing itself was cut off.
+	selfContaining bool
+}
 
 // Browse lists the symbols of the PLC project. Ported from plc4j's UmasConnection.onBrowse, which
 // hands out the whole symbol table for every query; here a query filters it by name, see
@@ -79,37 +107,49 @@ func (c *Connection) browseQuery(ctx context.Context, interceptor func(result ap
 		c.log.Error().Err(err).Msg("Can't browse without the data dictionary")
 		return apiModel.PlcResponseCode_REMOTE_ERROR, nil
 	}
+	walk := &browseWalk{left: c.maxBrowseCost, expanding: map[uint16]bool{}}
 	var items []apiModel.PlcBrowseItem
 	for _, symbol := range c.session.symbols() {
 		if !symbolQuery.Matches(strings.ToLower(symbol.GetValue())) {
 			continue
 		}
-		item := c.buildBrowseItem(symbol.GetValue(), symbol.GetDataType(), 0)
+		// A symbol the interceptor drops has still cost the work of listing it, so its members stay
+		// charged: the budget bounds the work as well as the result.
+		item := c.buildBrowseItem(symbol.GetValue(), symbol.GetDataType(), 0, walk)
 		if interceptor != nil && !interceptor(item) {
 			continue
 		}
 		items = append(items, item)
 	}
+	if walk.exhausted {
+		c.log.Warn().Str("query", query.GetQueryString()).Int("limitBytes", c.maxBrowseCost).
+			Msg("The browse result lists only the first members: a query matching fewer symbols lists more of them")
+	}
+	if walk.selfContaining {
+		c.log.Warn().Str("query", query.GetQueryString()).
+			Msg("The data dictionary has a struct which contains itself: it is listed without its members where it does")
+	}
 	return apiModel.PlcResponseCode_OK, items
 }
 
 // buildBrowseItem describes one symbol (or one member of one), following its type into the array
-// element type and struct members the dictionary knows about. Ported from plc4j's buildBrowseItem.
-func (c *Connection) buildBrowseItem(name string, dataTypeId uint16, depth int) apiModel.PlcBrowseItem {
+// element type and struct members the dictionary knows about, at the given level of nesting and
+// within what is left of the query's budget. Ported from plc4j's buildBrowseItem.
+func (c *Connection) buildBrowseItem(name string, dataTypeId uint16, depth int, walk *browseWalk) apiModel.PlcBrowseItem {
 	valueType := mapToPlcValueType(dataTypeId)
 	var arrayInfo []apiModel.ArrayInfo
 	children := map[string]apiModel.PlcBrowseItem{}
 
-	if customType, known := c.session.customType(dataTypeId); known && depth < maxTypeNestingDepth {
+	if customType, known := c.session.customType(dataTypeId); known {
 		if customType.isArray {
 			// An array reports the type of its elements plus its bounds, so a caller sees
 			// "array of DINT" rather than "unknown".
-			valueType = c.resolveValueType(customType.elementTypeId, depth+1)
+			valueType = c.resolveValueType(customType.elementTypeId, 0)
 			arrayInfo = buildArrayInfo(customType.dimensions)
-			children = c.buildStructChildren(customType.elementTypeId, depth+1)
+			children = c.buildStructChildren(customType.elementTypeId, depth, walk)
 		} else {
 			valueType = apiValues.Struct
-			children = c.buildStructChildren(dataTypeId, depth+1)
+			children = c.buildStructChildren(dataTypeId, depth, walk)
 		}
 	}
 
@@ -141,8 +181,10 @@ func (c *Connection) resolveValueType(dataTypeId uint16, depth int) apiValues.Pl
 	return c.resolveValueType(customType.elementTypeId, depth+1)
 }
 
-// buildStructChildren describes the members of a struct type. A type which isn't a struct has none.
-func (c *Connection) buildStructChildren(dataTypeId uint16, depth int) map[string]apiModel.PlcBrowseItem {
+// buildStructChildren describes the members of a struct type, for an item at the given level of
+// nesting. A type which isn't a struct has none; so has a struct whose members are already being
+// listed further up the path, and one nested too deeply. Members beyond the budget are left out.
+func (c *Connection) buildStructChildren(dataTypeId uint16, depth int, walk *browseWalk) map[string]apiModel.PlcBrowseItem {
 	children := map[string]apiModel.PlcBrowseItem{}
 	if depth >= maxTypeNestingDepth {
 		return children
@@ -151,8 +193,23 @@ func (c *Connection) buildStructChildren(dataTypeId uint16, depth int) map[strin
 	if !known || customType.isArray {
 		return children
 	}
+	if walk.expanding[dataTypeId] {
+		walk.selfContaining = true
+		return children
+	}
+	walk.expanding[dataTypeId] = true
+	defer delete(walk.expanding, dataTypeId)
 	for _, field := range customType.fields {
-		children[field.GetValue()] = c.buildBrowseItem(field.GetValue(), field.GetDataType(), depth+1)
+		cost := browseCostPerMember + len(field.GetValue())
+		if memberType, known := c.session.customType(field.GetDataType()); known && memberType.isArray {
+			cost += browseCostPerDimension * len(memberType.dimensions)
+		}
+		if cost > walk.left {
+			walk.exhausted = true
+			break
+		}
+		walk.left -= cost
+		children[field.GetValue()] = c.buildBrowseItem(field.GetValue(), field.GetDataType(), depth+1, walk)
 	}
 	return children
 }
