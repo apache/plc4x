@@ -127,6 +127,18 @@ func (m DriverTestsuite) Run(t *testing.T, driverManager plc4go.PlcDriverManager
 			// We sleep a bit to not run too fast into the post setup steps and give connections a bit time to settle built up
 			time.Sleep(100 * time.Millisecond) // TODO: this is really bad as on CI sometimes those sleeps are not enough...
 		}
+		// The driver handles the last setup answer in the background: a request issued before it
+		// has would be built from the state before it (an EIP read without the connection id
+		// of the ForwardOpen answer).
+		if awaiter, ok := connection.(connectionSetupAwaiter); ok {
+			t.Log("waiting for the driver to complete the connection setup")
+			awaitCtx, cancel := context.WithTimeout(ctx, DriverTestsuiteConnectTimeout)
+			err := awaiter.AwaitSetupComplete(awaitCtx)
+			cancel()
+			if err != nil {
+				return errors.Wrap(err, "connection setup did not complete")
+			}
+		}
 		m.LogDelimiterSection(t, "-", "setup done for: %s", testcase.name)
 	} else {
 		t.Log("no setup steps")
@@ -302,35 +314,13 @@ func (m DriverTestsuite) ExecuteStep(t *testing.T, connection plc4go.PlcConnecti
 			testcase.writeRequestResultChannel = nil
 		}
 	case StepTypeOutgoingPlcMessage:
-		typeName := step.payload.Name
-		payloadString := step.payload.XMLPretty()
-
-		// Parse the xml into a real model
-		t.Log("parsing xml")
-		expectedMessage, err := m.parseMessage(typeName, payloadString, step)
-		if err != nil {
-			return errors.Wrap(err, "Error parsing message")
+		// The payload was parsed, serialized and rendered by prepareMessages.
+		if step.prepareErr != nil {
+			return step.prepareErr
 		}
-		t.Logf("Parsed message (%T) from xml\n%[1]s", expectedMessage)
-
-		// Serialize the model into bytes
-		t.Log("Serialize the model into bytes and compare output")
-		expectedSerializable, ok := expectedMessage.(utils.Serializable)
-		if !ok {
-			return errors.Errorf("error converting type %t into Serializable type", expectedMessage)
-		}
-		var expectedWriteBuffer utils.WriteBufferByteBased
-		if m.byteOrder == binary.BigEndian {
-			expectedWriteBuffer = utils.NewWriteBufferByteBased()
-		} else {
-			t.Log("using little endian")
-			expectedWriteBuffer = utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
-		}
-		err = expectedSerializable.SerializeWithWriteBuffer(ctx, expectedWriteBuffer)
-		if err != nil {
-			return errors.Wrap(err, "error serializing expectedMessage")
-		}
-		expectedRawOutput := expectedWriteBuffer.GetBytes()
+		t.Logf("Parsed message (%T) from xml\n%s", step.message, step.messageText)
+		expectedSerializable := step.message
+		expectedRawOutput := step.messageBytes
 		expectedRawOutputLength := uint32(len(expectedRawOutput))
 
 		startTransportPolling := time.Now()
@@ -392,39 +382,15 @@ func (m DriverTestsuite) ExecuteStep(t *testing.T, connection plc4go.PlcConnecti
 		}
 		// If there's a difference, parse the input and display it to simplify debugging
 	case StepTypeIncomingPlcMessage:
-		typeName := step.payload.Name
-		payloadString := step.payload.XMLPretty()
-
-		// Parse the xml into a real model
-		t.Log("Parsing model")
-		expectedMessage, err := m.parseMessage(typeName, payloadString, step)
-		if err != nil {
-			return errors.Wrap(err, "error parsing message")
+		// The payload was parsed, serialized and rendered by prepareMessages: the driver is
+		// waiting for these bytes with its request timeout running.
+		if step.prepareErr != nil {
+			return step.prepareErr
 		}
-		t.Logf("Parsed message (%T)\n%[1]s", expectedMessage)
-
-		// Serialize the model into bytes
-		t.Log("Serializing bytes")
-		expectedSerializable, ok := expectedMessage.(utils.Serializable)
-		if !ok {
-			return errors.New("error converting type into Serializable type")
-		}
-		var wb utils.WriteBufferByteBased
-		if m.byteOrder == binary.BigEndian {
-			wb = utils.NewWriteBufferByteBased()
-		} else {
-			t.Log("using little endian")
-			wb = utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
-		}
-		err = expectedSerializable.SerializeWithWriteBuffer(context.Background(), wb)
-		if err != nil {
-			return errors.Wrap(err, "error serializing expectedMessage")
-		}
-
-		// Send these bytes to the transport
-		_bytes := wb.GetBytes()
-		t.Logf("Writing to transport\n%s", hex.Dump(_bytes))
+		_bytes := step.messageBytes
 		testTransportInstance.FillReadBuffer(_bytes)
+		t.Logf("Parsed message (%T)\n%s", step.message, step.messageText)
+		t.Logf("Wrote to transport\n%s", hex.Dump(_bytes))
 	case StepTypeIncomingPlcBytes:
 		// Get the raw hex-data.
 		t.Log("Get hex data")
@@ -458,6 +424,55 @@ func (m DriverTestsuite) ExecuteStep(t *testing.T, connection plc4go.PlcConnecti
 	return nil
 }
 
+// prepareMessages parses, serializes and renders the payload of every plc-message step once,
+// before any connection is opened. Doing it while a step runs put it on the clock of the
+// driver, which waits for the answer to its request no longer than its request timeout:
+// rendering the ADS data-type table response alone takes about 4.5 s under the race detector,
+// more than the ADS driver's 4 s, so the driver gave up before the testsuite had answered.
+func (m *DriverTestsuite) prepareMessages(ctx context.Context) {
+	prepare := func(step *DriverTestStep) {
+		switch step.stepType {
+		case StepTypeOutgoingPlcMessage, StepTypeIncomingPlcMessage:
+		default:
+			return
+		}
+		parsed, err := m.parseMessage(step.payload.Name, step.payload.XMLPretty(), *step)
+		if err != nil {
+			step.prepareErr = errors.Wrap(err, "error parsing message")
+			return
+		}
+		serializable, ok := parsed.(utils.Serializable)
+		if !ok {
+			step.prepareErr = errors.Errorf("error converting type %T into Serializable type", parsed)
+			return
+		}
+		var writeBuffer utils.WriteBufferByteBased
+		if m.byteOrder == binary.BigEndian {
+			writeBuffer = utils.NewWriteBufferByteBased()
+		} else {
+			writeBuffer = utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
+		}
+		if err := serializable.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
+			step.prepareErr = errors.Wrap(err, "error serializing message")
+			return
+		}
+		step.message = serializable
+		step.messageBytes = writeBuffer.GetBytes()
+		step.messageText = fmt.Sprintf("%s", serializable)
+	}
+	for i := range m.setupSteps {
+		prepare(&m.setupSteps[i])
+	}
+	for i := range m.teardownSteps {
+		prepare(&m.teardownSteps[i])
+	}
+	for i := range m.testcases {
+		for j := range m.testcases[i].steps {
+			prepare(&m.testcases[i].steps[j])
+		}
+	}
+}
+
 func (m DriverTestsuite) parseMessage(typeName string, payloadString string, step DriverTestStep) (any, error) {
 	if m.parser == nil {
 		return nil, errors.Errorf("Protocol name %s has no mapped parser", m.protocolName)
@@ -481,6 +496,13 @@ type DriverTestStep struct {
 	stepType        StepType
 	parserArguments []string
 	payload         xmldom.Node
+
+	// The payload of a plc-message step, parsed (message), serialized (messageBytes) and
+	// rendered for the log (messageText) by prepareMessages, or the error doing so (prepareErr).
+	message      utils.Serializable
+	messageBytes []byte
+	messageText  string
+	prepareErr   error
 }
 
 type StepType uint8
@@ -522,6 +544,8 @@ func RunDriverTestsuite(t *testing.T, driver plc4go.PlcDriver, testPath string, 
 	t.Log("Parse the contents of the test-specification")
 	// Parse the contents of the test-specification
 	testsuite := ParseDriverTestsuite(t, *rootNode, parser, rootTypeParser)
+	t.Log("Prepare the plc messages of the test-specification")
+	testsuite.prepareMessages(t.Context())
 
 	// We don't want to await completion of connection initialization
 	if connectionConnectAwaiter, ok := driver.(ConnectionConnectAwaiter); ok {
@@ -561,6 +585,13 @@ func RunDriverTestsuite(t *testing.T, driver plc4go.PlcDriver, testPath string, 
 			}
 		})
 	}
+}
+
+// connectionSetupAwaiter is implemented by a connection whose setup runs in the background
+// after its driver was told not to await it (ConnectionConnectAwaiter).
+type connectionSetupAwaiter interface {
+	// AwaitSetupComplete blocks until the setup has ended and returns its error.
+	AwaitSetupComplete(ctx context.Context) error
 }
 
 type ConnectionConnectAwaiter interface {

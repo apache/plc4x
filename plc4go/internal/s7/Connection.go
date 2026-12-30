@@ -84,6 +84,11 @@ type Connection struct {
 
 	wg sync.WaitGroup // use to track spawned go routines
 
+	// setupDone is closed when the setup Connect left running in the background ends, with its
+	// error in setupErr; nil when Connect ran the setup itself.
+	setupDone chan struct{}
+	setupErr  error
+
 	log      zerolog.Logger
 	_options []options.WithOption // Used to pass them downstream
 }
@@ -159,8 +164,12 @@ func (c *Connection) Connect(ctx context.Context) error {
 
 	// For testing purposes we can skip the waiting for a complete connection
 	if !c.driverContext.awaitSetupComplete {
+		setupDone := make(chan struct{})
+		c.setupDone = setupDone
 		c.wg.Go(func() {
+			defer close(setupDone)
 			if err := c.setupConnection(ctx); err != nil {
+				c.setupErr = err
 				c.log.Error().Err(err).Msg("Error during connection setup")
 				if closeErr := c.Close(); closeErr != nil {
 					c.log.Error().Err(closeErr).Msg("Error closing connection after failed setup")
@@ -184,6 +193,21 @@ func (c *Connection) Connect(ctx context.Context) error {
 		return errors.Wrap(err, "Error during connection setup")
 	}
 	return nil
+}
+
+// AwaitSetupComplete waits for the setup Connect left running in the background, when the driver
+// was told not to await it (driver testsuite), and returns its error. It returns at once when
+// Connect ran the setup itself.
+func (c *Connection) AwaitSetupComplete(ctx context.Context) error {
+	if c.setupDone == nil {
+		return nil
+	}
+	select {
+	case <-c.setupDone:
+		return c.setupErr
+	case <-ctx.Done():
+		return errors.Wrap(context.Cause(ctx), "waiting for the connection setup")
+	}
 }
 
 func (c *Connection) setupConnection(ctx context.Context) error {
