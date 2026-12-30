@@ -136,6 +136,14 @@ Bug Fixes
   struct are now errors. STRING(n) and WSTRING(n) take at most
   8388607 characters; a longer n no longer overflows, and a
   malformed STRING( type name no longer throws.
+- plc4j ADS: after the device reported an online change or a new
+  program, the connection loaded the symbol and data type tables
+  again on every later report, as it never noted the new version,
+  subscribed to the versions once more each time and kept
+  symbols the device no longer declared. It now loads the tables
+  once per change into tables that replace the old ones, stays
+  subscribed once, and stops with an error after 5 loads in a
+  row during which the device changed again.
 - plc4go ADS: writing a struct padded each member to the offset
   the data type table gives it, unchecked, so an offset near
   4 GiB allocated that much; a STRING(n) with n near 2^31 made

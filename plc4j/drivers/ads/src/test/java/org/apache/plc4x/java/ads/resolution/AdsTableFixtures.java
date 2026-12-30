@@ -107,6 +107,41 @@ public final class AdsTableFixtures {
             null, null, null, new byte[0]);
     }
 
+    /**
+     * The entry as a device sends it: with its length, and its members' lengths, filled in. Only
+     * the fields the builders above set are kept.
+     */
+    public static AdsDataTypeTableEntry onTheWire(AdsDataTypeTableEntry e) {
+        List<AdsDataTypeTableEntry> children = e.getChildren().stream().map(AdsTableFixtures::onTheWire).toList();
+        long length = withLength(0L, e, children).getLengthInBytes();
+        return withLength(length, e, children);
+    }
+
+    private static AdsDataTypeTableEntry withLength(long entryLength, AdsDataTypeTableEntry e,
+                                                    List<AdsDataTypeTableEntry> children) {
+        return new AdsDataTypeTableEntry(entryLength, 1L, 0L, 0L, e.getSize(), e.getOffset(),
+            e.getDataType(),
+            false, e.getFlagBitValues(), false, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false,
+            e.getArrayInfo().size(), children.size(),
+            e.getMainName(), e.getSecondaryName(), e.getComment(),
+            e.getArrayInfo(), children, new byte[0],
+            null, null, null, new byte[0]);
+    }
+
+    /** The symbol as a device sends it: with its length filled in. */
+    public static AdsSymbolTableEntry onTheWire(AdsSymbolTableEntry s) {
+        long length = symbolWithLength(0L, s).getLengthInBytes();
+        return symbolWithLength(length, s);
+    }
+
+    private static AdsSymbolTableEntry symbolWithLength(long entryLength, AdsSymbolTableEntry s) {
+        return new AdsSymbolTableEntry(entryLength, s.getGroup(), s.getOffset(), s.getSize(), 0L,
+            false, false, false, false, false, false, false, false, false, false, (byte) 0,
+            false, false, false, false, false,
+            s.getName(), s.getDataTypeName(), s.getComment(), new byte[0], null, new byte[0]);
+    }
+
     private static AdsDataTypeTableEntry entry(String mainName, String secondaryName,
                                                long size, int arrayDims,
                                                List<AdsDataTypeArrayInfo> arrayInfo,

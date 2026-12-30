@@ -79,7 +79,6 @@ import java.util.*;
 import java.util.ArrayList;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -110,11 +109,24 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
 
     private String adsVersion;
     private String deviceName;
+    /**
+     * How many times in a row the tables are loaded again because the device changed its program
+     * while they were being loaded, before the driver stops and reports it.
+     */
+    static final int MAX_RELOAD_ROUNDS = 5;
+
+    // The versions the loaded tables belong to, the versions the device last reported, and the
+    // state of a reload; all guarded by versionLock.
+    private final Object versionLock = new Object();
     private int symbolVersion;
     private long onlineVersion;
-    private final Map<String, AdsSymbolTableEntry> symbolTable = new HashMap<>();
-    private final Map<String, AdsDataTypeTableEntry> dataTypeTable = new HashMap<>();
-    private final ReentrantLock invalidationLock = new ReentrantLock();
+    private int reportedSymbolVersion;
+    private long reportedOnlineVersion;
+    private boolean reloading;
+    private int reloadRounds;
+    // The tables are replaced as a whole when they are loaded again, never changed in place.
+    private volatile Map<String, AdsSymbolTableEntry> symbolTable = new HashMap<>();
+    private volatile Map<String, AdsDataTypeTableEntry> dataTypeTable = new HashMap<>();
 
     public AdsTcpConnection(AdsConfiguration configuration, TransportInstance<?> transportInstance, AuditLog auditLog) {
         super(configuration, transportInstance, auditLog);
@@ -215,7 +227,11 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                     "Error reading online version number. Got: " + readOnlineVersionResponse.getResult()));
             }
             try {
-                onlineVersion = decodeOnlineVersion(readOnlineVersionResponse.getData());
+                long version = decodeOnlineVersion(readOnlineVersionResponse.getData());
+                synchronized (versionLock) {
+                    onlineVersion = version;
+                    reportedOnlineVersion = version;
+                }
             } catch (BufferException e) {
                 return CompletableFuture.failedFuture(new PlcConnectionException(
                     "Error parsing online version number response.", e));
@@ -233,13 +249,17 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             }
             try {
                 ReadBuffer rb = new ReadBufferByteBased(readSymbolVersionResponse.getData());
-                symbolVersion = rb.readUnsignedInt(8, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"));
+                int version = rb.readUnsignedInt(8, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"));
+                synchronized (versionLock) {
+                    symbolVersion = version;
+                    reportedSymbolVersion = version;
+                }
             } catch (BufferException e) {
                 return CompletableFuture.failedFuture(new PlcConnectionException(
                     "Error parsing symbol version number response.", e));
             }
             LOGGER.debug("Fetching sizes of symbol and datatype table sizes.");
-            return readSymbolTableAndDatatypeTable();
+            return readSymbolTableAndDatatypeTable().thenCompose(unused -> subscribeToVersionChanges());
         });
     }
 
@@ -280,11 +300,12 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                         "Reading data type table failed: " + dataTypeResponse.getResult()));
                 }
                 ReadBuffer rb = new ReadBufferByteBased(dataTypeResponse.getData());
+                Map<String, AdsDataTypeTableEntry> newDataTypeTable = new HashMap<>();
                 for (int i = 0; i < sizes.getDataTypeCount(); i++) {
                     try {
                         AdsDataTypeTableEntry entry = AdsDataTypeTableEntry.staticParse(
                             rb, getConfiguration().getMaxDataTypeTableDepth());
-                        dataTypeTable.put(entry.getMainName(), entry);
+                        newDataTypeTable.put(entry.getMainName(), entry);
                     } catch (BufferException e) {
                         return CompletableFuture.failedFuture(new RuntimeException(e));
                     }
@@ -301,69 +322,124 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                             "Reading symbol table failed: " + symbolResponse.getResult()));
                     }
                     ReadBuffer rb2 = new ReadBufferByteBased(symbolResponse.getData());
+                    Map<String, AdsSymbolTableEntry> newSymbolTable = new HashMap<>();
                     for (int i = 0; i < sizes.getSymbolCount(); i++) {
                         try {
                             AdsSymbolTableEntry entry = AdsSymbolTableEntry.staticParse(rb2);
-                            symbolTable.put(entry.getName(), entry);
+                            newSymbolTable.put(entry.getName(), entry);
                         } catch (BufferException e) {
                             return CompletableFuture.failedFuture(new RuntimeException(e));
                         }
                     }
-
-                    // Subscribe to online + symbol version invalidation events.
-                    LinkedHashMap<String, PlcSubscriptionTag> subTags = new LinkedHashMap<>();
-                    subTags.put("onlineVersion", new DefaultPlcSubscriptionTag(
-                        PlcSubscriptionType.CHANGE_OF_STATE,
-                        new SymbolicAdsTag("TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt",
-                            PlcValueType.UDINT, Collections.emptyList()),
-                        java.time.Duration.ofMillis(1000)));
-                    subTags.put("symbolVersion", new DefaultPlcSubscriptionTag(
-                        PlcSubscriptionType.CHANGE_OF_STATE,
-                        new DirectAdsTag(0xF008, 0x0000, "USINT", 1),
-                        java.time.Duration.ofMillis(1000)));
-
-                    Consumer<PlcSubscriptionEvent> consumer = ev -> {
-                        for (String tagName : ev.getTagNames()) {
-                            switch (tagName) {
-                                case "onlineVersion": {
-                                    long newVersion = ev.getPlcValue("onlineVersion").getLong();
-                                    if (onlineVersion != newVersion) {
-                                        if (invalidationLock.tryLock()) {
-                                            LOGGER.info("Detected change of the 'online-version', invalidating data type and symbol information.");
-                                            readSymbolTableAndDatatypeTable().whenComplete((u, t) -> {
-                                                if (t != null) LOGGER.error("Error reloading data type and symbol data", t);
-                                                invalidationLock.unlock();
-                                            });
-                                        }
-                                    }
-                                    break;
-                                }
-                                case "symbolVersion": {
-                                    int newVersion = ev.getPlcValue("symbolVersion").getInteger();
-                                    if (symbolVersion != newVersion) {
-                                        if (invalidationLock.tryLock()) {
-                                            LOGGER.info("Detected change of the 'symbol-version', invalidating data type and symbol information.");
-                                            readSymbolTableAndDatatypeTable().whenComplete((u, t) -> {
-                                                if (t != null) LOGGER.error("Error reloading data type and symbol data", t);
-                                                invalidationLock.unlock();
-                                            });
-                                        }
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    };
-
-                    DefaultPlcSubscriptionRequest bootstrapReq = new DefaultPlcSubscriptionRequest(
-                        this, subTags, consumer, Collections.emptyMap());
-                    return subscribe(bootstrapReq).thenAccept(resp -> {
-                        // Wire up the global consumer to the returned handles.
-                        registerConsumer(consumer, resp.getSubscriptionHandles());
-                    });
+                    // Replaced as a whole: what the device no longer declares is gone.
+                    dataTypeTable = newDataTypeTable;
+                    symbolTable = newSymbolTable;
+                    return CompletableFuture.completedFuture(null);
                 });
             });
         });
+    }
+
+    /**
+     * Subscribes, once per connection, to the online version (counting online changes) and the
+     * symbol version (counting downloads) of the device, which tell when the tables are to be
+     * loaded again.
+     */
+    private CompletableFuture<Void> subscribeToVersionChanges() {
+        LinkedHashMap<String, PlcSubscriptionTag> subTags = new LinkedHashMap<>();
+        subTags.put("onlineVersion", new DefaultPlcSubscriptionTag(
+            PlcSubscriptionType.CHANGE_OF_STATE,
+            new SymbolicAdsTag("TwinCAT_SystemInfoVarList._AppInfo.OnlineChangeCnt",
+                PlcValueType.UDINT, Collections.emptyList()),
+            java.time.Duration.ofMillis(1000)));
+        subTags.put("symbolVersion", new DefaultPlcSubscriptionTag(
+            PlcSubscriptionType.CHANGE_OF_STATE,
+            new DirectAdsTag(0xF008, 0x0000, "USINT", 1),
+            java.time.Duration.ofMillis(1000)));
+
+        Consumer<PlcSubscriptionEvent> consumer = ev -> {
+            for (String tagName : ev.getTagNames()) {
+                if (ev.getResponseCode(tagName) != PlcResponseCode.OK) {
+                    continue;
+                }
+                long version = ev.getPlcValue(tagName).getLong();
+                onVersionReported(tagName.equals("onlineVersion"), version);
+            }
+        };
+
+        DefaultPlcSubscriptionRequest bootstrapReq = new DefaultPlcSubscriptionRequest(
+            this, subTags, consumer, Collections.emptyMap());
+        return subscribe(bootstrapReq).thenAccept(resp -> {
+            // Wire up the global consumer to the returned handles.
+            registerConsumer(consumer, resp.getSubscriptionHandles());
+        });
+    }
+
+    /**
+     * Notes a version the device reported and loads the tables again when it is not the one they
+     * belong to. A version reported while they are loaded is taken up when that load is done.
+     */
+    private void onVersionReported(boolean online, long version) {
+        synchronized (versionLock) {
+            if (online) {
+                reportedOnlineVersion = version;
+            } else {
+                reportedSymbolVersion = (int) version;
+            }
+            if (reloading || !tablesOutdated()) {
+                return;
+            }
+            LOGGER.info("Detected change of the '{}', reloading the data type and symbol tables.",
+                online ? "online-version" : "symbol-version");
+            reloading = true;
+            reloadRounds = 0;
+            startReloadRound();
+        }
+    }
+
+    private boolean tablesOutdated() {
+        synchronized (versionLock) {
+            return reportedOnlineVersion != onlineVersion || reportedSymbolVersion != symbolVersion;
+        }
+    }
+
+    private void startReloadRound() {
+        synchronized (versionLock) {
+            reloadRounds++;
+            long targetOnlineVersion = reportedOnlineVersion;
+            int targetSymbolVersion = reportedSymbolVersion;
+            readSymbolTableAndDatatypeTable().whenComplete((unused, error) ->
+                reloadRoundDone(targetOnlineVersion, targetSymbolVersion, error));
+        }
+    }
+
+    /**
+     * Ends a reload round. The tables now belong to the versions reported when it started; when the
+     * device reported others meanwhile, they are loaded again - at most {@link #MAX_RELOAD_ROUNDS}
+     * times in a row, so that a device that keeps changing does not keep the driver loading.
+     */
+    private void reloadRoundDone(long targetOnlineVersion, int targetSymbolVersion, Throwable error) {
+        synchronized (versionLock) {
+            if (error != null) {
+                LOGGER.error("Error reloading data type and symbol data", error);
+                reloading = false;
+                return;
+            }
+            onlineVersion = targetOnlineVersion;
+            symbolVersion = targetSymbolVersion;
+            if (!tablesOutdated()) {
+                reloading = false;
+                return;
+            }
+            if (reloadRounds >= MAX_RELOAD_ROUNDS) {
+                LOGGER.error("The device changed its program each of the {} times its data type and symbol tables"
+                    + " were loaded: stopped loading them. They may not match the device until it reports its next"
+                    + " change.", reloadRounds);
+                reloading = false;
+                return;
+            }
+            startReloadRound();
+        }
     }
 
     @Override
@@ -1342,9 +1418,10 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         String symbolicAddress = symbolicAdsTag.getSymbolicAddress();
         String[] addressParts = symbolicAddress.split("\\.");
 
+        Map<String, AdsSymbolTableEntry> symbols = symbolTable;
         if (addressParts.length < 2) {
-            if (!symbolTable.containsKey(symbolicAddress)) return null;
-            AdsSymbolTableEntry entry = symbolTable.get(symbolicAddress);
+            AdsSymbolTableEntry entry = symbols.get(symbolicAddress);
+            if (entry == null) return null;
             Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(entry.getDataTypeName());
             if (opt.isEmpty()) return null;
             AdsDataTypeTableEntry dataType = opt.get();
@@ -1352,8 +1429,8 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                 dataType.getMainName(), dataType.getArrayDimensions());
         } else {
             String symbolName = addressParts[0] + "." + addressParts[1];
-            if (!symbolTable.containsKey(symbolName)) return null;
-            AdsSymbolTableEntry entry = symbolTable.get(symbolName);
+            AdsSymbolTableEntry entry = symbols.get(symbolName);
+            if (entry == null) return null;
             Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(entry.getDataTypeName());
             if (opt.isEmpty()) return null;
             AdsDataTypeTableEntry dataType = opt.get();
@@ -1392,8 +1469,9 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     }
 
     private Optional<AdsDataTypeTableEntry> getDataTypeTableEntry(String name) {
-        if (dataTypeTable.containsKey(name)) {
-            return Optional.of(dataTypeTable.get(name));
+        AdsDataTypeTableEntry entry = dataTypeTable.get(name);
+        if (entry != null) {
+            return Optional.of(entry);
         }
         return synthesizePrimitiveEntry(name);
     }
