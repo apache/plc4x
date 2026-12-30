@@ -563,6 +563,11 @@ Bug Fixes
 - plc4go C-Bus: Subscriber invokes consumers outside its consumer
   lock so a consumer can call Unregister from inside its callback
   without deadlocking.
+- plc4j ADS: a range of array elements in a symbolic address
+  (MAIN.arr[2..3], .CURRENTPASSWORDS[1..2]) could be neither
+  read nor written: the value failed to decode or encode, which
+  answered INTERNAL_ERROR. It is a list of the elements now.
+
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.

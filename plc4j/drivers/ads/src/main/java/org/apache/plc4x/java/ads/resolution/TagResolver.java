@@ -322,6 +322,15 @@ public final class TagResolver {
                     + dataType.getArrayInfo().size() + ")");
         }
 
+        if (fullyIndexed && child == null && selection.stream().anyMatch(ArrayInfo::isRange)) {
+            // A range of elements of this array: decoded and encoded as elements of this array,
+            // as a partially indexed one is, which takes the name of the array, not that of its
+            // element. With the element's name a decoder looked for the element type of the
+            // element and failed. scaleToSelection makes it a list of as many elements as the
+            // range spans.
+            return new ResolvedAdsTag(indexGroup, indexOffset, elementSize,
+                dataType.getMainName(), PlcValueType.List, 0, Collections.emptyList());
+        }
         if (fullyIndexed) {
             // Recurse into the element type with no array indices.
             String elementTypeName = dataType.getSecondaryName();
