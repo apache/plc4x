@@ -879,6 +879,34 @@ void test_plc4c_spi_write_string(void) {
   plc4c_spi_write_buffer_destroy(write_buffer);
 }
 
+// A full buffer takes no more bits: a part of a byte and a single bit are refused as a whole
+// byte is (both were written into the byte after the buffer before, which shows with
+// -fsanitize=address).
+void test_plc4c_spi_write_to_the_end_of_the_buffer(void) {
+  plc4c_spi_write_buffer* write_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_buffer_create(1, &write_buffer));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_byte(write_buffer, 4, 0x0A));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_byte(write_buffer, 3, 0x05));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_bit(write_buffer, true));
+  TEST_ASSERT_EQUAL_UINT8(0xAB, write_buffer->data[0]);
+  TEST_ASSERT_EQUAL_UINT32(1, plc4c_spi_write_get_pos(write_buffer));
+
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_write_unsigned_byte(write_buffer, 8, 0xFF));
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_write_unsigned_byte(write_buffer, 4, 0x0F));
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_write_bit(write_buffer, true));
+  TEST_ASSERT_EQUAL_UINT32(1, plc4c_spi_write_get_pos(write_buffer));
+
+  // 6 bits fit, the 4 after them do not (2 are left).
+  write_buffer->data[0] = 0;
+  write_buffer->curPosByte = 0;
+  write_buffer->curPosBit = 0;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_byte(write_buffer, 6, 0x3F));
+  TEST_ASSERT_EQUAL_INT(OUT_OF_RANGE, plc4c_spi_write_unsigned_byte(write_buffer, 4, 0x0F));
+
+  free(write_buffer->data);
+  plc4c_spi_write_buffer_destroy(write_buffer);
+}
+
 void test_plc4c_spi_write_buffer(void) {
   test_plc4c_spi_write_buffer_create();
 
@@ -898,4 +926,6 @@ void test_plc4c_spi_write_buffer(void) {
   test_plc4c_spi_write_double();
 
   test_plc4c_spi_write_string();
+
+  test_plc4c_spi_write_to_the_end_of_the_buffer();
 }

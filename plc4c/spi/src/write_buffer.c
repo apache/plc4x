@@ -66,7 +66,9 @@ plc4c_return_code plc4c_spi_write_unsigned_bits_internal(
   if (buf == NULL) {
     return NULL_VALUE;
   }
-  if (buf->curPosByte + ((buf->curPosBit + num_bits) / 8) > (buf->length)) {
+  // Every bit has to fit, not only the whole bytes: a part of a byte at the end of a full
+  // buffer would go into the byte after it.
+  if ((((uint32_t) buf->curPosByte) * 8) + buf->curPosBit + num_bits > ((uint32_t) buf->length) * 8) {
     return OUT_OF_RANGE;
   }
 
@@ -275,6 +277,12 @@ plc4c_return_code plc4c_spi_write_get_bytes(plc4c_spi_write_buffer* buf,
 }
 
 plc4c_return_code plc4c_spi_write_bit(plc4c_spi_write_buffer* buf, bool value) {
+  if (buf == NULL) {
+    return NULL_VALUE;
+  }
+  if (buf->curPosByte >= buf->length) {
+    return OUT_OF_RANGE;
+  }
   // Only if the value is "true" will the content of the
   // buffer look any different.
   if (value) {

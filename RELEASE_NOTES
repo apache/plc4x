@@ -1419,6 +1419,11 @@ Bug Fixes
   last one was allowed. Both now return OUT_OF_RANGE, and the
   byte after a value is no longer read.
 
+- plc4c SPI: a write of part of a byte, or of a single bit, into
+  a write buffer that was already full went into the byte after
+  the buffer. Both now return OUT_OF_RANGE, as a whole byte
+  does.
+
 - plc4net: an array whose end is given by a length in bytes
   (the Modbus file record items, the S7 COTP parameters) was read
   until the position reached that end, so an element that read
