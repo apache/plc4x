@@ -392,6 +392,14 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
             });
     }
 
+    /**
+     * Stops the publish loop and the cyclic emitters when the connection is lost. Nothing is sent:
+     * there is no transport left to send the deletion on.
+     */
+    public void onConnectionLost() {
+        cancelScheduledTasks();
+    }
+
     private void cancelScheduledTasks() {
         publishing = false;
         if (publishTask != null) {

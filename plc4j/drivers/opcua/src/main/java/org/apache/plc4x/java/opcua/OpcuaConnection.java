@@ -40,6 +40,7 @@ import org.apache.plc4x.java.api.model.PlcConsumerRegistration;
 import org.apache.plc4x.java.api.model.PlcQuery;
 import org.apache.plc4x.java.api.model.PlcSubscriptionHandle;
 import org.apache.plc4x.java.api.model.PlcTag;
+import org.apache.plc4x.java.api.types.ConnectionStateChangeType;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
 import org.apache.plc4x.java.api.types.PlcSubscriptionType;
 import org.apache.plc4x.java.api.types.PlcValueType;
@@ -241,6 +242,27 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         } catch (Exception e) {
             throw new PlcConnectionException("Failed to establish OPC UA connection", e);
         }
+        fireConnectionStateChanged(ConnectionStateChangeType.CONNECTED, null);
+    }
+
+    /**
+     * The transport is gone, and with it the secure channel the session and its subscriptions ran
+     * on: the subscriptions stop publishing, and the listeners added with
+     * {@link #addEventListener} learn that the connection is lost, so that an application can open
+     * a new connection (this one cannot connect again) and subscribe again (GH-1031).
+     */
+    @Override
+    protected void onTransportDisconnected(Throwable cause) {
+        super.onTransportDisconnected(cause);
+        if (!connected) {
+            // Closed by close(), or lost before the connection was established: nothing was lost.
+            return;
+        }
+        connected = false;
+        subscriptions.values().forEach(OpcuaSubscriptionHandle::onConnectionLost);
+        subscriptions.clear();
+        fireConnectionStateChanged(ConnectionStateChangeType.CONNECTION_LOST,
+            cause != null ? cause.getMessage() : "Connection closed by remote");
     }
 
     private PlcAuthentication resolveAuthentication() {

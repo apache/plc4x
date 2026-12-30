@@ -81,6 +81,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j OPC UA: a connection whose transport is lost tells the
+  listeners added with addEventListener (CONNECTION_LOST), as
+  the other plc4j drivers do, and its subscriptions stop sending
+  publish requests. It also reports CONNECTED once established.
+  Before, nothing told an application that its subscriptions
+  had ended.
+
 - plc4j OPC UA: a subscription sends its next publish request
   when the last one is answered, not once per publishing
   interval regardless. A subscription without changes is

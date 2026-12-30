@@ -18,6 +18,8 @@
  */
 package org.apache.plc4x.java.opcua.protocol;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
@@ -105,6 +107,39 @@ class OpcuaPublishPacingTest {
         handle.sendPublishRequest();
 
         answers.getFirst().complete(response(false));
+
+        verify(conversation, after(300).times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+    }
+
+    /**
+     * A request that cannot be sent does not escape the scheduled task, which would end the publish
+     * loop for good, and does not block the next one.
+     */
+    @Test
+    void aRequestThatCannotBeSentLeavesTheLoopRunning() {
+        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class)))
+            .thenThrow(new IllegalStateException("message too large"))
+            .thenAnswer(invocation -> {
+                CompletableFuture<PublishResponse> answer = new CompletableFuture<>();
+                answers.add(answer);
+                return answer;
+            });
+
+        assertDoesNotThrow(() -> handle.sendPublishRequest());
+        handle.sendPublishRequest();
+
+        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        assertEquals(1, answers.size());
+    }
+
+    /** GH-1031: a subscription whose connection is lost sends nothing more. */
+    @Test
+    void aSubscriptionWhoseConnectionIsLostSendsNoFurtherRequest() throws Exception {
+        startPublishing();
+        handle.sendPublishRequest();
+
+        handle.onConnectionLost();
+        answers.getFirst().complete(response(true));
 
         verify(conversation, after(300).times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
     }
