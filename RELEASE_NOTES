@@ -429,6 +429,24 @@ Incompatible changes
   default port, 47808, in defaultPorts("udp"), which was empty.
   Connection strings keep their meaning.
 
+- plc4go BACnet/IP: the connection options are generated from
+  bacnetip.options and have kebab-case names: local-device-id,
+  local-network-number, max-apdu-length-accepted,
+  segmentation-supported, max-segments-accepted, vendor-id,
+  foreign-device-bbmd, foreign-device-ttl, apdu-timeout-ms,
+  apdu-retries, cov-lifetime-seconds, discovery-timeout-seconds,
+  static-devices, remote-network, remote-address,
+  peer-max-apdu-length-accepted and peer-segmentation-supported
+  (local-port keeps its name). They are matched as written. The old
+  names (LocalDeviceId, ApduTimeoutMs, ..., in any case) still work,
+  log a deprecation warning and will be removed; when both are
+  given, the old name wins. So do numbers written in hex (0x4D4D) or
+  octal (017), which the specification writes in decimal. Discovery
+  hands out the routing options of a routed device as
+  remote-network and remote-address (it named them RemoteNetwork
+  and RemoteAddress). apdu-timeout-ms ends at 2147483647 ms, as an
+  int does in plc4j (the option is not used yet).
+
 Bug Fixes
 ---------
 

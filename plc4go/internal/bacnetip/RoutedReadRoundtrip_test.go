@@ -151,7 +151,7 @@ func TestNativeBacnetRead_RoutedViaRouter(t *testing.T) {
 	dm.RegisterDriver(NewDriver(options.WithCustomLogger(log)))
 	apiTransports.RegisterUdpTransport(dm)
 
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&ApduTimeoutMs=3000&RemoteNetwork=3001&RemoteAddress=192.168.102.2:47808", router.port())
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=3000&remote-network=3001&remote-address=192.168.102.2:47808", router.port())
 	connCtx, connCancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(connCancel)
 	conn, err := dm.GetConnection(connCtx, connStr)

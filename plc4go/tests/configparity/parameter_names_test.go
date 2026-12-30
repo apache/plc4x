@@ -561,6 +561,11 @@ var specifiedDrivers = map[string]specifiedDriver{
 		},
 		goDir: "../../internal/ads",
 	},
+	"bacnet": {
+		parse:        wrap(bacnetip.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{bacnetip.BacnetIpOptionsDeclarations},
+		goDir:        "../../internal/bacnetip",
+	},
 	"c-bus": {
 		parse:        wrap(cbus.ParseFromOptions),
 		declarations: [][]spiOptions.Declaration{cbus.CBusOptionsDeclarations},

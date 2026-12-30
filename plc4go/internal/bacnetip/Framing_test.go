@@ -20,9 +20,11 @@
 package bacnetip
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -210,15 +212,22 @@ func TestRoutedOriginOptions(t *testing.T) {
 
 	opts := routedOriginOptions(mkNPDU(true, 3001, []uint8{192, 168, 102, 20, 0xBA, 0xC0}))
 	require.NotNil(t, opts)
-	assert.Equal(t, []string{"3001"}, opts["RemoteNetwork"])
-	assert.Equal(t, []string{"192.168.102.20:47808"}, opts["RemoteAddress"])
+	assert.Equal(t, []string{"3001"}, opts["remote-network"])
+	assert.Equal(t, []string{"192.168.102.20:47808"}, opts["remote-address"])
 
 	opts = routedOriginOptions(mkNPDU(true, 5, []uint8{0x0C}))
 	require.NotNil(t, opts)
-	assert.Equal(t, []string{"0x0c"}, opts["RemoteAddress"], "non-B/IP MAC renders as hex")
+	assert.Equal(t, []string{"0x0c"}, opts["remote-address"], "non-B/IP MAC renders as hex")
 
 	// Round trip: the discovery options must parse back into the same DADR.
-	dadr, err := parseRemoteAddress(opts["RemoteAddress"][0])
+	dadr, err := parseRemoteAddress(opts["remote-address"][0])
 	require.NoError(t, err)
 	assert.Equal(t, []uint8{0x0C}, dadr)
+	// They are the declared option names, which a connection reads without a deprecation warning.
+	var logged bytes.Buffer
+	configuration, err := ParseFromOptions(zerolog.New(&logged), opts)
+	require.NoError(t, err)
+	assert.Equal(t, uint16(5), configuration.RemoteNetwork)
+	assert.Equal(t, "0x0c", configuration.RemoteAddress)
+	assert.Empty(t, logged.String())
 }

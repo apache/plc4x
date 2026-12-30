@@ -51,19 +51,19 @@ func parseRemoteAddress(remoteAddress string) ([]uint8, error) {
 	if s, ok := strings.CutPrefix(remoteAddress, "0x"); ok {
 		dadr, err := hex.DecodeString(s)
 		if err != nil {
-			return nil, errors.Wrapf(err, "RemoteAddress %q is not valid hex", remoteAddress)
+			return nil, errors.Wrapf(err, "remote-address %q is not valid hex", remoteAddress)
 		}
 		if len(dadr) == 0 {
-			return nil, errors.Errorf("RemoteAddress %q decodes to zero octets", remoteAddress)
+			return nil, errors.Errorf("remote-address %q decodes to zero octets", remoteAddress)
 		}
 		return dadr, nil
 	}
 	ap, err := netip.ParseAddrPort(remoteAddress)
 	if err != nil {
-		return nil, errors.Wrapf(err, "RemoteAddress %q is neither <ip>:<port> nor 0x-prefixed hex", remoteAddress)
+		return nil, errors.Wrapf(err, "remote-address %q is neither <ip>:<port> nor 0x-prefixed hex", remoteAddress)
 	}
 	if !ap.Addr().Is4() {
-		return nil, errors.Errorf("RemoteAddress %q must be IPv4 for a B/IP DADR", remoteAddress)
+		return nil, errors.Errorf("remote-address %q must be IPv4 for a B/IP DADR", remoteAddress)
 	}
 	ip4 := ap.Addr().As4()
 	dadr := make([]uint8, 6)
@@ -80,7 +80,7 @@ func routedDestinationFromConfiguration(configuration Configuration) (*routedDes
 		return nil, nil
 	}
 	if configuration.RemoteNetwork == 0 || configuration.RemoteAddress == "" {
-		return nil, errors.New("RemoteNetwork and RemoteAddress must be set together")
+		return nil, errors.New("remote-network and remote-address must be set together")
 	}
 	dadr, err := parseRemoteAddress(configuration.RemoteAddress)
 	if err != nil {
@@ -136,7 +136,7 @@ func wrapAPDU(apdu model.APDU, expectingReply bool, dest *routedDestination) mod
 }
 
 // routedOriginOptions extracts a routed frame's NPDU source specifier as
-// connection options (RemoteNetwork/RemoteAddress — the keys the connection
+// connection options (remote-network/remote-address — the keys the connection
 // URL accepts), or nil for local frames. A 6-octet SADR is rendered as the
 // B/IP "<ip>:<port>" form; other datalink MACs as 0x-prefixed hex.
 func routedOriginOptions(npdu model.NPDU) map[string][]string {
@@ -155,7 +155,7 @@ func routedOriginOptions(npdu model.NPDU) map[string][]string {
 		remoteAddress = "0x" + hex.EncodeToString(sadr)
 	}
 	return map[string][]string{
-		"RemoteNetwork": {strconv.FormatUint(uint64(*snet), 10)},
-		"RemoteAddress": {remoteAddress},
+		"remote-network": {strconv.FormatUint(uint64(*snet), 10)},
+		"remote-address": {remoteAddress},
 	}
 }

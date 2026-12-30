@@ -51,9 +51,9 @@ func TestConnection_GetMetadata_DeclaresCapabilities(t *testing.T) {
 
 func TestConnection_ConfigurationParsedFromOptions(t *testing.T) {
 	conn := newTestConnection(t, map[string][]string{
-		"LocalDeviceId":         {"42"},
-		"MaxApduLengthAccepted": {"480"},
-		"SegmentationSupported": {"no-segmentation"},
+		"local-device-id":          {"42"},
+		"max-apdu-length-accepted": {"480"},
+		"segmentation-supported":   {"no-segmentation"},
 	})
 	assert.Equal(t, uint32(42), conn.configuration.LocalDeviceId)
 	assert.Equal(t, uint16(480), conn.configuration.MaxApduLengthAccepted)

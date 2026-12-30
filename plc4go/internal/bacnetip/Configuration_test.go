@@ -22,6 +22,7 @@ package bacnetip
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/url"
 	"testing"
 
@@ -152,6 +153,96 @@ func TestParseFromOptions_Segmentation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "segmented-transmit", got.SegmentationSupported)
 	assert.Equal(t, "segmented-receive", got.PeerSegmentationSupported)
+}
+
+// The declared names of bacnetip.options; reading them logs nothing.
+func TestParseFromOptions_declaredNames(t *testing.T) {
+	var logged bytes.Buffer
+	got, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"local-port":                    {"0"},
+		"local-device-id":               {"1234"},
+		"local-network-number":          {"5"},
+		"max-apdu-length-accepted":      {"480"},
+		"segmentation-supported":        {"no-segmentation"},
+		"max-segments-accepted":         {"8"},
+		"vendor-id":                     {"51966"},
+		"foreign-device-bbmd":           {"10.0.0.5:47808"},
+		"foreign-device-ttl":            {"30"},
+		"apdu-timeout-ms":               {"5000"},
+		"apdu-retries":                  {"2"},
+		"cov-lifetime-seconds":          {"120"},
+		"discovery-timeout-seconds":     {"2"},
+		"static-devices":                {"42@1:10.0.0.7:47808"},
+		"remote-network":                {"3001"},
+		"remote-address":                {"192.168.102.2:47808"},
+		"peer-max-apdu-length-accepted": {"206"},
+		"peer-segmentation-supported":   {"segmented-receive"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Configuration{
+		LocalDeviceId:             1234,
+		LocalNetworkNumber:        5,
+		MaxApduLengthAccepted:     480,
+		SegmentationSupported:     "no-segmentation",
+		MaxSegmentsAccepted:       8,
+		VendorId:                  0xCAFE,
+		ForeignDeviceBBMD:         "10.0.0.5:47808",
+		ForeignDeviceTTL:          30,
+		ApduTimeoutMs:             5000,
+		ApduRetries:               2,
+		CovLifetimeSeconds:        120,
+		DiscoveryTimeoutSeconds:   2,
+		StaticDevices:             "42@1:10.0.0.7:47808",
+		RemoteNetwork:             3001,
+		RemoteAddress:             "192.168.102.2:47808",
+		PeerMaxApduLengthAccepted: 206,
+		PeerSegmentationSupported: "segmented-receive",
+	}, got)
+	assert.Empty(t, logged.String())
+}
+
+// The names and values the driver took before bacnetip.options keep their meaning, with a warning that
+// names the declared spelling; only the reporting parse warns.
+func TestParseFromOptions_legacySpellings(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		options map[string][]string
+		want    func(*Configuration)
+		use     string
+	}{
+		"field name":              {map[string][]string{"CovLifetimeSeconds": {"60"}}, func(c *Configuration) { c.CovLifetimeSeconds = 60 }, "cov-lifetime-seconds"},
+		"lower case":              {map[string][]string{"remotenetwork": {"7"}, "remote-address": {"0x0c"}}, func(c *Configuration) { c.RemoteNetwork, c.RemoteAddress = 7, "0x0c" }, "remote-network"},
+		"upper-case abbreviation": {map[string][]string{"ForeignDeviceBBMD": {"10.0.0.5:47808"}}, func(c *Configuration) { c.ForeignDeviceBBMD = "10.0.0.5:47808" }, "foreign-device-bbmd"},
+		"number in hex":           {map[string][]string{"vendor-id": {"0xCAFE"}}, func(c *Configuration) { c.VendorId = 0xCAFE }, "51966"},
+		"number in octal":         {map[string][]string{"ApduRetries": {"07"}}, func(c *Configuration) { c.ApduRetries = 7 }, "apdu-retries"},
+		"old name wins over new":  {map[string][]string{"ApduRetries": {"1"}, "apdu-retries": {"5"}}, func(c *Configuration) { c.ApduRetries = 1 }, "apdu-retries"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged, quiet bytes.Buffer
+			given := fmt.Sprint(testCase.options)
+			got, err := ParseFromOptions(zerolog.New(&logged), testCase.options)
+			require.NoError(t, err)
+			want := createDefaultConfiguration()
+			testCase.want(&want)
+			assert.Equal(t, want, got)
+			assert.Contains(t, logged.String(), "deprecated")
+			assert.Contains(t, logged.String(), testCase.use)
+			assert.NotContains(t, logged.String(), "not known")
+			assert.Equal(t, given, fmt.Sprint(testCase.options), "the caller's map is left as it is")
+
+			_, err = ParseFromOptionsQuietly(zerolog.New(&quiet), testCase.options)
+			require.NoError(t, err)
+			assert.Empty(t, quiet.String())
+		})
+	}
+}
+
+// The declared names are matched as written, as in the other drivers; only the old ones in any case.
+func TestParseFromOptions_declaredNamesAreMatchedAsWritten(t *testing.T) {
+	var logged bytes.Buffer
+	got, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{"Apdu-Retries": {"1"}})
+	require.NoError(t, err)
+	assert.Equal(t, uint8(3), got.ApduRetries)
+	assert.Contains(t, logged.String(), "not known")
 }
 
 func TestCreateDefaultConfiguration(t *testing.T) {

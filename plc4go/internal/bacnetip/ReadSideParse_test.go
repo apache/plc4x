@@ -308,7 +308,7 @@ func TestNativeBacnetRead_EnumReplyKeepsConnectionUsable(t *testing.T) {
 	dm := plc4go.NewPlcDriverManager(options.WithCustomLogger(log))
 	dm.RegisterDriver(NewDriver(options.WithCustomLogger(log)))
 	apiTransports.RegisterUdpTransport(dm)
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&ApduTimeoutMs=2000", device.conn.LocalAddr().(*net.UDPAddr).Port)
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=2000", device.conn.LocalAddr().(*net.UDPAddr).Port)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	conn, err := dm.GetConnection(ctx, connStr)

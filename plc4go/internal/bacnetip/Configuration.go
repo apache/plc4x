@@ -20,19 +20,18 @@
 package bacnetip
 
 import (
-	"reflect"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog"
 
-	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
-// Configuration captures driver-level options parsed from the connection URL.
-// String/uint/bool fields are populated reflectively from driverOptions keyed by
-// title-cased field name (e.g. "LocalDeviceId").
+// Configuration captures driver-level options parsed from the connection URL, declared in
+// bacnetip.options under kebab-case names (local-device-id for LocalDeviceId).
 //
 //go:generate go tool plc4xGenerator -type=Configuration
 type Configuration struct {
@@ -122,103 +121,186 @@ type Configuration struct {
 	PeerSegmentationSupported string
 }
 
-// ParseFromOptions populates a Configuration from the connection-URL query options,
-// applying defaults for any field the user did not set explicitly. Field names
-// are matched case-insensitively so users can write "localDeviceId", "LocalDeviceId",
-// or "localdeviceid" interchangeably in the connection string.
+// legacyOptionNames are the names this driver read before bacnetip.options declared its options, by the
+// declared name: the fields of Configuration, matched in any case (LocalDeviceId, localdeviceid). plc4j never
+// read them, and the options specification has no aliases, so they are kept here: a connection string that
+// uses one still means what it meant, with a warning that names the declared spelling. When both spellings
+// are given, the old one wins, as the old spellings of the ads driver do.
+var legacyOptionNames = map[string]string{
+	"local-device-id":               "LocalDeviceId",
+	"local-network-number":          "LocalNetworkNumber",
+	"max-apdu-length-accepted":      "MaxApduLengthAccepted",
+	"segmentation-supported":        "SegmentationSupported",
+	"max-segments-accepted":         "MaxSegmentsAccepted",
+	"vendor-id":                     "VendorId",
+	"foreign-device-bbmd":           "ForeignDeviceBBMD",
+	"foreign-device-ttl":            "ForeignDeviceTTL",
+	"apdu-timeout-ms":               "ApduTimeoutMs",
+	"apdu-retries":                  "ApduRetries",
+	"cov-lifetime-seconds":          "CovLifetimeSeconds",
+	"discovery-timeout-seconds":     "DiscoveryTimeoutSeconds",
+	"static-devices":                "StaticDevices",
+	"remote-network":                "RemoteNetwork",
+	"remote-address":                "RemoteAddress",
+	"peer-max-apdu-length-accepted": "PeerMaxApduLengthAccepted",
+	"peer-segmentation-supported":   "PeerSegmentationSupported",
+}
+
+// ParseFromOptions reads the connection options out of a parsed connection string and reports the ones
+// nothing read.
+//
+// What the options are called, their types, ranges and defaults is declared in bacnetip.options and read by
+// the generated ParseBacnetIpOptions (bacnetip_options.go). What is left here is what the specification
+// cannot say: the old spellings of the names and values this driver took.
 func ParseFromOptions(log zerolog.Logger, optionsMap map[string][]string) (Configuration, error) {
-	return parseFromOptions(log, optionsMap, true)
+	parsed, err := parseOptions(log, optionsMap, true)
+	if err != nil {
+		return Configuration{}, err
+	}
+	return configurationFrom(parsed), nil
 }
 
 // ParseFromOptionsQuietly is ParseFromOptions without the report of options nothing read.
 //
-// This driver parses the same options twice: the driver reads them early to give the discoverer
-// its timeout, and the connection reads them again when it is built. Reporting from both printed
-// every warning twice, so one bad option told the operator about itself twice - which reads like
-// two problems. The connection's parse is the one that reports, being the one whose result the
-// connection actually uses.
+// This driver parses the same options twice: the driver reads them early to refuse a bad one, to give the
+// discoverer its timeout and to bind its port, and the connection reads them again when it is built.
+// Reporting from both printed every warning twice, so one bad option told the operator about itself twice -
+// which reads like two problems. The connection's parse is the one that reports, being the one whose result
+// the connection actually uses.
 func ParseFromOptionsQuietly(log zerolog.Logger, optionsMap map[string][]string) (Configuration, error) {
-	return parseFromOptions(log, optionsMap, false)
+	parsed, err := parseOptions(log, optionsMap, false)
+	if err != nil {
+		return Configuration{}, err
+	}
+	return configurationFrom(parsed), nil
 }
 
-func parseFromOptions(log zerolog.Logger, optionsMap map[string][]string, report bool) (Configuration, error) {
+// parseOptions reads the declared options, with or without the report of options nothing read and the
+// deprecation warnings of old spellings, which the reporting parse logs.
+func parseOptions(log zerolog.Logger, optionsMap map[string][]string, report bool) (BacnetIpOptions, error) {
+	if !report {
+		log = zerolog.Nop()
+	}
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
-	reader := spiOptions.NewOptionReader(log, optionsMap).CaseInsensitive()
-	// The driver reads local-port itself, to bind the transport, and the connection traceEnabled.
-	reader.Ignore("local-port", "traceEnabled")
+	reader := spiOptions.NewOptionReader(log, withLegacySpellings(log, optionsMap))
+	// The connection reads traceEnabled.
+	reader.Ignore("traceEnabled")
 	if report {
 		defer reader.ReportUnknown("bacnet-ip")
 	}
-
-	configuration := createDefaultConfiguration()
-	rv := reflect.ValueOf(&configuration).Elem()
-	for i := 0; i < rv.NumField(); i++ {
-		field := rv.Type().Field(i)
-		key := field.Name
-		optionValue := reader.Get(key)
-		if optionValue == "" {
-			continue
-		}
-		switch field.Type.Kind() {
-		case reflect.String:
-			rv.FieldByName(key).SetString(optionValue)
-		case reflect.Bool:
-			parsed, err := strconv.ParseBool(optionValue)
-			if err != nil {
-				return Configuration{}, errors.Wrapf(err, "Error parsing %s", key)
+	parsed, err := ParseBacnetIpOptions(reader)
+	if err != nil {
+		// The generated parser stops at the value it refuses; the declared options after it were not
+		// read, and reporting them as not known on top of the refusal would be wrong. An option plc4go
+		// does not have is still reported.
+		for _, declaration := range BacnetIpOptionsDeclarations {
+			if declaration.NotHere == "" {
+				reader.Ignore(declaration.Name)
 			}
-			rv.FieldByName(key).SetBool(parsed)
-		case reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			bits := field.Type.Bits()
-			parsed, err := strconv.ParseUint(optionValue, 0, bits)
-			if err != nil {
-				return Configuration{}, errors.Wrapf(err, "Error parsing %s", key)
-			}
-			rv.FieldByName(key).SetUint(parsed)
-		default:
-			return configuration, errors.Errorf("Configuration field kind %s not supported", field.Type.Kind())
 		}
+		return BacnetIpOptions{}, err
 	}
-	// A segmentation capability is one of four; anything else used to stand for segmented-both (ours) or
-	// for no-segmentation (the peer's), whatever was meant.
-	for _, segmentation := range []*string{&configuration.SegmentationSupported, &configuration.PeerSegmentationSupported} {
-		if *segmentation == "" {
-			continue
-		}
-		known := false
-		for _, value := range segmentationValues {
-			if strings.EqualFold(*segmentation, value) {
-				*segmentation, known = value, true
-				break
-			}
-		}
-		if !known {
-			return Configuration{}, errors.Errorf("a segmentation capability must be one of %s. Was %s",
-				strings.Join(segmentationValues, ", "), *segmentation)
-		}
-	}
-	return configuration, nil
+	return parsed, nil
 }
 
-// segmentationValues are the segmentation capabilities of SegmentationSupported and PeerSegmentationSupported.
-var segmentationValues = []string{"segmented-both", "segmented-transmit", "segmented-receive", "no-segmentation"}
-
-// Apache PLC4X uses 0x4D4D ("MM") as its placeholder BACnet Vendor Id; ASHRAE
-// reserves the official allocation list.
-const placeholderVendorId uint16 = 0x4D4D
-
-func createDefaultConfiguration() Configuration {
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(parsed BacnetIpOptions) Configuration {
 	return Configuration{
-		LocalDeviceId:           260001,
-		LocalNetworkNumber:      0,
-		MaxApduLengthAccepted:   1476,
-		SegmentationSupported:   "segmented-both",
-		MaxSegmentsAccepted:     16,
-		VendorId:                placeholderVendorId,
-		ApduTimeoutMs:           3000,
-		ApduRetries:             3,
-		CovLifetimeSeconds:      600,
-		DiscoveryTimeoutSeconds: 5,
+		LocalDeviceId:             parsed.LocalDeviceId,
+		LocalNetworkNumber:        parsed.LocalNetworkNumber,
+		MaxApduLengthAccepted:     parsed.MaxApduLengthAccepted,
+		SegmentationSupported:     parsed.SegmentationSupported,
+		MaxSegmentsAccepted:       parsed.MaxSegmentsAccepted,
+		VendorId:                  parsed.VendorId,
+		ForeignDeviceBBMD:         parsed.ForeignDeviceBbmd,
+		ForeignDeviceTTL:          parsed.ForeignDeviceTtl,
+		ApduTimeoutMs:             uint32(parsed.ApduTimeout / time.Millisecond),
+		ApduRetries:               parsed.ApduRetries,
+		CovLifetimeSeconds:        parsed.CovLifetimeSeconds,
+		DiscoveryTimeoutSeconds:   parsed.DiscoveryTimeoutSeconds,
+		StaticDevices:             parsed.StaticDevices,
+		RemoteNetwork:             parsed.RemoteNetwork,
+		RemoteAddress:             parsed.RemoteAddress,
+		PeerMaxApduLengthAccepted: parsed.PeerMaxApduLengthAccepted,
+		PeerSegmentationSupported: parsed.PeerSegmentationSupported,
 	}
+}
+
+// withLegacySpellings is the options with the old spellings rewritten to the declared ones, each with a
+// warning: an old name (LocalDeviceId, localdeviceid, ...) becomes the declared name, and a number written
+// in another base than decimal (0x4D4D, 0o17, 0b101, or 017, which is octal), which strconv.ParseUint with
+// base 0 took, becomes its decimal number. The caller's map is left as it is.
+func withLegacySpellings(log zerolog.Logger, options map[string][]string) map[string][]string {
+	result := make(map[string][]string, len(options))
+	for key, value := range options {
+		result[key] = value
+	}
+	declaredNames := make([]string, 0, len(legacyOptionNames))
+	for declaredName := range legacyOptionNames {
+		declaredNames = append(declaredNames, declaredName)
+	}
+	sort.Strings(declaredNames)
+	for _, declaredName := range declaredNames {
+		legacyName := legacyOptionNames[declaredName]
+		var legacyKeys []string
+		for key := range options {
+			if strings.EqualFold(key, legacyName) {
+				legacyKeys = append(legacyKeys, key)
+			}
+		}
+		// The field's own spelling first, then the others in order, so the choice does not depend on the
+		// order of a map.
+		sort.Slice(legacyKeys, func(i, j int) bool {
+			if (legacyKeys[i] == legacyName) != (legacyKeys[j] == legacyName) {
+				return legacyKeys[i] == legacyName
+			}
+			return legacyKeys[i] < legacyKeys[j]
+		})
+		taken := false
+		for _, key := range legacyKeys {
+			values := options[key]
+			delete(result, key)
+			if len(values) == 0 || values[0] == "" {
+				// An empty value never stood for anything: the default was used.
+				continue
+			}
+			log.Warn().Str("option", key).Str("use", declaredName).
+				Msg("This spelling of the option is deprecated and will be removed; plc4j does not read it")
+			if !taken {
+				result[declaredName], taken = values, true
+			}
+		}
+		if values := result[declaredName]; len(values) > 0 && numericOption[declaredName] {
+			if parsed, err := strconv.ParseUint(values[0], 0, 64); err == nil {
+				if declared := strconv.FormatUint(parsed, 10); declared != values[0] {
+					log.Warn().Str("option", declaredName).Str("value", values[0]).Str("use", declared).
+						Msg("This spelling of the value is deprecated and will be removed; plc4j does not read it")
+					result[declaredName] = append([]string{declared}, values[1:]...)
+				}
+			}
+		}
+	}
+	return result
+}
+
+// numericOption are the options this driver parsed with strconv.ParseUint base 0.
+var numericOption = map[string]bool{
+	"local-device-id":               true,
+	"local-network-number":          true,
+	"max-apdu-length-accepted":      true,
+	"max-segments-accepted":         true,
+	"vendor-id":                     true,
+	"foreign-device-ttl":            true,
+	"apdu-timeout-ms":               true,
+	"apdu-retries":                  true,
+	"cov-lifetime-seconds":          true,
+	"discovery-timeout-seconds":     true,
+	"remote-network":                true,
+	"peer-max-apdu-length-accepted": true,
+}
+
+// createDefaultConfiguration is the configuration of a connection string that sets no option.
+func createDefaultConfiguration() Configuration {
+	return configurationFrom(DefaultBacnetIpOptions())
 }

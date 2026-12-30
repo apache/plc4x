@@ -76,7 +76,7 @@ func TestNativeBacnetRead_SurvivesMalformedDatagrams(t *testing.T) {
 			device := startFakeBacnetDevice(t, log)
 			t.Cleanup(device.stop)
 			connection := connectFakeDevice(t, log, device, map[string][]string{
-				"ApduTimeoutMs": {"1000"},
+				"apdu-timeout-ms": {"1000"},
 			})
 			t.Cleanup(func() { assert.NoError(t, connection.Close()) })
 

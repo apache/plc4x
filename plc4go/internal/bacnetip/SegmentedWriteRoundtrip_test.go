@@ -201,7 +201,7 @@ func newSegmentedTestConnection(t *testing.T, log zerolog.Logger, port int, peer
 	dm.RegisterDriver(NewDriver(options.WithCustomLogger(log)))
 	apiTransports.RegisterUdpTransport(dm)
 
-	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&ApduTimeoutMs=3000&%s", port, peerOptions)
+	connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?local-port=0&apdu-timeout-ms=3000&%s", port, peerOptions)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	conn, err := dm.GetConnection(ctx, connStr)
@@ -240,7 +240,7 @@ func TestSegmentedWrite_RoundtripWindow1(t *testing.T) {
 	t.Cleanup(device.stop)
 
 	conn := newSegmentedTestConnection(t, log, device.port(),
-		"PeerMaxApduLengthAccepted=206&PeerSegmentationSupported=segmented-both")
+		"peer-max-apdu-length-accepted=206&peer-segmentation-supported=segmented-both")
 
 	response, err := executeLargeWrite(t, conn, 24)
 	require.NoError(t, err)
@@ -268,7 +268,7 @@ func TestSegmentedWrite_RoundtripWindow3(t *testing.T) {
 	t.Cleanup(device.stop)
 
 	conn := newSegmentedTestConnection(t, log, device.port(),
-		"PeerMaxApduLengthAccepted=206&PeerSegmentationSupported=segmented-both")
+		"peer-max-apdu-length-accepted=206&peer-segmentation-supported=segmented-both")
 
 	response, err := executeLargeWrite(t, conn, 50)
 	require.NoError(t, err)
@@ -295,7 +295,7 @@ func TestSegmentedWrite_NegativeAckContinues(t *testing.T) {
 	t.Cleanup(device.stop)
 
 	conn := newSegmentedTestConnection(t, log, device.port(),
-		"PeerMaxApduLengthAccepted=206&PeerSegmentationSupported=segmented-both")
+		"peer-max-apdu-length-accepted=206&peer-segmentation-supported=segmented-both")
 
 	response, err := executeLargeWrite(t, conn, 24)
 	require.NoError(t, err)
@@ -313,7 +313,7 @@ func TestSegmentedWrite_PeerWithoutSegmentationFailsFast(t *testing.T) {
 	t.Cleanup(device.stop)
 
 	conn := newSegmentedTestConnection(t, log, device.port(),
-		"PeerMaxApduLengthAccepted=206&PeerSegmentationSupported=no-segmentation")
+		"peer-max-apdu-length-accepted=206&peer-segmentation-supported=no-segmentation")
 
 	_, err := executeLargeWrite(t, conn, 24)
 	require.Error(t, err)
@@ -332,7 +332,7 @@ func TestSegmentedWrite_SmallRequestStaysUnsegmented(t *testing.T) {
 	t.Cleanup(device.stop)
 
 	conn := newSegmentedTestConnection(t, log, device.port(),
-		"PeerMaxApduLengthAccepted=480&PeerSegmentationSupported=segmented-both")
+		"peer-max-apdu-length-accepted=480&peer-segmentation-supported=segmented-both")
 
 	response, err := executeLargeWrite(t, conn, 2)
 	require.NoError(t, err)
