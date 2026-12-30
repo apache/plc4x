@@ -466,3 +466,18 @@ func TestConnection_write_withoutResults(t *testing.T) {
 	require.NoError(t, writeResult.GetErr())
 	assert.Equal(t, "INTERNAL_ERROR", writeResult.GetResponse().GetResponseCode("int32").GetName())
 }
+
+// The close closes the session and then the channel on the server before the transport, does not
+// wait for an answer to CloseSecureChannel, which the server never sends, and ends the keepalive.
+func TestConnection_close_withAPeer(t *testing.T) {
+	connection, peer, transportInstance := connectToPeer(t)
+	require.True(t, connection.channel.keepAliveIndicator.Load(), "the keepalive runs")
+
+	start := time.Now()
+	require.NoError(t, connection.Close())
+	assert.Less(t, time.Since(start), 3*time.Second, "the close does not run into its timeout")
+	assert.False(t, connection.IsConnected())
+	assert.False(t, transportInstance.IsConnected())
+	assert.False(t, connection.channel.keepAliveIndicator.Load(), "the keepalive has ended")
+	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession", "CloseSession", "CloseSecureChannel"}, peer.saw())
+}

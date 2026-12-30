@@ -145,19 +145,22 @@ func (c *Connection) Connect(ctx context.Context) error {
 }
 
 func (c *Connection) Close() error {
-	ctx := context.TODO()
-	ctx, cancelFunc := utils.WithNamedTimeout(ctx, "connection close timeout", 5*time.Second)
+	ctx, cancelFunc := utils.WithNamedTimeout(context.Background(), "connection close timeout", c.disconnectTimeout)
 	defer cancelFunc()
 
-	c.channel.onDisconnect(ctx, c)
-	disconnectTimeout := time.NewTimer(c.disconnectTimeout)
-	select {
-	case <-c.disconnectEvent:
-		c.log.Info().Msg("disconnected")
-	case <-disconnectTimeout.C:
-		return errors.Errorf("timeout after %s", c.disconnectTimeout)
+	// Close the session and the channel on the server while the codec still runs, then close the
+	// codec and the transport. The server answers CloseSecureChannel by closing the connection, so
+	// nothing waits for that.
+	if c.messageCodec.IsRunning() {
+		c.channel.onDisconnect(ctx, c)
+	} else {
+		c.channel.stopKeepAlive()
 	}
-	return nil
+	err := c.DefaultConnection.Close()
+	c.channel.wg.Wait()
+	c.wg.Wait()
+	c.log.Info().Msg("disconnected")
+	return err
 }
 
 func (c *Connection) GetMetadata() apiModel.PlcConnectionMetadata {

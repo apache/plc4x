@@ -117,6 +117,7 @@ type SecureChannel struct {
 	keepAliveStateChange      sync.Mutex
 	keepAliveIndicator        atomic.Bool
 	keepAliveWg               sync.WaitGroup
+	keepAliveStop             chan struct{} `ignore:"true"` // closed to end the keepalive goroutine
 	sendBufferSize            int
 	maxMessageSize            int
 	endpoints                 []string
@@ -785,27 +786,18 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 	s.submit(ctx, connection.messageCodec, errorDispatcher, consumer, buffer)
 }
 
+// onDisconnect closes the session and then the secure channel on the server, as plc4j does. The
+// CloseSession is answered (or fails, or ctx ends first); the CloseSecureChannel is not: the server
+// closes the channel without an answer (OPC UA Part 6), so it is only sent. The channel goes on to
+// be closed when the session could not be.
 func (s *SecureChannel) onDisconnect(ctx context.Context, connection *Connection) {
 	s.log.Info().Msg("disconnecting")
-	requestHandle := s.getRequestHandle()
+	s.stopKeepAlive()
 
-	s.keepAliveIndicator.Store(false)
-
-	expandedNodeId := readWriteModel.NewExpandedNodeId(false, //Namespace Uri Specified
-		false, //Server Index Specified
-		readWriteModel.NewNodeIdFourByte(0, 473),
-		nil,
-		nil) //Identifier for OpenSecureChannel
-
-	if s.authenticationToken == nil {
-		// TODO: this or nil?? What do we do when we don't have one?
-		s.log.Error().Msg("no authentication token, so we can't disconnect")
-		return
-	}
 	requestHeader := readWriteModel.NewRequestHeader(
 		s.getAuthenticationToken(),
 		s.getCurrentDateTime(),
-		requestHandle, //RequestHandle
+		s.getRequestHandle(),
 		0,
 		NULL_STRING,
 		5000,
@@ -815,6 +807,12 @@ func (s *SecureChannel) onDisconnect(ctx context.Context, connection *Connection
 		requestHeader,
 		true)
 
+	expandedNodeId := readWriteModel.NewExpandedNodeId(false, //Namespace Uri Specified
+		false, //Server Index Specified
+		readWriteModel.NewNodeIdFourByte(0, uint16(closeSessionRequest.GetExtensionId())),
+		nil,
+		nil)
+
 	extObject := readWriteModel.NewRootExtensionObject(
 		expandedNodeId,
 		closeSessionRequest,
@@ -823,52 +821,52 @@ func (s *SecureChannel) onDisconnect(ctx context.Context, connection *Connection
 	buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
 	if err := extObject.SerializeWithWriteBuffer(ctx, buffer); err != nil {
 		s.log.Debug().Err(err).Msg("error serializing")
+		s.sendCloseSecureChannel(ctx, connection)
 		return
 	}
 
+	sessionClosed := make(chan struct{})
+	var closeOnce sync.Once
+	finish := func() { closeOnce.Do(func() { close(sessionClosed) }) }
+
 	consumer := func(opcuaResponse []byte) {
+		defer finish()
 		message, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, utils.NewReadBufferByteBased(opcuaResponse, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian)), false)
 		if err != nil {
-			s.log.Error().Err(err).Msg("error parsing")
+			s.log.Debug().Err(err).Msg("error parsing the CloseSession response")
 			return
 		}
-		s.log.Trace().Interface("message", message).Msg("looking at message")
-		if fault, ok := message.GetBody().(readWriteModel.ServiceFault); ok {
-			statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
-			statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
-			s.log.Error().
-				Uint32("statusCode", statusCode).
-				Interface("statusCodeByValue", statusCodeByValue).
-				Msg("Failed to connect to opc ua server for the following reason")
-			return
-		}
-		s.log.Debug().Msg("Got Close Session Response Connection Response")
-
-		extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, utils.NewReadBufferByteBased(opcuaResponse, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian)), false)
-		if err != nil {
-			s.log.Error().Err(err).Msg("error parsing")
-			return
-		}
-		unknownExtensionObject := extensionObject.GetBody()
-		if responseMessage, ok := unknownExtensionObject.(readWriteModel.CloseSessionResponse); ok {
-			go s.onDisconnectCloseSecureChannel(ctx, connection, responseMessage, message.GetBody().(readWriteModel.CloseSessionResponse))
-		} else {
-			serviceFault := unknownExtensionObject.(readWriteModel.ServiceFault)
-			header := serviceFault.GetResponseHeader().(readWriteModel.ResponseHeader)
-			s.log.Error().
-				Stringer("serviceResult", header.GetServiceResult()).
-				Msg("Subscription ServiceFault returned from server with error code")
+		switch body := message.GetBody().(type) {
+		case readWriteModel.CloseSessionResponse:
+			s.log.Debug().Msg("Got Close Session Response Connection Response")
+		case readWriteModel.ServiceFault:
+			var statusCode uint32
+			if header, ok := body.GetResponseHeader().(readWriteModel.ResponseHeader); ok && header.GetServiceResult() != nil {
+				statusCode = header.GetServiceResult().GetStatusCode()
+			}
+			s.log.Debug().Uint32("statusCode", statusCode).Msg("the server answered CloseSession with a service fault")
+		default:
+			s.log.Debug().Type("body", body).Msg("unexpected answer to CloseSession")
 		}
 	}
 
 	errorDispatcher := func(err error) {
-		s.log.Error().Err(err).Msg("Error while waiting for close session response")
+		s.log.Debug().Err(err).Msg("Error while waiting for close session response")
+		finish()
 	}
 
 	s.submit(ctx, connection.messageCodec, errorDispatcher, consumer, buffer)
+	select {
+	case <-sessionClosed:
+	case <-ctx.Done():
+		s.log.Debug().Err(ctx.Err()).Msg("no answer to CloseSession")
+	}
+	s.sendCloseSecureChannel(ctx, connection)
 }
 
-func (s *SecureChannel) onDisconnectCloseSecureChannel(ctx context.Context, connection *Connection, message readWriteModel.CloseSessionResponse, response readWriteModel.CloseSessionResponse) {
+// sendCloseSecureChannel sends the CloseSecureChannel request. No answer is waited for: the server
+// closes the channel without one.
+func (s *SecureChannel) sendCloseSecureChannel(ctx context.Context, connection *Connection) {
 	transactionId := s.channelTransactionManager.getTransactionIdentifier()
 
 	requestHeader := readWriteModel.NewRequestHeader(
@@ -906,30 +904,8 @@ func (s *SecureChannel) onDisconnectCloseSecureChannel(ctx context.Context, conn
 	apu := readWriteModel.NewOpcuaAPU(closeRequest)
 
 	requestConsumer := func(transactionId int32) {
-		if err := connection.messageCodec.SendRequest(ctx, "disconnect_secure_channel", apu, func(message spi.Message) bool {
-			opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-			if !ok {
-				s.log.Debug().Type("type", message).Msg("Not relevant")
-				return false
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			openResponse, ok := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			if !ok {
-				s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-				return false
-			}
-			return openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
-		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			opcuaMessageResponse := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			s.log.Trace().Interface("opcuaMessageResponse", opcuaMessageResponse).Msg("Got close secure channel response")
-			return nil
-		}, func(err error) error {
-			s.log.Debug().Err(err).Msg("error submitting")
-			return nil
-		}); err != nil {
-			s.log.Debug().Err(err).Msg("a error")
+		if err := connection.messageCodec.Send(ctx, "disconnect_secure_channel", apu); err != nil {
+			s.log.Debug().Err(err).Msg("error sending CloseSecureChannel")
 		}
 	}
 	s.log.Debug().Int32("transactionId", transactionId).Msg("Submitting CloseSecureChannel with id")
@@ -1038,14 +1014,24 @@ func (s *SecureChannel) keepAlive() {
 		s.log.Warn().Msg("keepalive already running")
 		return
 	}
+	s.keepAliveIndicator.Store(true)
+	stop := make(chan struct{})
+	s.keepAliveStop = stop
 	s.keepAliveWg.Go(func() {
-		s.keepAliveIndicator.Store(true)
 		defer s.keepAliveIndicator.Store(false)
 		defer s.log.Info().Msg("ending keepalive")
 		for (s.codec == nil || s.codec.IsRunning()) && s.keepAliveIndicator.Load() {
 			sleepTime := time.Duration(math.Ceil(float64(s.lifetime)*0.75)) * time.Millisecond
 			s.log.Trace().Dur("sleepTime", sleepTime).Msg("Sleeping")
-			time.Sleep(sleepTime)
+			// The wait ends early when the channel is closed: the lifetime is hours, and the
+			// connection waits for this goroutine when it closes.
+			timer := time.NewTimer(sleepTime)
+			select {
+			case <-stop:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 
 			transactionId := s.channelTransactionManager.getTransactionIdentifier()
 
@@ -1187,6 +1173,18 @@ func (s *SecureChannel) keepAlive() {
 		}
 	})
 	return
+}
+
+// stopKeepAlive ends the keepalive goroutine, if one runs, and waits for it.
+func (s *SecureChannel) stopKeepAlive() {
+	s.keepAliveStateChange.Lock()
+	if s.keepAliveStop != nil {
+		close(s.keepAliveStop)
+		s.keepAliveStop = nil
+	}
+	s.keepAliveIndicator.Store(false)
+	s.keepAliveStateChange.Unlock()
+	s.keepAliveWg.Wait()
 }
 
 // getRequestHandle returns the next request handle
