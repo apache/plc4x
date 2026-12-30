@@ -118,7 +118,8 @@ class GeneratedConfigurationTest {
         // An option another language lacks says so in the docs, which are generated from this text.
         assertThat(description(TestDeviceConfiguration.class, "javaOnly"))
             .isEqualTo("An option only plc4j has.\nNot available in plc4go: only the Java runtime needs it"
-                + "\nNot available in plc4py: only the Java runtime needs it");
+                + "\nNot available in plc4py: only the Java runtime needs it"
+                + "\nNot available in plc4net: only the Java runtime needs it");
         assertThat(description(TestDeviceConfiguration.class, "legacy"))
             .isEqualTo("An option plc4go does not have.\nNot available in plc4go: plc4go never had it");
         // An option only Go has is not generated for Java at all.

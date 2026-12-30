@@ -29,7 +29,9 @@ It does not use the FreeMarker templates: `plc4net/tools/code-gen/` is its own m
 
 - **Generated code:** `drivers/<p>/model/` (`Code generated from the mspec by plc4net-code-gen. DO NOT EDIT.`).
   Which protocols it generates: `tools/code-gen/generate_protocol_models.py`. Hand-written partial classes are
-  `*.Manual.cs` next to it.
+  `*.Manual.cs` next to it. A protocol with an options specification also gets `model/<Protocol>Options.cs`
+  (`Code generated from <protocol>.options ...`), written by the same script (`OPTIONS`) from
+  `protocols/<p>/.../<protocol>.options`: a connection option is declared there, not read by hand.
 - **Regenerate / check** (from the repository root):
 
   ```bash

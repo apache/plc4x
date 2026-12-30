@@ -115,7 +115,8 @@ public class TestDeviceConfiguration implements Configuration {
   @IntDefaultValue(7)
   @Description("An option only plc4j has.\n"
           + "Not available in plc4go: only the Java runtime needs it\n"
-          + "Not available in plc4py: only the Java runtime needs it")
+          + "Not available in plc4py: only the Java runtime needs it\n"
+          + "Not available in plc4net: only the Java runtime needs it")
   private int javaOnly;
 
   @ConfigurationParameter("legacy")

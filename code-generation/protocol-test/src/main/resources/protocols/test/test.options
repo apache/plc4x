@@ -19,10 +19,10 @@
 
 // Uses every part of the options format, so the generators' tests can check every one of them:
 // plc4j/utils/options-test (Java), code-generation/language/go/src/test/resources/plc4go (Go) and
-// code-generation/language/python/src/test/resources/plc4py (Python).
+// code-generation/language/python/src/test/resources/plc4py (Python) and plc4net/test/code-gen-test (C#).
 // Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
 
-[languages plc4j plc4go plc4py]
+[languages plc4j plc4go plc4py plc4net]
 
 [options test-device default-transport tcp
     [option 'request-timeout-ms' duration default '2000' range '1..' since '1.1.0'

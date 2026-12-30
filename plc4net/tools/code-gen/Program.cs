@@ -38,6 +38,55 @@ using org.apache.plc4net.tools.codegen.output;
 // StaticHelper class, as plc4j and plc4go do. Without it such a call fails
 // the generation.
 
+// --options generates the connection options of a protocol from its options
+// specification instead of a model from an mspec:
+//
+//   dotnet run --project plc4net/tools/code-gen -- \
+//     --options <protocol.options> <output-file.cs> <namespace>
+if (args.Length > 0 && args[0] == "--options")
+{
+    if (args.Length != 4)
+    {
+        Console.Error.WriteLine("usage: plc4net-code-gen --options <protocol.options> <output-file.cs> <namespace>");
+        return 2;
+    }
+    if (!File.Exists(args[1]))
+    {
+        Console.Error.WriteLine($"options specification not found: {args[1]}");
+        return 2;
+    }
+    org.apache.plc4net.tools.codegen.options.OptionsSpec spec;
+    try
+    {
+        spec = new org.apache.plc4net.tools.codegen.options.OptionsParser()
+            .Parse(File.ReadAllText(args[1]), Path.GetFileName(args[1]));
+    }
+    catch (org.apache.plc4net.tools.codegen.options.OptionsSpecException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+    var source = new org.apache.plc4net.tools.codegen.options.CSharpOptionsGenerator(spec, args[3]).Generate();
+    var target = Path.GetFullPath(args[2]);
+    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+    // Write next to the target and move over it, so a failed write leaves the previous file intact.
+    var staged = target + $".plc4net-code-gen-{Guid.NewGuid():N}";
+    try
+    {
+        File.WriteAllText(staged, source.TrimEnd('\r', '\n') + "\n");
+        File.Move(staged, target, overwrite: true);
+    }
+    finally
+    {
+        if (File.Exists(staged))
+        {
+            File.Delete(staged);
+        }
+    }
+    Console.WriteLine($"{spec.SourceName}: {spec.DriversIn("plc4net").Count} drivers -> {target}");
+    return 0;
+}
+
 const string ManualStaticCallsFlag = "--manual-static-calls";
 var manualStaticCalls = args.Contains(ManualStaticCallsFlag);
 args = args.Where(a => a != ManualStaticCallsFlag).ToArray();

@@ -62,6 +62,25 @@ checked-in files; CI runs that check.
 The profiles use `python` by default. On a system where Python 3 is exposed
 only as `python3`, add `-Dpython.executable=python3` to either command.
 
+### Connection options
+
+The same tool generates a protocol's connection options from its options
+specification (`<protocol>.options`, format:
+`website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc`):
+
+```bash
+dotnet run --project plc4net/tools/code-gen -c Release -- \
+  --options <protocol.options> <output-file.cs> <namespace>
+```
+
+`generate_protocol_models.py` (and so both Maven profiles above) runs it for
+the entries of its `OPTIONS` list after the models: Modbus writes
+`drivers/modbus/model/ModbusOptions.cs`, and `test.options` (every part of the
+format) writes `test/code-gen-test/generated/TestOptions.cs`. The reader in
+`options/` is a port of the Java `OptionsParser` and must accept what it
+accepts; `test/code-gen-test/OptionsParserTests.cs` has the cases of the Java
+parser's tests.
+
 ## Supported subset and fail-fast behavior
 
 The generator only emits a protocol when every field has a known C# wire
@@ -138,4 +157,5 @@ workflow runs that check whenever PLC4NET or either shared grammar changes.
 | `model/`                     | the type-model IR                                 |
 | `output/CSharpGenerator.cs`  | IR → C# (class + parse / serialize / length)      |
 | `output/CSharpExpressionRenderer.cs` | `Term` → a C# expression                  |
+| `options/`                   | `.options` reader and C# options generator        |
 | `Program.cs`                 | the CLI                                           |

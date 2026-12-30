@@ -37,6 +37,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\tools\code-gen\code-gen.csproj" />
+    <!-- generated/TestOptions.cs, the options generated from test.options, runs on the options runtime of spi. -->
+    <ProjectReference Include="..\..\spi\spi.csproj" />
   </ItemGroup>
 
   <ItemGroup>
