@@ -32,7 +32,6 @@ import (
 // function, or an S-format frame with a reserved bit set, is parsed as a data frame: the connection acknowledges it
 // and hands its payload to the subscribers as a measurement.
 func TestAPDUParse_aControlFieldWithBitZeroSetIsNoDataFrame(t *testing.T) {
-	t.Skip("fails until the fix lands: control fields with bit 0 set that are no known S or U frame parse as I-format frames")
 	// A single point information (M_SP_NA_1, cause spontaneous, common address 1, IOA 1, value on) behind the
 	// control field 03 00 00 00: a U-format control octet without any function bit.
 	frame := []byte{0x68, 0x0E, 0x03, 0x00, 0x00, 0x00, 0x01, 0x01, 0x03, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x01}

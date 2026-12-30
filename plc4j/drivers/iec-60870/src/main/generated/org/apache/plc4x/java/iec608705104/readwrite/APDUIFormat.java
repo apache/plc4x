@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -75,6 +76,11 @@ public class APDUIFormat extends APDU implements Message {
     readBuffer.pushContext(WithOption.WithName("APDUIFormat"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((((command) & (0x0001))) == (0x0000))) {
+      throw new ParseValidationException("a control field with bit 0 set is no I-format frame");
+    }
+
     // Virtual Field: sendSequenceNumber (doesn't parse anything, just makes the value available)
     short sendSequenceNumber = FieldReaderFactory.readVirtualField(short.class, (command) >> (1), WithOption.WithName("sendSequenceNumber"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
@@ -95,6 +101,8 @@ public class APDUIFormat extends APDU implements Message {
     writeBuffer.pushContext(WithOption.WithName("APDUIFormat"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Virtual Field: sendSequenceNumber (doesn't serialize anything, just makes the value available)
     short sendSequenceNumber = (short) getSendSequenceNumber();
 
@@ -120,6 +128,8 @@ public class APDUIFormat extends APDU implements Message {
     int lengthInBits = super.getLengthInBits();
     APDUIFormat _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Virtual Field: sendSequenceNumber (doesn't produce any output, just makes the value available)
 
     // Simple Field: receiveSequenceNo

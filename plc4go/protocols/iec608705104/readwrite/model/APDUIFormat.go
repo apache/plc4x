@@ -311,6 +311,11 @@ func (m *_APDUIFormat) parse(ctx context.Context, readBuffer utils.ReadBuffer, p
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
+	// Validation
+	if !(bool((command & 0x0001) == (0x0000))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a control field with bit 0 set is no I-format frame"})
+	}
+
 	sendSequenceNumber, err := ReadVirtualField[uint16](ctx, "sendSequenceNumber", (*uint16)(nil), command>>uint16(1), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.LittleEndian))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'sendSequenceNumber' field"))

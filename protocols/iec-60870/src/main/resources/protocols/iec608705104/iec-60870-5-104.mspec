@@ -65,6 +65,10 @@
 
         // I-Format Frames (Catch-all for all other values)
         [*      *IFormat (uint 16 command)
+            // Only a control field with bit 0 clear is an I-format frame. One with bit 0 set that is
+            // none of the S- and U-format frames above (an unknown U-format function, an S-format frame
+            // with its reserved octet set) is no data frame and ends the parse with an error.
+            [validation '(command & 0x0001) == 0x0000' "a control field with bit 0 set is no I-format frame"]
             // The send sequence number is in the command field: an I-format frame is one whose
             // lowest bit is clear, and the number occupies the fifteen bits above it. Virtual
             // rather than read, because those same two bytes are what tells the formats apart and

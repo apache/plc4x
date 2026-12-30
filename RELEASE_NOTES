@@ -1814,6 +1814,13 @@ Bug Fixes
   with zero characters). Reading it is now an error. Missing padding
   after the characters is still accepted.
 
+- IEC 60870-5-104 (plc4j, plc4go): a frame whose control field has
+  bit 0 set but is none of the known S- or U-format frames (an
+  unknown U-format function, an S-format frame with its reserved
+  octet set) was parsed as a data frame: the connection acknowledged
+  it and passed its payload on as a value. Such a frame is now a
+  parse error.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

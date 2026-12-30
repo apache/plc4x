@@ -7775,4 +7775,28 @@
     </xml>
   </testcase>
 
+  <!--
+    Input the parser must refuse (see rejected-testcase in parser-serializer-testsuite.xsd). Bit 0 of the
+    first control octet set marks an S-format (01) or a U-format (11) frame, never an I-format (data) frame.
+  -->
+  <rejected-testcase>
+    <name>U-format control field without a known function followed by a data unit</name>
+    <description>
+      The control field 03 00 00 00 is a U-format frame with no function bit set. It is not a data frame,
+      even though a valid single point information follows it.
+    </description>
+    <raw>680e0300000001010300010001000001</raw>
+    <root-type>APDUs</root-type>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>S-format control field with its reserved octet set followed by a data unit</name>
+    <description>
+      The control field 01 01 00 00 is an S-format frame whose reserved second octet is not zero. It is not a
+      data frame, even though a valid single point information follows it.
+    </description>
+    <raw>680e0101000001010300010001000001</raw>
+    <root-type>APDUs</root-type>
+  </rejected-testcase>
+
 </test:testsuite>
