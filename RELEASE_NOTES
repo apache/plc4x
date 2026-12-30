@@ -53,6 +53,12 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j Firmata: a sysex message from the board without its
+  0xF7 terminator held back every later message, so pin
+  updates stopped. A sysex now ends at the next status byte,
+  and one longer than 4096 bytes (or than the transport holds)
+  is dropped; the messages after it are delivered.
+
 - plc4j Modbus: an exception response with an exception code
   the driver does not know failed with a NullPointerException
   (RTU and ASCII: in the checksum check; TCP: mapping the code)

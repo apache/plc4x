@@ -49,6 +49,14 @@ public class FirmataMessageCodec extends MessageCodecBase<FirmataMessage> {
     private static final int MIN_HEADER = 1;
     private static final byte SYSEX_END = (byte) 0xF7;
 
+    /**
+     * The longest sysex message the codec waits for, terminator included. Sysex messages from a
+     * board are tens to a few hundred bytes (a capability response for a board with 70 pins is
+     * about 1200), so this is far more than one needs. Past it no terminator is coming that the
+     * codec should wait for, and every byte that arrives would only be scanned again.
+     */
+    static final int MAX_SYSEX_SIZE = 4096;
+
     public FirmataMessageCodec(TransportInstance<?> transportInstance, Consumer<FirmataMessage> messageHandler) {
         super("Firmata", transportInstance, messageHandler);
     }
@@ -72,6 +80,11 @@ public class FirmataMessageCodec extends MessageCodecBase<FirmataMessage> {
             case 0xF0:
                 return calculateSystemMessageSize(first, availableBytes);
             default:
+                if ((first & 0x80) == 0) {
+                    // A data byte outside any message, as the rest of a sysex whose start was
+                    // dropped leaves behind: nothing to report but that it is skipped.
+                    return DESYNCHRONIZED;
+                }
                 throw new MessageCodecException("Invalid Firmata packet type: 0x" + Integer.toHexString(first));
         }
     }
@@ -80,20 +93,28 @@ public class FirmataMessageCodec extends MessageCodecBase<FirmataMessage> {
         int sub = firstByte & 0x0F;
         switch (sub) {
             case 0x00:
-                // Sysex — scan forward for the 0xF7 terminator. We need to peek
-                // at all currently-buffered bytes to find it; if the terminator
-                // isn't in the buffer yet, return -1 so the codec waits for more.
+                // Sysex: scan forward for the 0xF7 terminator. The bytes in between are data
+                // bytes, which never have their top bit set, so any other byte with it set is the
+                // status byte of the next message and the sysex ended without its terminator.
+                // Waiting for a terminator then would hold back every message behind it, and so
+                // would waiting past the longest sysex a board sends or past what the transport
+                // can hold. Either way the start of the sysex is dropped, and the codec moves on
+                // until it reaches the next status byte.
                 if (availableBytes < 2) {
-                    return -1;
+                    return NEED_MORE_DATA;
                 }
+                int maxSize = Math.min(MAX_SYSEX_SIZE, transportInstance.getReceiveCapacity());
                 try {
-                    byte[] all = transportInstance.peekReadableBytes(availableBytes);
+                    byte[] all = transportInstance.peekReadableBytes(Math.min(availableBytes, maxSize));
                     for (int i = 1; i < all.length; i++) {
                         if (all[i] == SYSEX_END) {
                             return i + 1;
                         }
+                        if ((all[i] & 0x80) != 0) {
+                            return DESYNCHRONIZED;
+                        }
                     }
-                    return -1;
+                    return all.length >= maxSize ? DESYNCHRONIZED : NEED_MORE_DATA;
                 } catch (TransportException e) {
                     throw new MessageCodecException("Failed to peek at incoming Firmata bytes", e);
                 }
