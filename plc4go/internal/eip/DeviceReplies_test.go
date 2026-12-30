@@ -179,3 +179,25 @@ func TestConnectedRead_aLateAnswerToAnEarlierRequestIsNotReturnedAsTheValue(t *t
 	assert.Equal(t, int32(222), second.GetResponse().GetValue("value").GetInt32(),
 		"the answer to the first read, echoing its sequence count, was returned as the value of the second")
 }
+
+// An encapsulation header with an error status says the request failed; the read must not be
+// reported as OK because a CIP service follows the header.
+func TestUnconnectedRead_anEncapsulationErrorStatusIsNotReportedAsOk(t *testing.T) {
+	t.Skip("fails until the fix lands: the read paths never look at the status of the CipRRData header")
+	device := &scriptedDevice{answer: func(_ int, _ readWriteModel.EipPacket) []readWriteModel.EipPacket {
+		return []readWriteModel.EipPacket{readWriteModel.NewCipRRData(scriptedSessionHandle, 0x64 /* invalid session handle */, []byte(DefaultSenderContext), 0,
+			EmptyInterfaceHandle, 0,
+			[]readWriteModel.TypeId{
+				readWriteModel.NewNullAddressItem(),
+				readWriteModel.NewUnConnectedDataItem(dintReadResponse(7)),
+			})}
+	}}
+	reader, _ := readerBehind(t, device, false, time.Second)
+
+	result := readOneTag(t, reader, "%a:DINT")
+
+	if result.GetErr() == nil {
+		assert.NotEqual(t, apiModel.PlcResponseCode_OK, result.GetResponse().GetResponseCode("value"),
+			"a reply whose encapsulation status is 0x64 was reported as a good read")
+	}
+}
