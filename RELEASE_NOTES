@@ -392,6 +392,12 @@ Bug Fixes
   plc4go. The short forms PG and OTHER, another case (os) and a
   number (0x02) are refused; they were accepted.
 
+- plc4net S7: cotp.local-rack, cotp.local-slot, cotp.remote-rack
+  and cotp.remote-slot take any 32-bit whole number, as in plc4j
+  and plc4go, and the TSAP is built from it as they build it (a
+  rack above 15 reaches the device group's byte); a rack or slot
+  outside 0 to 15 was refused.
+
 - plc4net transports: their options have the names, prefix,
   values and defaults of plc4go and plc4j. An option is written
   with the code of the transport in use as its prefix and is not

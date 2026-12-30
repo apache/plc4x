@@ -79,6 +79,11 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OTHERS", 0x03, 0x01)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OS", 0x02, 0x01)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=3&cotp.remote-slot=4&cotp.remote-tsap=0x0300", 0x03, 0x00)] // wins over rack and slot
+        // A rack or slot beyond four bits is encoded as plc4j's S7TsapIdEncoder and plc4go's encodeS7TsapId encode
+        // it, not refused: rack 16 reaches the device group's byte, a negative rack fills it, slot 20 keeps 4.
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=16&cotp.remote-slot=1", 0x01, 0x01)]
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=-1&cotp.remote-slot=0", 0xFF, 0xF0)]
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=3&cotp.remote-slot=20", 0x01, 0x34)]
         public void The_remote_TSAP_comes_from_the_rack_slot_and_device_group_or_from_the_parameter(
             string uri, int high, int low)
         {
@@ -174,10 +179,8 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("cotp.remote-rack=16")]
-        [InlineData("cotp.remote-rack=-1")]
-        [InlineData("cotp.remote-slot=16")]
         [InlineData("cotp.local-rack=x")]
+        [InlineData("cotp.remote-rack=2147483648")]
         [InlineData("cotp.local-slot=1a")]
         [InlineData("cotp.remote-tsap=zz")]
         [InlineData("cotp.remote-tsap=0x10000")]

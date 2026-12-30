@@ -87,10 +87,6 @@ namespace org.apache.plc4net.drivers.s7
         private const int DefaultLocalDeviceGroup = 0x03;
         private const int DefaultRemoteDeviceGroup = 0x01;
 
-        // A TSAP holds the rack in four bits and the slot in four: a larger number cannot be
-        // represented and is rejected rather than truncated.
-        private const int MaxRackOrSlot = 0x0F;
-
         // What a job costs besides its items: the ten header bytes and the two of the parameter
         // (function code, item count); an acknowledgement has two more header bytes. An S7-ANY
         // item in the request is twelve bytes, a data item four bytes plus its data, which is
@@ -144,10 +140,10 @@ namespace org.apache.plc4net.drivers.s7
         {
             // Record configuration only. The COTP handshake and Setup Communication happen in
             // OnConnect, which the driver invokes after construction: no I/O here.
-            _remoteRack = NumberParameter(connectionString, "cotp.remote-rack", 0, 0, MaxRackOrSlot);
-            _remoteSlot = NumberParameter(connectionString, "cotp.remote-slot", 0, 0, MaxRackOrSlot);
-            _localRack = NumberParameter(connectionString, "cotp.local-rack", 1, 0, MaxRackOrSlot);
-            _localSlot = NumberParameter(connectionString, "cotp.local-slot", 1, 0, MaxRackOrSlot);
+            _remoteRack = NumberParameter(connectionString, "cotp.remote-rack", 0, int.MinValue, int.MaxValue);
+            _remoteSlot = NumberParameter(connectionString, "cotp.remote-slot", 0, int.MinValue, int.MaxValue);
+            _localRack = NumberParameter(connectionString, "cotp.local-rack", 1, int.MinValue, int.MaxValue);
+            _localSlot = NumberParameter(connectionString, "cotp.local-slot", 1, int.MinValue, int.MaxValue);
             _remoteDeviceGroup = DeviceGroupParameter(connectionString, "cotp.remote-device-group", DefaultRemoteDeviceGroup);
             _localDeviceGroup = DeviceGroupParameter(connectionString, "cotp.local-device-group", DefaultLocalDeviceGroup);
             _remoteTsap = TsapParameter(connectionString, "cotp.remote-tsap");
@@ -242,8 +238,10 @@ namespace org.apache.plc4net.drivers.s7
         }
 
         /// <summary>
-        /// The TSAP of plc4j's S7TsapIdEncoder: the device group in the high byte, the rack in
-        /// the high nibble of the low byte and the slot in the low nibble.
+        /// The TSAP of plc4j's S7TsapIdEncoder and plc4go's encodeS7TsapId: the device group in the high byte, the
+        /// rack in the high nibble of the low byte and the slot in the low nibble. As there, a rack or slot that
+        /// does not fit its four bits is not refused: the bits of a larger rack reach the device group's byte, and
+        /// only the low 16 bits are sent.
         /// </summary>
         internal static int EncodeTsap(int deviceGroup, int rack, int slot)
             => (deviceGroup << 8) | (rack << 4) | (slot & 0x0F);
