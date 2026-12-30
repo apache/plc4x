@@ -43,10 +43,11 @@ class S7ProtocolTest {
     @Test
     void getOptionsSpec() throws Exception {
         OptionsSpec spec = OptionsSpecs.load("s7", getClass().getClassLoader());
-        assertEquals(List.of("plc4j", "plc4go"), spec.languages());
+        assertEquals(List.of("plc4j", "plc4go", "plc4net"), spec.languages());
         OptionsSpec.Driver s7 = spec.driver("s7").orElseThrow();
         assertEquals("cotp", s7.defaultTransportIn("plc4j"));
         assertEquals("tcp", s7.defaultTransportIn("plc4go"));
+        assertEquals("cotp", s7.defaultTransportIn("plc4net"));
     }
 
 }

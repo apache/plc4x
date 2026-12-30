@@ -95,6 +95,19 @@ OPTIONS = (
     ),
     (
         REPOSITORY_ROOT
+        / "protocols"
+        / "s7"
+        / "src"
+        / "main"
+        / "resources"
+        / "protocols"
+        / "s7"
+        / "s7.options",
+        Path("plc4net") / "drivers" / "s7" / "model" / "S7Options.cs",
+        "org.apache.plc4net.drivers.s7",
+    ),
+    (
+        REPOSITORY_ROOT
         / "code-generation"
         / "protocol-test"
         / "src"

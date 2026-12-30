@@ -57,15 +57,12 @@ namespace org.apache.plc4net.drivers.s7
     /// other: the connection keeps one request outstanding.
     /// </para>
     /// <para>
-    /// Connection string parameters, with the names of plc4j and plc4go, which read the rack, slot,
-    /// device group and TSAP under the COTP transport's prefix: <c>cotp.remote-rack</c> and
-    /// <c>cotp.remote-slot</c> (0 and 0), <c>cotp.local-rack</c> and <c>cotp.local-slot</c> (1 and 1),
-    /// <c>cotp.remote-device-group</c> and <c>cotp.local-device-group</c> (<c>PG_OR_PC</c>, <c>OS</c> or
-    /// <c>OTHERS</c>; <c>PG_OR_PC</c> and <c>OTHERS</c>; plc4j only), <c>cotp.remote-tsap</c> and
-    /// <c>cotp.local-tsap</c> (a decimal number, replacing what the rack, slot and device group give; plc4j only),
-    /// <c>pdu-size</c> (1024), <c>max-amq-caller</c> and <c>max-amq-callee</c> (8), <c>read-timeout-ms</c>
-    /// (10000, plc4j only), and, read only by plc4net, <c>subscription-polling-interval-ms</c> (1000) and
-    /// <c>ping-address</c> (%M0:BYTE).
+    /// The connection options are declared in <c>s7.options</c> and read by the generated
+    /// <see cref="S7Options"/>: names, defaults and accepted values are those of plc4j and plc4go. What is left
+    /// here is what the specification cannot say: the mapping of the device groups to the protocol's own values,
+    /// the PDU length a LOGO is asked for, and the two TSAP options of plc4j's COTP transport,
+    /// <c>cotp.local-tsap</c> and <c>cotp.remote-tsap</c> (decimal numbers that replace what the rack, slot and
+    /// device group give), which belong to the transport rather than to the S7 driver.
     /// </para>
     /// </remarks>
     public sealed class S7Connection : ConnectionBase, PlcReader, PlcWriter
@@ -79,19 +76,12 @@ namespace org.apache.plc4net.drivers.s7
 
         private const int InitialPollIntervalMs = 2;
         private const int MaximumPollIntervalMs = 20;
-        private const int DefaultReadTimeoutMs = 10000;
+        // The PDU length plc4j and plc4go ask a LOGO for when pdu-size is 1024, the default.
         private const int DefaultPduSize = 1024;
-        private const int DefaultMaxAmq = 8;
-
-        // The PDU length plc4j and plc4go ask a LOGO for when pdu-size is the default.
         private const int LogoPduSize = 480;
 
         // The smallest PDU length S7 CPUs negotiate (S7-200, LOGO and the smallest S7-300), plc4j's MIN_PDU_SIZE.
         private const int MinimumPduSize = 240;
-
-        // The device groups of plc4j's DeviceGroup: PG_OR_PC = 0x01, OS = 0x02, OTHERS = 0x03.
-        private const int DefaultLocalDeviceGroup = 0x03;
-        private const int DefaultRemoteDeviceGroup = 0x01;
 
         // What a job costs besides its items: the ten header bytes and the two of the parameter
         // (function code, item count); an acknowledgement has two more header bytes. An S7-ANY
@@ -147,35 +137,34 @@ namespace org.apache.plc4net.drivers.s7
         {
             // Record configuration only. The COTP handshake and Setup Communication happen in
             // OnConnect, which the driver invokes after construction: no I/O here.
-            _remoteRack = NumberParameter(connectionString, "cotp.remote-rack", 0, int.MinValue, int.MaxValue);
-            _remoteSlot = NumberParameter(connectionString, "cotp.remote-slot", 0, int.MinValue, int.MaxValue);
-            _localRack = NumberParameter(connectionString, "cotp.local-rack", 1, int.MinValue, int.MaxValue);
-            _localSlot = NumberParameter(connectionString, "cotp.local-slot", 1, int.MinValue, int.MaxValue);
-            _remoteDeviceGroup = DeviceGroupParameter(connectionString, "cotp.remote-device-group", DefaultRemoteDeviceGroup);
-            _localDeviceGroup = DeviceGroupParameter(connectionString, "cotp.local-device-group", DefaultLocalDeviceGroup);
+            var options = S7Options.Parse(new OptionReader(connectionString));
+            _remoteRack = options.CotpRemoteRack;
+            _remoteSlot = options.CotpRemoteSlot;
+            _localRack = options.CotpLocalRack;
+            _localSlot = options.CotpLocalSlot;
+            _remoteDeviceGroup = DeviceGroupValue(options.CotpRemoteDeviceGroup);
+            _localDeviceGroup = DeviceGroupValue(options.CotpLocalDeviceGroup);
             _remoteTsap = TsapParameter(connectionString, "cotp.remote-tsap");
             _localTsap = TsapParameter(connectionString, "cotp.local-tsap");
-            _requestedPduSize = NumberParameter(connectionString, "pdu-size", DefaultPduSize, 0, ushort.MaxValue);
-            _controllerType = ControllerTypeParameter(connectionString, "controller-type");
+            _requestedPduSize = options.PduSize;
+            _controllerType = options.ControllerType;
             // A LOGO only works with a small PDU: plc4j and plc4go ask it for 480 bytes when pdu-size is the default
             // length (also when it was written out).
-            if (_controllerType == ControllerType.LOGO && _requestedPduSize == DefaultPduSize)
+            if (_controllerType == ControllerType.Logo && _requestedPduSize == DefaultPduSize)
             {
                 _requestedPduSize = LogoPduSize;
             }
-            _maxAmqCaller = NumberParameter(connectionString, "max-amq-caller", DefaultMaxAmq, 0, ushort.MaxValue);
-            _maxAmqCallee = NumberParameter(connectionString, "max-amq-callee", DefaultMaxAmq, 0, ushort.MaxValue);
-            _readTimeoutMs = NumberParameter(connectionString, "read-timeout-ms", DefaultReadTimeoutMs, 1, int.MaxValue);
-            _pingTag = S7Tag.Parse(connectionString.GetParameter("ping-address") ?? "%M0:BYTE");
+            _maxAmqCaller = options.MaxAmqCaller;
+            _maxAmqCallee = options.MaxAmqCallee;
+            _readTimeoutMs = checked((int)options.ReadTimeout.TotalMilliseconds);
+            _pingTag = S7Tag.Parse(options.PingAddress);
 
             // Until Setup Communication is answered, the codec takes messages up to the requested PDU length, and
             // at least up to the smallest one a CPU grants: a pdu-size of 0 (or below what the answer to Setup
             // Communication takes) would drop that answer.
             _codec = new S7MessageCodec(transport, OnMessage, Math.Max(_requestedPduSize, MinimumPduSize));
-            var subscriptionInterval = NumberParameter(connectionString,
-                "subscription-polling-interval-ms", 1000, 1, int.MaxValue);
             _subscriptions = new PollingSubscriptionManager(this, Parse,
-                TimeSpan.FromMilliseconds(subscriptionInterval),
+                options.SubscriptionPollingInterval,
                 ex => Logger.LogWarning(ex, "S7 polling subscription failed"));
         }
 
@@ -185,78 +174,11 @@ namespace org.apache.plc4net.drivers.s7
         // ── Connection string ──────────────────────────────────
 
         /// <summary>
-        /// Reads a whole-number parameter. A value that is present but not a number, or out of
-        /// range, is an error rather than a silent default: a mistyped slot would address the
-        /// wrong CPU.
+        /// The value a device group has in the protocol (s7.mspec's DeviceGroup): the generated option and the
+        /// protocol's enum have the same names, as in plc4go's configurationFrom.
         /// </summary>
-        private static readonly System.Text.RegularExpressions.Regex SignedDigits =
-            new(@"\A[+-]?[0-9]+\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-        private static readonly System.Text.RegularExpressions.Regex UnsignedDigits =
-            new(@"\A[0-9]+\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-        private static int NumberParameter(
-            ConnectionString connectionString, string name, int defaultValue, int min, int max)
-        {
-            var raw = connectionString.GetParameter(name);
-            if (raw == null)
-            {
-                return defaultValue;
-            }
-            // As plc4go parses them: strconv.ParseInt for rack and slot (a sign is allowed), ParseUint for the rest;
-            // neither takes blanks.
-            var digits = name.StartsWith("cotp.", StringComparison.Ordinal) ? SignedDigits : UnsignedDigits;
-            if (!digits.IsMatch(raw)
-                || !int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
-            {
-                throw new PlcConnectionException($"{name} must be a whole number, but was '{raw}'.");
-            }
-            if (value < min || value > max)
-            {
-                throw new PlcConnectionException($"{name} must be between {min} and {max}, but was {value}.");
-            }
-            return value;
-        }
-
-        /// <summary>
-        /// A device group, written as plc4j and plc4go write it: <c>PG_OR_PC</c>, <c>OS</c> or <c>OTHERS</c>, in
-        /// that case.
-        /// </summary>
-        private static int DeviceGroupParameter(ConnectionString connectionString, string name, int defaultValue)
-        {
-            var raw = connectionString.GetParameter(name);
-            if (raw == null)
-            {
-                return defaultValue;
-            }
-            return OptionParsers.ParseEnum(name, raw, "PG_OR_PC", "OS", "OTHERS") switch
-            {
-                "PG_OR_PC" => 0x01,
-                "OS" => 0x02,
-                _ => 0x03
-            };
-        }
-
-        /// <summary>The controller type, written as plc4j and plc4go write it; <c>ANY</c> when it is not set.</summary>
-        private static ControllerType ControllerTypeParameter(ConnectionString connectionString, string name)
-        {
-            var raw = connectionString.GetParameter(name);
-            if (raw == null)
-            {
-                return ControllerType.ANY;
-            }
-            return OptionParsers.ParseEnum(name, raw, "ANY", "S7_200", "S7_300", "S7_400", "S7_1200", "S7_1500", "LOGO")
-                switch
-                {
-                    "S7_200" => ControllerType.S7_200,
-                    "S7_300" => ControllerType.S7_300,
-                    "S7_400" => ControllerType.S7_400,
-                    "S7_1200" => ControllerType.S7_1200,
-                    "S7_1500" => ControllerType.S7_1500,
-                    "LOGO" => ControllerType.LOGO,
-                    _ => ControllerType.ANY
-                };
-        }
+        internal static int DeviceGroupValue(DeviceGroup deviceGroup)
+            => (int)Enum.Parse<readwrite.model.DeviceGroup>(deviceGroup.Name());
 
         /// <summary>
         /// Whether the controller speaks the S7 UserData services (block list, alarms, cyclic subscriptions). As in
@@ -264,14 +186,14 @@ namespace org.apache.plc4net.drivers.s7
         /// controller, so with ANY it assumes the services are there and leaves the answer to the CPU.
         /// </summary>
         internal static bool HasUserDataServices(ControllerType controllerType)
-            => controllerType != ControllerType.S7_200 && controllerType != ControllerType.LOGO;
+            => controllerType != ControllerType.S7200 && controllerType != ControllerType.Logo;
 
         private void RequireUserDataServices()
         {
             if (!HasUserDataServices(_controllerType))
             {
                 throw new S7DriverException(
-                    $"The S7 UserData services (block list, alarms, cyclic subscriptions) are not available on a {_controllerType} (controller-type).");
+                    $"The S7 UserData services (block list, alarms, cyclic subscriptions) are not available on a {_controllerType.Name()} (controller-type).");
             }
         }
 
@@ -1501,7 +1423,7 @@ namespace org.apache.plc4net.drivers.s7
         private static IPlcValue ParseElement(S7Tag tag, ReadBuffer buffer)
         {
             var value = DataItem.StaticParse(buffer, tag.DataType.GetDataProtocolId(),
-                ControllerType.ANY, tag.StringLength ?? 0);
+                readwrite.model.ControllerType.ANY, tag.StringLength ?? 0);
             // The shared S7 model currently maps IEC61131_WCHAR to CHAR. Keep the
             // public PLC4Net value type consistent with the requested tag.
             return tag.DataType == TransportSize.WCHAR
@@ -1820,7 +1742,7 @@ namespace org.apache.plc4net.drivers.s7
                 buffer,
                 plcValue,
                 tag.DataType.GetDataProtocolId(),
-                ControllerType.ANY,
+                readwrite.model.ControllerType.ANY,
                 tag.StringLength ?? 0);
             return buffer.GetBytes();
         }

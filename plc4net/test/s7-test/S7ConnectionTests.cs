@@ -977,13 +977,13 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData(ControllerType.ANY, true)]
-        [InlineData(ControllerType.S7_200, false)]
-        [InlineData(ControllerType.S7_300, true)]
-        [InlineData(ControllerType.S7_400, true)]
-        [InlineData(ControllerType.S7_1200, true)]
-        [InlineData(ControllerType.S7_1500, true)]
-        [InlineData(ControllerType.LOGO, false)]
+        [InlineData(ControllerType.Any, true)]
+        [InlineData(ControllerType.S7200, false)]
+        [InlineData(ControllerType.S7300, true)]
+        [InlineData(ControllerType.S7400, true)]
+        [InlineData(ControllerType.S71200, true)]
+        [InlineData(ControllerType.S71500, true)]
+        [InlineData(ControllerType.Logo, false)]
         public void Which_controller_types_have_the_UserData_services(ControllerType controllerType, bool expected)
         {
             Assert.Equal(expected, S7Connection.HasUserDataServices(controllerType));

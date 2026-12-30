@@ -197,6 +197,15 @@ New Features
   identify the controller, so with ANY those services stay
   available and the CPU answers.
 
+- plc4net S7: reads its connection options through code generated
+  from s7.options, as plc4j and plc4go do, with their names,
+  defaults and accepted values. A refused value is reported with
+  plc4go's message ("pdu-size must be a whole number from 0 to
+  65535. Was 70000"). subscription-polling-interval-ms and
+  ping-address, which only plc4net has, are declared there as
+  such; ha-heartbeat-interval-ms and ha-failover-timeout-ms are
+  not available (plc4net has no S7H connection).
+
 Incompatible changes
 --------------------
 

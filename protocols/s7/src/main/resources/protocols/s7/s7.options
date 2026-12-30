@@ -21,7 +21,7 @@
 // Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
 
 // The languages whose configuration code is generated from this file and checked against it.
-[languages plc4j plc4go]
+[languages plc4j plc4go plc4net]
 
 [options s7 default-transport cotp
     [in plc4go default-transport tcp
@@ -40,6 +40,7 @@
     [option 'controller-type' enum ControllerType values 'ANY' 'S7_200' 'S7_300' 'S7_400' 'S7_1200' 'S7_1500' 'LOGO'
         default 'ANY'
         doc 'Skip controller-type detection and assume the given type.'
+        [in plc4net reason 'plc4net does not identify the controller (it has no SZL probe): with ANY it offers the UserData services (block list, alarms, cyclic subscriptions) and leaves the answer to the PLC, where plc4j and plc4go turn them off when the probe fails']
     ]
     [option 'read-timeout-ms' duration default '10000' range '1..'
         doc 'Maximum waiting time (in milliseconds) for a single S7 request/response exchange.'
@@ -47,10 +48,20 @@
     [option 'ha-heartbeat-interval-ms' duration default '4000'
         doc 'S7H dual-path only: interval between heartbeat ticks (in milliseconds). Each tick pings each inner connection so a standby disruption is detected within interval + ha-failover-timeout-ms. Lower values detect faster but generate more background traffic. Default 4000 (4s).'
         [not-in plc4go reason 'plc4go has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace']
+        [not-in plc4net reason 'plc4net has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace']
     ]
     [option 'ha-failover-timeout-ms' duration default '2000'
         doc 'S7H dual-path only: maximum time (in milliseconds) the wrapper waits for an operation on the active inner before swapping to the alternate. The same value is used as the per-tick ping timeout in the heartbeat. Lower values fail over faster but risk swapping on transient slow responses. Default 2000 (2s).'
         [not-in plc4go reason 'plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to']
+        [not-in plc4net reason 'plc4net has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to']
+    ]
+    [option 'subscription-polling-interval-ms' duration default '1000' range '1..'
+        doc 'How often a change-of-state subscription reads its tags, in milliseconds (Defaults to 1000).'
+        [only plc4net reason 'plc4j and plc4go subscribe through the cyclic services of the PLC and do not poll; plc4c has no S7 subscriptions']
+    ]
+    [option 'ping-address' string default '%M0:BYTE'
+        doc 'Address the driver reads to check that the connection is alive (Defaults to %M0:BYTE, one byte of the flags).'
+        [only plc4net reason 'plc4j and plc4go ping with a read of %M0:BYTE, which cannot be changed; plc4c has no ping']
     ]
 
     // The COTP addressing. plc4j reads these through the configuration of its cotp transport, which derives the
@@ -75,5 +86,6 @@
     ]
 
     [transport cotp port '102' [not-in plc4go reason 'plc4go has no cotp transport: its s7 driver speaks COTP itself, over tcp']]
-    [transport tcp  port '102' [not-in plc4j reason 'plc4j reaches an S7 through its cotp transport, which runs on tcp']]
+    [transport tcp  port '102' [not-in plc4j reason 'plc4j reaches an S7 through its cotp transport, which runs on tcp']
+        [not-in plc4net reason 'plc4net reaches an S7 through its cotp transport, which runs on tcp']]
 ]

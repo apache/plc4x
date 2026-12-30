@@ -231,6 +231,8 @@ var S7OptionsDeclarations = []spiOptions.Declaration{
 	{Name: "read-timeout-ms", Type: "duration", Default: "10000"},
 	{Name: "ha-heartbeat-interval-ms", Type: "duration", Default: "4000", NotHere: "plc4go has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace"},
 	{Name: "ha-failover-timeout-ms", Type: "duration", Default: "2000", NotHere: "plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to"},
+	{Name: "subscription-polling-interval-ms", Type: "duration", Default: "1000", NotHere: "plc4j and plc4go subscribe through the cyclic services of the PLC and do not poll; plc4c has no S7 subscriptions"},
+	{Name: "ping-address", Type: "string", Default: "%M0:BYTE", NotHere: "plc4j and plc4go ping with a read of %M0:BYTE, which cannot be changed; plc4c has no ping"},
 	{Name: "cotp.local-rack", Type: "int", Default: "1"},
 	{Name: "cotp.local-slot", Type: "int", Default: "1"},
 	{Name: "cotp.local-device-group", Type: "enum", Default: "OTHERS"},

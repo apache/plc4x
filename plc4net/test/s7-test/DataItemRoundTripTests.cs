@@ -94,11 +94,11 @@ namespace org.apache.plc4net.drivers.s7.test
             var expected = FromHex(hex);
 
             var value = DataItem.StaticParse(
-                new ReadBuffer(expected), protocolId, ControllerType.ANY, stringLength);
+                new ReadBuffer(expected), protocolId, readwrite.model.ControllerType.ANY, stringLength);
             Assert.NotNull(value);
 
             var writeBuffer = new WriteBuffer();
-            DataItem.StaticSerialize(writeBuffer, value, protocolId, ControllerType.ANY, stringLength);
+            DataItem.StaticSerialize(writeBuffer, value, protocolId, readwrite.model.ControllerType.ANY, stringLength);
 
             Assert.Equal(hex, ToHex(writeBuffer.GetBytes()));
         }
@@ -134,12 +134,12 @@ namespace org.apache.plc4net.drivers.s7.test
         public void A_fixed_string_counts_utf8_bytes_and_rejects_overlong_or_invalid_values()
         {
             var buffer = new WriteBuffer();
-            DataItem.StaticSerialize(buffer, new PlcSTRING("é"), "IEC61131_STRING", ControllerType.ANY, 2);
+            DataItem.StaticSerialize(buffer, new PlcSTRING("é"), "IEC61131_STRING", readwrite.model.ControllerType.ANY, 2);
 
             Assert.Equal("0202c3a9", ToHex(buffer.GetBytes()));
             Assert.Equal("é", Parse("IEC61131_STRING", "0202c3a9", 2).GetString());
             Assert.Throws<OverflowException>(() => DataItem.StaticSerialize(
-                new WriteBuffer(), new PlcSTRING(new string('a', 256)), "IEC61131_STRING", ControllerType.ANY, 254));
+                new WriteBuffer(), new PlcSTRING(new string('a', 256)), "IEC61131_STRING", readwrite.model.ControllerType.ANY, 254));
             Assert.Throws<ParseException>(() => Parse("IEC61131_STRING", "02034142", 2));
         }
 
@@ -147,12 +147,12 @@ namespace org.apache.plc4net.drivers.s7.test
         public void A_fixed_wstring_keeps_its_capacity_and_rejects_invalid_lengths()
         {
             var buffer = new WriteBuffer();
-            DataItem.StaticSerialize(buffer, new PlcWSTRING("Hi"), "IEC61131_WSTRING", ControllerType.ANY, 4);
+            DataItem.StaticSerialize(buffer, new PlcWSTRING("Hi"), "IEC61131_WSTRING", readwrite.model.ControllerType.ANY, 4);
 
             Assert.Equal("000400020048006900000000", ToHex(buffer.GetBytes()));
             Assert.IsType<PlcWSTRING>(Parse("IEC61131_WSTRING", ToHex(buffer.GetBytes()), 4));
             Assert.Throws<OverflowException>(() => DataItem.StaticSerialize(
-                new WriteBuffer(), new PlcWSTRING("Hello"), "IEC61131_WSTRING", ControllerType.ANY, 4));
+                new WriteBuffer(), new PlcWSTRING("Hello"), "IEC61131_WSTRING", readwrite.model.ControllerType.ANY, 4));
             Assert.Throws<ParseException>(() => Parse("IEC61131_WSTRING", "000300020048006900000000", 4));
             Assert.Throws<ParseException>(() => Parse("IEC61131_WSTRING", "000400050048006900000000", 4));
             Assert.Throws<ParseException>(() => Parse("IEC61131_WSTRING", "0004000200480069", 4));
@@ -162,12 +162,12 @@ namespace org.apache.plc4net.drivers.s7.test
         public void A_wstring_counts_utf16_code_units_at_a_surrogate_pair_boundary()
         {
             var buffer = new WriteBuffer();
-            DataItem.StaticSerialize(buffer, new PlcWSTRING("🙂"), "IEC61131_WSTRING", ControllerType.ANY, 2);
+            DataItem.StaticSerialize(buffer, new PlcWSTRING("🙂"), "IEC61131_WSTRING", readwrite.model.ControllerType.ANY, 2);
 
             Assert.Equal("00020002d83dde42", ToHex(buffer.GetBytes()));
             Assert.Equal("🙂", Parse("IEC61131_WSTRING", ToHex(buffer.GetBytes()), 2).GetString());
             Assert.Throws<OverflowException>(() => DataItem.StaticSerialize(
-                new WriteBuffer(), new PlcWSTRING("🙂"), "IEC61131_WSTRING", ControllerType.ANY, 1));
+                new WriteBuffer(), new PlcWSTRING("🙂"), "IEC61131_WSTRING", readwrite.model.ControllerType.ANY, 1));
         }
 
         [Fact]
@@ -234,7 +234,7 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(TimeSpan.FromMilliseconds(1000), value.GetDuration());
 
             var writeBuffer = new WriteBuffer();
-            DataItem.StaticSerialize(writeBuffer, value, "S7_S5TIME", ControllerType.ANY, NoString);
+            DataItem.StaticSerialize(writeBuffer, value, "S7_S5TIME", readwrite.model.ControllerType.ANY, NoString);
             Assert.Equal("0100", ToHex(writeBuffer.GetBytes()));
         }
 
@@ -251,13 +251,13 @@ namespace org.apache.plc4net.drivers.s7.test
         // ── helpers ─────────────────────────────────────────────
 
         private static IPlcValue Parse(string protocolId, string hex, int stringLength = NoString) =>
-            DataItem.StaticParse(new ReadBuffer(FromHex(hex)), protocolId, ControllerType.ANY, stringLength);
+            DataItem.StaticParse(new ReadBuffer(FromHex(hex)), protocolId, readwrite.model.ControllerType.ANY, stringLength);
 
         private static string RoundTrip(string protocolId, string hex, int stringLength = NoString)
         {
             var value = Parse(protocolId, hex, stringLength);
             var writeBuffer = new WriteBuffer();
-            DataItem.StaticSerialize(writeBuffer, value, protocolId, ControllerType.ANY, stringLength);
+            DataItem.StaticSerialize(writeBuffer, value, protocolId, readwrite.model.ControllerType.ANY, stringLength);
             return ToHex(writeBuffer.GetBytes());
         }
 

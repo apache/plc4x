@@ -486,6 +486,33 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
+        public void Reads_s7_options_as_the_java_parser_does()
+        {
+            var spec = ParseRepositoryFile("protocols/s7/src/main/resources/protocols/s7/s7.options");
+
+            Assert.Equal(new[] { "plc4j", "plc4go", "plc4net" }, spec.Languages);
+            var s7 = spec.Driver("s7")!;
+            Assert.Equal("cotp", s7.DefaultTransportIn("plc4j"));
+            Assert.Equal("tcp", s7.DefaultTransportIn("plc4go"));
+            Assert.Equal("cotp", s7.DefaultTransportIn("plc4net"));
+            Assert.Equal(new[] { "cotp" }, s7.TransportsIn("plc4net").Select(transport => transport.Code));
+            Assert.Equal(new[]
+                {
+                    "pdu-size", "max-amq-caller", "max-amq-callee", "controller-type", "read-timeout-ms",
+                    "subscription-polling-interval-ms", "ping-address", "cotp.local-rack", "cotp.local-slot",
+                    "cotp.local-device-group", "cotp.remote-rack", "cotp.remote-slot", "cotp.remote-device-group"
+                },
+                s7.OptionsIn("plc4net").Select(option => option.Name));
+            Assert.Equal(new[]
+                {
+                    "pdu-size", "max-amq-caller", "max-amq-callee", "controller-type", "read-timeout-ms",
+                    "cotp.local-rack", "cotp.local-slot", "cotp.local-device-group", "cotp.remote-rack",
+                    "cotp.remote-slot", "cotp.remote-device-group"
+                },
+                s7.OptionsIn("plc4go").Select(option => option.Name));
+        }
+
+        [Fact]
         public void Reads_test_options_as_the_java_parser_does()
         {
             var spec = ParseRepositoryFile("code-generation/protocol-test/src/main/resources/protocols/test/test.options");
