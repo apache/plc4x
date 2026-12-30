@@ -267,9 +267,9 @@ Bug Fixes
 - plc4j OPC UA: a server answering Hello with a MaxMessageSize or
   MaxChunkCount of 0 ("no limit" on its side) switched off the
   client's own limits on the size and chunk count of a response.
-  The client's limits now always apply; 0 only lifts a limit the
-  operator also set to 0. A server announcing a receive buffer
-  too small for any message body is refused with an error.
+  The client's limits now always apply. A server announcing a
+  receive buffer too small for any message body is refused with
+  an error.
 - plc4j OPC UA: with security-policy=NONE, a password (or user
   certificate signature) is only encrypted to (signed over) a
   server certificate that passes the trust check, as on a
@@ -301,6 +301,12 @@ Bug Fixes
   once per request waiting for an answer, so many requests in
   flight (as a browse sends) made each message cost that many
   decryptions on the receive thread. It is now decoded once.
+- plc4j OPC UA: the MaxMessageSize and MaxChunkCount of a server's
+  Acknowledge, which say what it accepts in a request, also limited
+  the responses the client accepted. Responses are now limited by
+  encoding.max-message-size and encoding.max-chunk-count only. A
+  request over the server's limits, or over the client's own, is
+  refused before it is sent.
 - plc4go OPC UA: a username/password login encrypted the password
   to the server certificate of the CreateSession response, which
   this driver does not verify. A connection string with a

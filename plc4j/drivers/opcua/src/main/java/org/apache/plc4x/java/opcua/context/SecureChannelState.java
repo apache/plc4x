@@ -65,6 +65,16 @@ public interface SecureChannelState {
 
     boolean isSymmetricSigningEnabled();
 
+    /**
+     * The negotiated chunk sizes, and the largest message and chunk count the client accepts in
+     * a response.
+     */
     OpcuaProtocolLimits getLimits();
+
+    /** The largest request body the server accepts, in bytes; 0 for no limit. */
+    long getMaxRequestMessageSize();
+
+    /** The most chunks the server accepts in a request; 0 for no limit. */
+    long getMaxRequestChunkCount();
 
 }

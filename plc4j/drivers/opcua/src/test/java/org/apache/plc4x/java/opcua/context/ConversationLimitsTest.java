@@ -35,6 +35,8 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.apache.plc4x.java.opcua.config.OpcuaConfiguration;
 import org.apache.plc4x.java.opcua.readwrite.BinaryPayload;
+import org.apache.plc4x.java.opcua.readwrite.BrowseNextRequest;
+import org.apache.plc4x.java.opcua.readwrite.BrowseNextResponse;
 import org.apache.plc4x.java.opcua.readwrite.ChunkType;
 import org.apache.plc4x.java.opcua.readwrite.CloseSessionRequest;
 import org.apache.plc4x.java.opcua.readwrite.CloseSessionResponse;
@@ -43,6 +45,7 @@ import org.apache.plc4x.java.opcua.readwrite.OpcuaAcknowledgeResponse;
 import org.apache.plc4x.java.opcua.readwrite.OpcuaMessageRequest;
 import org.apache.plc4x.java.opcua.readwrite.OpcuaMessageResponse;
 import org.apache.plc4x.java.opcua.readwrite.OpcuaProtocolLimits;
+import org.apache.plc4x.java.opcua.readwrite.PascalByteString;
 import org.apache.plc4x.java.opcua.readwrite.SecurityHeader;
 import org.apache.plc4x.java.opcua.readwrite.SequenceHeader;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
@@ -106,9 +109,13 @@ class ConversationLimitsTest {
             thrown.getCause().getMessage());
     }
 
-    /** Stricter limits from the server still narrow the client's, as they always did. */
+    /**
+     * The MaxMessageSize and MaxChunkCount of an Acknowledge say what the server accepts in a
+     * request (OPC UA Part 6, 7.1.2.4). They narrow what the client sends, not what it receives:
+     * those limits are the client's own, announced in its Hello.
+     */
     @Test
-    void aNormalAcknowledgeStillNegotiatesDownToTheSmallerValues() throws Exception {
+    void anAcknowledgeNarrowsWhatTheClientSendsAndLeavesWhatItReceives() throws Exception {
         FakeWire wire = new FakeWire();
         Conversation conversation = conversation(wire, "");
 
@@ -117,8 +124,91 @@ class ConversationLimitsTest {
         OpcuaProtocolLimits limits = conversation.getLimits();
         assertEquals(16384L, limits.getReceiveBufferSize(), "bounded by what the server sends");
         assertEquals(8192L, limits.getSendBufferSize(), "bounded by what the server receives");
-        assertEquals(100000L, limits.getMaxMessageSize());
-        assertEquals(16L, limits.getMaxChunkCount());
+        assertEquals(2097152L, limits.getMaxMessageSize(), "the client's own receive limit");
+        assertEquals(64L, limits.getMaxChunkCount(), "the client's own receive limit");
+        assertEquals(100000L, conversation.getMaxRequestMessageSize());
+        assertEquals(16L, conversation.getMaxRequestChunkCount());
+    }
+
+    /**
+     * A server that accepts only small requests used to make the client refuse any response larger
+     * than that, although the server may send responses up to the client's own limits.
+     */
+    @Test
+    void aServerAcceptingOnlySmallRequestsCanStillSendLargeResponses() throws Exception {
+        FakeWire wire = new FakeWire();
+        Conversation conversation = conversation(wire, "");
+        hello(conversation, wire, new OpcuaProtocolLimits(65535L, 65535L, 1000L, 2L));
+
+        CompletableFuture<CloseSessionResponse> response = submit(conversation, wire);
+        int requestId = wire.sentRequestId();
+        for (int index = 1; index <= 4; index++) {
+            wire.deliver(chunk(ChunkType.CONTINUE, index, requestId, CHUNK_PAYLOAD));
+        }
+
+        assertFalse(response.isDone(), "4 chunks of 1024 bytes are within the client's limits");
+    }
+
+    /** A request larger than the server accepts is refused before anything is sent. */
+    @Test
+    void aRequestLargerThanTheServerAcceptsIsRefusedBeforeSending() throws Exception {
+        FakeWire wire = new FakeWire();
+        Conversation conversation = conversation(wire, "");
+        hello(conversation, wire, new OpcuaProtocolLimits(65535L, 65535L, 10L, 0L));
+
+        ExecutionException thrown = assertThrows(ExecutionException.class, () -> submit(conversation, wire).get());
+
+        assertTrue(thrown.getCause().getMessage().contains("maximum request size of 10 bytes"),
+            thrown.getCause().getMessage());
+        assertEquals(1, wire.sent.size(), "only the Hello went out");
+    }
+
+    /**
+     * A refused request takes no sequence number: the server checks that they follow each other
+     * without a gap, and one taken but never sent would break the channel.
+     */
+    @Test
+    void aRefusedRequestLeavesNoGapInTheSequenceNumbers() throws Exception {
+        FakeWire wire = new FakeWire();
+        Conversation conversation = conversation(wire, "");
+        hello(conversation, wire, new OpcuaProtocolLimits(65535L, 65535L, 200L, 0L));
+
+        submit(conversation, wire);
+        long first = wire.sentSequenceNumber();
+        CompletableFuture<BrowseNextResponse> refused = conversation.submit(new BrowseNextRequest(
+                conversation.createRequestHeader(), false, List.of(new PascalByteString(500, new byte[500]))),
+            BrowseNextResponse.class);
+        submit(conversation, wire);
+
+        assertTrue(refused.isCompletedExceptionally());
+        assertEquals(3, wire.sent.size(), "the Hello and the two small requests");
+        assertEquals(first + 1, wire.sentSequenceNumber());
+    }
+
+    @Test
+    void aRequestInMoreChunksThanTheServerAcceptsIsRefusedBeforeSending() throws Exception {
+        FakeWire wire = new FakeWire();
+        Conversation conversation = conversation(wire, "");
+        // A receive buffer of 34 leaves 14 bytes of body per chunk; the request needs several.
+        hello(conversation, wire, new OpcuaProtocolLimits(34L, 65535L, 0L, 2L));
+
+        ExecutionException thrown = assertThrows(ExecutionException.class, () -> submit(conversation, wire).get());
+
+        assertTrue(thrown.getCause().getMessage().contains("maximum request chunk count of 2"),
+            thrown.getCause().getMessage());
+        assertEquals(1, wire.sent.size(), "only the Hello went out");
+    }
+
+    /** Requests within what the server accepts go out as before. */
+    @Test
+    void aRequestWithinWhatTheServerAcceptsIsSent() throws Exception {
+        FakeWire wire = new FakeWire();
+        Conversation conversation = conversation(wire, "");
+        hello(conversation, wire, new OpcuaProtocolLimits(65535L, 65535L, 1000L, 1L));
+
+        submit(conversation, wire);
+
+        assertEquals(2, wire.sent.size());
     }
 
     /** Larger values from the server never widen what the client accepts. */
@@ -137,18 +227,20 @@ class ConversationLimitsTest {
     }
 
     /**
-     * A limit the operator switched off (0) is taken from the server when it names one, and stays
-     * off only when neither side has one.
+     * A receive limit the operator switched off (0) stays off, whatever the server accepts in a
+     * request; for what the client sends, the server's limit applies where it names one.
      */
     @Test
-    void aLimitTheClientSwitchedOffIsTakenFromTheServer() throws Exception {
+    void aLimitTheClientSwitchedOffStaysOffForResponsesAndFollowsTheServerForRequests() throws Exception {
         FakeWire wire = new FakeWire();
         Conversation conversation = conversation(wire, "encoding.max-chunk-count=0&encoding.max-message-size=0");
 
         hello(conversation, wire, new OpcuaProtocolLimits(65535L, 65535L, 0L, 32L));
 
-        assertEquals(32L, conversation.getLimits().getMaxChunkCount());
+        assertEquals(0L, conversation.getLimits().getMaxChunkCount());
         assertEquals(0L, conversation.getLimits().getMaxMessageSize());
+        assertEquals(32L, conversation.getMaxRequestChunkCount());
+        assertEquals(0L, conversation.getMaxRequestMessageSize());
     }
 
     /** A receive buffer of 0 from the server says nothing either; the client's own stays. */
@@ -244,6 +336,11 @@ class ConversationLimitsTest {
 
         @Override
         public void fireDisconnected() {
+        }
+
+        long sentSequenceNumber() {
+            OpcuaMessageRequest request = (OpcuaMessageRequest) sent.get(sent.size() - 1).getMessage();
+            return request.getMessage().getSequenceHeader().getSequenceNumber();
         }
 
         int sentRequestId() {

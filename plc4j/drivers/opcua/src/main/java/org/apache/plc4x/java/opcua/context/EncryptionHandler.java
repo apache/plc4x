@@ -83,6 +83,41 @@ public class EncryptionHandler {
         return symmetricEncryptionHandler.encodeMessage(chunk, message, sequenceSupplier);
     }
 
+    /**
+     * Refuses a service request larger than the negotiated request limits: a body larger than the
+     * smaller of the server's MaxMessageSize and encoding.max-message-size, or more chunks than the
+     * smaller of the MaxChunkCounts (0: no limit). The server would reject it anyway, so it is
+     * refused before anything is sent - and before it takes a sequence number, since a number
+     * left out would break the sequence the server checks. The body is the message after the
+     * sequence header, before any padding or signature, the smallest size the limit can mean; it
+     * does not depend on the sequence number in the header.
+     */
+    public void checkRequestLimits(MessagePDU message) {
+        Chunk chunk = new ChunkFactory().create(false, conversation.isSymmetricEncryptionEnabled(),
+            conversation.isSymmetricSigningEnabled(), conversation.getSecurityPolicy(), conversation.getLimits(),
+            conversation.getLocalCertificate(), conversation.getRemoteCertificate()
+        );
+        if (chunk.getMaxBodySize() <= 0) {
+            // BaseEncryptionHandler refuses a send buffer without room for a body itself.
+            return;
+        }
+        long bodySize = (long) message.getLengthInBytes() - BaseEncryptionHandler.SECURE_MESSAGE_HEADER_SIZE
+            - chunk.getSecurityHeaderSize() - BaseEncryptionHandler.SEQUENCE_HEADER_SIZE;
+        long maxMessageSize = conversation.getMaxRequestMessageSize();
+        if (maxMessageSize > 0 && bodySize > maxMessageSize) {
+            throw new PlcRuntimeException("The request of " + bodySize + " bytes exceeds the negotiated"
+                + " maximum request size of " + maxMessageSize + " bytes (the smaller of the server's"
+                + " MaxMessageSize and encoding.max-message-size)");
+        }
+        long maxChunkCount = conversation.getMaxRequestChunkCount();
+        long chunkCount = (bodySize + chunk.getMaxBodySize() - 1) / chunk.getMaxBodySize();
+        if (maxChunkCount > 0 && chunkCount > maxChunkCount) {
+            throw new PlcRuntimeException("The request needs " + chunkCount + " chunks, more than the"
+                + " negotiated maximum request chunk count of " + maxChunkCount + " (the smaller of the"
+                + " server's MaxChunkCount and encoding.max-chunk-count)");
+        }
+    }
+
     public MessagePDU decodeMessage(MessagePDU message) {
         OpcuaProtocolLimits limits = conversation.getLimits();
         logger.debug("Decoding Message with Security policy {} and encoding limits {}", conversation.getSecurityPolicy(), limits);

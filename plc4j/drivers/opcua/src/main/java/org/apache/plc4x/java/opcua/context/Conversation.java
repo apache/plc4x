@@ -134,7 +134,14 @@ public class Conversation implements SecureChannelState {
     private final OpcuaDriverContext driverContext;
     private final OpcuaConfiguration configuration;
 
+    /**
+     * The chunk sizes negotiated in Hello/Acknowledge and the client's own limits on what it
+     * receives: the MaxMessageSize and MaxChunkCount of a response.
+     */
     private OpcuaProtocolLimits limits;
+    /** What the server accepts in a request, narrowed by its Acknowledge; 0 means no limit. */
+    private long maxRequestMessageSize;
+    private long maxRequestChunkCount;
 
     /** The frame decoded last, so the listeners it is offered to in turn share one decoding. */
     private final AtomicReference<DecodedFrame> lastDecoded = new AtomicReference<>();
@@ -196,6 +203,8 @@ public class Conversation implements SecureChannelState {
             (long) encodingLimits.getMaxMessageSize(),
             (long) encodingLimits.getMaxChunkCount()
         );
+        maxRequestMessageSize = limits.getMaxMessageSize();
+        maxRequestChunkCount = limits.getMaxChunkCount();
     }
 
     public CompletableFuture<OpcuaAcknowledgeResponse> requestHello() {
@@ -225,6 +234,8 @@ public class Conversation implements SecureChannelState {
                 }
                 OpcuaAcknowledgeResponse opcuaAcknowledgeResponse = (OpcuaAcknowledgeResponse) apu.getMessage();
                 OpcuaProtocolLimits ackLimits = opcuaAcknowledgeResponse.getLimits();
+                this.maxRequestMessageSize = stricterLimit(this.limits.getMaxMessageSize(), ackLimits.getMaxMessageSize());
+                this.maxRequestChunkCount = stricterLimit(this.limits.getMaxChunkCount(), ackLimits.getMaxChunkCount());
                 this.limits = negotiateLimits(this.limits, ackLimits);
                 future.complete(opcuaAcknowledgeResponse);
             });
@@ -238,25 +249,30 @@ public class Conversation implements SecureChannelState {
      * <ul>
      *   <li>our receive buffer does not exceed the server's send buffer,</li>
      *   <li>our send buffer does not exceed the server's receive buffer,</li>
-     *   <li>message size and chunk count negotiate down to the smaller of the two.</li>
+     *   <li>message size and chunk count stay the client's own.</li>
      * </ul>
-     * A value of 0 from the server means it sets no limit of its own (OPC UA Part 6, Hello and
-     * Acknowledge); it never lifts one of ours. The receive limits are what bound the memory a
-     * response may take up, and the server is the very party they protect against, so the
-     * Acknowledge, which arrives before anything is authenticated, can only narrow them.
-     * A send buffer the server sets to 0 stays 0: there is no way to send into it, and
-     * {@link BaseEncryptionHandler} refuses to encode a request for it.
+     * The MaxMessageSize and MaxChunkCount of the Acknowledge say what the server accepts in a
+     * request (OPC UA Part 6, Hello and Acknowledge); what the client accepts in a response is
+     * what it announced in its Hello. They bound the memory a response may take up, and the
+     * server is the very party they protect against, so the Acknowledge, which arrives before
+     * anything is authenticated, does not touch them. What the server accepts narrows what the
+     * client sends instead ({@link #getMaxRequestMessageSize()}). A send buffer the server sets to
+     * 0 stays 0: there is no way to send into it, and {@link BaseEncryptionHandler} refuses to
+     * encode a request for it.
      */
     static OpcuaProtocolLimits negotiateLimits(OpcuaProtocolLimits own, OpcuaProtocolLimits acknowledged) {
         return new OpcuaProtocolLimits(
             stricterLimit(own.getReceiveBufferSize(), acknowledged.getSendBufferSize()),
             Math.min(own.getSendBufferSize(), acknowledged.getReceiveBufferSize()),
-            stricterLimit(own.getMaxMessageSize(), acknowledged.getMaxMessageSize()),
-            stricterLimit(own.getMaxChunkCount(), acknowledged.getMaxChunkCount())
+            own.getMaxMessageSize(),
+            own.getMaxChunkCount()
         );
     }
 
-    /** The stricter of two limits of which 0 means "no limit". */
+    /**
+     * The stricter of two limits of which 0 means "no limit": a value of 0 from the server means it
+     * sets no limit of its own and never lifts one of ours.
+     */
     private static long stricterLimit(long own, long peer) {
         if (own == 0) {
             return peer;
@@ -442,13 +458,22 @@ public class Conversation implements SecureChannelState {
             null,
             null
         );
+        RootExtensionObject body = new RootExtensionObject(expandedNodeId, requestDefinition);
+        SecurityHeader securityHeaderValue = securityHeader.get();
+        try {
+            // Checked before the request takes a sequence number: one it took and never sent would
+            // leave a gap in the sequence the server checks.
+            encryptionHandler.checkRequestLimits(new OpcuaMessageRequest(FINAL, securityHeaderValue,
+                new ExtensiblePayload(new SequenceHeader(0, requestId), body)));
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
         ExtensiblePayload payload = new ExtensiblePayload(
             new SequenceHeader(tm.getSequenceSupplier().get(), requestId),
-            new RootExtensionObject(expandedNodeId, requestDefinition)
+            body
         );
 
         MemoryChunkStorage chunkStorage = new MemoryChunkStorage();
-        SecurityHeader securityHeaderValue = securityHeader.get();
         OpcuaMessageRequest request = new OpcuaMessageRequest(FINAL, securityHeaderValue, payload);
 
         logger.debug("Submitting Transaction to TransactionManager {}, security channel {}, token {}", requestId,
@@ -568,8 +593,8 @@ public class Conversation implements SecureChannelState {
         // or faulty server could stream an unbounded number of CONTINUE chunks (never sending a
         // FINAL), growing the in-memory buffer without bound until the client runs out of memory.
         // A limit of 0 means "no limit" per the OPC UA spec, so only enforce positive limits. It is
-        // only 0 here when the operator switched it off and the server set none either
-        // (negotiateLimits): an Acknowledge saying 0 does not lift the client's own limit.
+        // only 0 here when the operator switched it off: these are the client's own receive limits,
+        // which the Acknowledge does not change (negotiateLimits).
         if (limits != null) {
             long maxChunkCount = limits.getMaxChunkCount();
             if (maxChunkCount > 0 && storage.count() > maxChunkCount) {
@@ -633,6 +658,16 @@ public class Conversation implements SecureChannelState {
     @Override
     public OpcuaProtocolLimits getLimits() {
         return limits;
+    }
+
+    @Override
+    public long getMaxRequestMessageSize() {
+        return maxRequestMessageSize;
+    }
+
+    @Override
+    public long getMaxRequestChunkCount() {
+        return maxRequestChunkCount;
     }
 
     @Override
