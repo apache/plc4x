@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataIPv6PrefixLength) parse(ctx context.Context, read
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataIPv6PrefixLength"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataIPv6PrefixLength")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataIPv6PrefixLength")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

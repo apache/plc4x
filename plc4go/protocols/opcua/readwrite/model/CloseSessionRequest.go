@@ -274,6 +274,13 @@ func (m *_CloseSessionRequest) parse(ctx context.Context, readBuffer utils.ReadB
 	if pullErr := readBuffer.PullContext("CloseSessionRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CloseSessionRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CloseSessionRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

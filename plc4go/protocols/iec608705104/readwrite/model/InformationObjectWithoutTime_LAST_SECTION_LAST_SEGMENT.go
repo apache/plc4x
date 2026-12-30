@@ -361,6 +361,13 @@ func (m *_InformationObjectWithoutTime_LAST_SECTION_LAST_SEGMENT) parse(ctx cont
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_LAST_SECTION_LAST_SEGMENT"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_LAST_SECTION_LAST_SEGMENT")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_LAST_SECTION_LAST_SEGMENT")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

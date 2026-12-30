@@ -271,6 +271,13 @@ func (m *_InformationObjectWithoutTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBE
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

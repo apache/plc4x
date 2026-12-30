@@ -173,6 +173,13 @@ func (m *_SemanticVersionString) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("SemanticVersionString"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SemanticVersionString")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SemanticVersionString")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

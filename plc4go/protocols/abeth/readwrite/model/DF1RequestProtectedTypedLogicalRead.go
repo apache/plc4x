@@ -306,6 +306,13 @@ func (m *_DF1RequestProtectedTypedLogicalRead) parse(ctx context.Context, readBu
 	if pullErr := readBuffer.PullContext("DF1RequestProtectedTypedLogicalRead"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for DF1RequestProtectedTypedLogicalRead")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("DF1RequestProtectedTypedLogicalRead")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

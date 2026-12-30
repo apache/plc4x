@@ -280,6 +280,13 @@ func (m *_IdentifyReplyCommandSummary) parse(ctx context.Context, readBuffer uti
 	if pullErr := readBuffer.PullContext("IdentifyReplyCommandSummary"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for IdentifyReplyCommandSummary")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("IdentifyReplyCommandSummary")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

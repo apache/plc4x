@@ -324,6 +324,13 @@ func (m *_SearchResponse) parse(ctx context.Context, readBuffer utils.ReadBuffer
 	if pullErr := readBuffer.PullContext("SearchResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SearchResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SearchResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

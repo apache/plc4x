@@ -316,6 +316,13 @@ func (m *_DF1Command) parse(ctx context.Context, readBuffer utils.ReadBuffer) (_
 	if pullErr := readBuffer.PullContext("DF1Command"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for DF1Command")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("DF1Command")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

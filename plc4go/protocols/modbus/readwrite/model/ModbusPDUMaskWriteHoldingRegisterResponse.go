@@ -276,6 +276,13 @@ func (m *_ModbusPDUMaskWriteHoldingRegisterResponse) parse(ctx context.Context, 
 	if pullErr := readBuffer.PullContext("ModbusPDUMaskWriteHoldingRegisterResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ModbusPDUMaskWriteHoldingRegisterResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ModbusPDUMaskWriteHoldingRegisterResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

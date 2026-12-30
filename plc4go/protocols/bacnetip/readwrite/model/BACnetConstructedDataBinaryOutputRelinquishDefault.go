@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataBinaryOutputRelinquishDefault) parse(ctx context.
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataBinaryOutputRelinquishDefault"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataBinaryOutputRelinquishDefault")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataBinaryOutputRelinquishDefault")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

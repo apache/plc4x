@@ -468,6 +468,13 @@ func (m *_KnxNetIpMessage) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	if pullErr := readBuffer.PullContext("KnxNetIpMessage"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for KnxNetIpMessage")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("KnxNetIpMessage")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

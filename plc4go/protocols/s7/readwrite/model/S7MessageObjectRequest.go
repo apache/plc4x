@@ -304,6 +304,13 @@ func (m *_S7MessageObjectRequest) parse(ctx context.Context, readBuffer utils.Re
 	if pullErr := readBuffer.PullContext("S7MessageObjectRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for S7MessageObjectRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("S7MessageObjectRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

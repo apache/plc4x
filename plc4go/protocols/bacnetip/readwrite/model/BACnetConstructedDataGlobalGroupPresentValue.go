@@ -294,6 +294,13 @@ func (m *_BACnetConstructedDataGlobalGroupPresentValue) parse(ctx context.Contex
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataGlobalGroupPresentValue"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataGlobalGroupPresentValue")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataGlobalGroupPresentValue")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

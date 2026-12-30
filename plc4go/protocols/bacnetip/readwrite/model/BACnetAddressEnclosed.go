@@ -290,6 +290,13 @@ func (m *_BACnetAddressEnclosed) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("BACnetAddressEnclosed"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetAddressEnclosed")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetAddressEnclosed")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

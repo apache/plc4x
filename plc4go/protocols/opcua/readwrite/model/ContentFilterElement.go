@@ -259,6 +259,13 @@ func (m *_ContentFilterElement) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("ContentFilterElement"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ContentFilterElement")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ContentFilterElement")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

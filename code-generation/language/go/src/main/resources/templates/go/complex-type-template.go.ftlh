@@ -1152,6 +1152,13 @@ func (m *_${type.name}) parse(ctx context.Context, readBuffer utils.ReadBuffer<#
 	if pullErr := readBuffer.PullContext("${type.name}"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ${type.name}")<@emitImport import="github.com/apache/plc4x/plc4go/spi/errors" />
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("${type.name}")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 	<#if helper.requiresStartPos() || helper.requiresCurPos()>

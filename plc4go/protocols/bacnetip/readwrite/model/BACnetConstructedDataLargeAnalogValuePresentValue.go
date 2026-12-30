@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataLargeAnalogValuePresentValue) parse(ctx context.C
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataLargeAnalogValuePresentValue"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataLargeAnalogValuePresentValue")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataLargeAnalogValuePresentValue")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

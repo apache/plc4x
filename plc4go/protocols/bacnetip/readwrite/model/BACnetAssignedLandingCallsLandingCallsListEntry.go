@@ -255,6 +255,13 @@ func (m *_BACnetAssignedLandingCallsLandingCallsListEntry) parse(ctx context.Con
 	if pullErr := readBuffer.PullContext("BACnetAssignedLandingCallsLandingCallsListEntry"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetAssignedLandingCallsLandingCallsListEntry")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetAssignedLandingCallsLandingCallsListEntry")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

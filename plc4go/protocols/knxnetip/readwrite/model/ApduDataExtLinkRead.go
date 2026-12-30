@@ -202,6 +202,13 @@ func (m *_ApduDataExtLinkRead) parse(ctx context.Context, readBuffer utils.ReadB
 	if pullErr := readBuffer.PullContext("ApduDataExtLinkRead"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ApduDataExtLinkRead")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ApduDataExtLinkRead")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

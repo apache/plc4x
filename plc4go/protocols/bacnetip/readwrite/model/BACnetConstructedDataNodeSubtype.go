@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataNodeSubtype) parse(ctx context.Context, readBuffe
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataNodeSubtype"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataNodeSubtype")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataNodeSubtype")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

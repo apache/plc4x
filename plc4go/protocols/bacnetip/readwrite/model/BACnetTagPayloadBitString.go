@@ -240,6 +240,13 @@ func (m *_BACnetTagPayloadBitString) parse(ctx context.Context, readBuffer utils
 	if pullErr := readBuffer.PullContext("BACnetTagPayloadBitString"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetTagPayloadBitString")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetTagPayloadBitString")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -426,6 +426,13 @@ func (m *_BACnetEventParameterDoubleOutOfRange) parse(ctx context.Context, readB
 	if pullErr := readBuffer.PullContext("BACnetEventParameterDoubleOutOfRange"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetEventParameterDoubleOutOfRange")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetEventParameterDoubleOutOfRange")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

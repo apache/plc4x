@@ -294,6 +294,13 @@ func (m *_BACnetConstructedDataIPDNSServer) parse(ctx context.Context, readBuffe
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataIPDNSServer"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataIPDNSServer")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataIPDNSServer")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

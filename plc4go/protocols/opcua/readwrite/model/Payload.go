@@ -315,6 +315,13 @@ func (m *_Payload) parse(ctx context.Context, readBuffer utils.ReadBuffer, binar
 	if pullErr := readBuffer.PullContext("Payload"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Payload")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Payload")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

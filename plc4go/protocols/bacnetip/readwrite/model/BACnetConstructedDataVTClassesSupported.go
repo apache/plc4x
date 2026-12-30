@@ -240,6 +240,13 @@ func (m *_BACnetConstructedDataVTClassesSupported) parse(ctx context.Context, re
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataVTClassesSupported"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataVTClassesSupported")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataVTClassesSupported")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

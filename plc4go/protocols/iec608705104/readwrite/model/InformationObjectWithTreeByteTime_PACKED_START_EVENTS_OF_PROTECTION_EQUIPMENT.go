@@ -361,6 +361,13 @@ func (m *_InformationObjectWithTreeByteTime_PACKED_START_EVENTS_OF_PROTECTION_EQ
 	if pullErr := readBuffer.PullContext("InformationObjectWithTreeByteTime_PACKED_START_EVENTS_OF_PROTECTION_EQUIPMENT"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithTreeByteTime_PACKED_START_EVENTS_OF_PROTECTION_EQUIPMENT")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithTreeByteTime_PACKED_START_EVENTS_OF_PROTECTION_EQUIPMENT")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

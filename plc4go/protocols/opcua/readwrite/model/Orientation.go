@@ -202,6 +202,13 @@ func (m *_Orientation) parse(ctx context.Context, readBuffer utils.ReadBuffer, p
 	if pullErr := readBuffer.PullContext("Orientation"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Orientation")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Orientation")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

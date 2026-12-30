@@ -294,6 +294,13 @@ func (m *_BACnetConstructedDataExceptionSchedule) parse(ctx context.Context, rea
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataExceptionSchedule"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataExceptionSchedule")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataExceptionSchedule")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

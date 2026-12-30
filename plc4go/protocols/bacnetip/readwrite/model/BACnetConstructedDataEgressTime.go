@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataEgressTime) parse(ctx context.Context, readBuffer
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataEgressTime"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataEgressTime")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataEgressTime")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

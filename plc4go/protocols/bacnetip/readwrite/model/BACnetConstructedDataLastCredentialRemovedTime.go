@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataLastCredentialRemovedTime) parse(ctx context.Cont
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataLastCredentialRemovedTime"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataLastCredentialRemovedTime")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataLastCredentialRemovedTime")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -246,6 +246,13 @@ func (m *_BACnetFaultParameterFaultExtendedParametersEntryObjectidentifier) pars
 	if pullErr := readBuffer.PullContext("BACnetFaultParameterFaultExtendedParametersEntryObjectidentifier"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetFaultParameterFaultExtendedParametersEntryObjectidentifier")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetFaultParameterFaultExtendedParametersEntryObjectidentifier")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -173,6 +173,13 @@ func (m *_ApplicationInstanceCertificate) parse(ctx context.Context, readBuffer 
 	if pullErr := readBuffer.PullContext("ApplicationInstanceCertificate"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ApplicationInstanceCertificate")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ApplicationInstanceCertificate")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

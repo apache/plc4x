@@ -255,6 +255,13 @@ func (m *_BACnetNetworkSecurityPolicy) parse(ctx context.Context, readBuffer uti
 	if pullErr := readBuffer.PullContext("BACnetNetworkSecurityPolicy"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetNetworkSecurityPolicy")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetNetworkSecurityPolicy")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

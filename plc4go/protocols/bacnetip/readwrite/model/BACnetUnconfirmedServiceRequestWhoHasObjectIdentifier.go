@@ -246,6 +246,13 @@ func (m *_BACnetUnconfirmedServiceRequestWhoHasObjectIdentifier) parse(ctx conte
 	if pullErr := readBuffer.PullContext("BACnetUnconfirmedServiceRequestWhoHasObjectIdentifier"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetUnconfirmedServiceRequestWhoHasObjectIdentifier")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetUnconfirmedServiceRequestWhoHasObjectIdentifier")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

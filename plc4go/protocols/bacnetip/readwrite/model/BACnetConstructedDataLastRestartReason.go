@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataLastRestartReason) parse(ctx context.Context, rea
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataLastRestartReason"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataLastRestartReason")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataLastRestartReason")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

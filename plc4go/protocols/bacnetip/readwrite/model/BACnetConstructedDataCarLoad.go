@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataCarLoad) parse(ctx context.Context, readBuffer ut
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataCarLoad"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataCarLoad")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataCarLoad")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

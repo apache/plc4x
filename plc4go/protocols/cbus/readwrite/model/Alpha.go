@@ -204,6 +204,13 @@ func (m *_Alpha) parse(ctx context.Context, readBuffer utils.ReadBuffer) (__alph
 	if pullErr := readBuffer.PullContext("Alpha"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Alpha")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Alpha")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

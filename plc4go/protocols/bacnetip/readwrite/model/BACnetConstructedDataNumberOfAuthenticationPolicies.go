@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataNumberOfAuthenticationPolicies) parse(ctx context
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataNumberOfAuthenticationPolicies"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataNumberOfAuthenticationPolicies")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataNumberOfAuthenticationPolicies")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

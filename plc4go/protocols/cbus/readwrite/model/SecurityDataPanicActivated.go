@@ -198,6 +198,13 @@ func (m *_SecurityDataPanicActivated) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("SecurityDataPanicActivated"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SecurityDataPanicActivated")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SecurityDataPanicActivated")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

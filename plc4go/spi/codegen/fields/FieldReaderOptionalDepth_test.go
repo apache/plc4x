@@ -36,7 +36,6 @@ import (
 // depth stays raised. A message with enough absent optional complex fields (BACnet ReadPropertyMultiple results
 // without propertyArrayIndex, for one) runs into the nesting limit of 1024 and a valid message fails to parse.
 func TestReadOptionalField_anAbsentComplexFieldLeavesTheNestingDepthAsItWas(t *testing.T) {
-	t.Skip("fails until the fix lands: an absent optional complex field leaves its context pulled on the read buffer")
 	readBuffer := utils.NewReadBufferByteBased([]byte{0x00, 0x00})
 	absent := io.NewDataReaderComplexDefault(func(context.Context, utils.ReadBuffer) (uint8, error) {
 		return 0, utils.ParseAssertError{Message: "not this type"}

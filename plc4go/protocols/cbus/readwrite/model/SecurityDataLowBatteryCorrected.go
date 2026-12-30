@@ -198,6 +198,13 @@ func (m *_SecurityDataLowBatteryCorrected) parse(ctx context.Context, readBuffer
 	if pullErr := readBuffer.PullContext("SecurityDataLowBatteryCorrected"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SecurityDataLowBatteryCorrected")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SecurityDataLowBatteryCorrected")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -198,6 +198,13 @@ func (m *_SecurityDataGasAlarmRaised) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("SecurityDataGasAlarmRaised"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SecurityDataGasAlarmRaised")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SecurityDataGasAlarmRaised")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

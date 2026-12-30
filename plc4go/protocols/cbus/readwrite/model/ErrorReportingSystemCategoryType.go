@@ -316,6 +316,13 @@ func (m *_ErrorReportingSystemCategoryType) parse(ctx context.Context, readBuffe
 	if pullErr := readBuffer.PullContext("ErrorReportingSystemCategoryType"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ErrorReportingSystemCategoryType")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ErrorReportingSystemCategoryType")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

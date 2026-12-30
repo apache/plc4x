@@ -250,6 +250,13 @@ func (m *_FirmataCommandProtocolVersion) parse(ctx context.Context, readBuffer u
 	if pullErr := readBuffer.PullContext("FirmataCommandProtocolVersion"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for FirmataCommandProtocolVersion")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("FirmataCommandProtocolVersion")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -173,6 +173,13 @@ func (m *_Counter) parse(ctx context.Context, readBuffer utils.ReadBuffer) (__co
 	if pullErr := readBuffer.PullContext("Counter"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Counter")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Counter")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

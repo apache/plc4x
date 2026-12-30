@@ -237,6 +237,13 @@ func (m *_BACnetDoorValueTagged) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("BACnetDoorValueTagged"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetDoorValueTagged")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetDoorValueTagged")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

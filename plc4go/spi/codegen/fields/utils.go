@@ -19,7 +19,21 @@
 
 package fields
 
-import "context"
+import (
+	"context"
+
+	"github.com/apache/plc4x/plc4go/spi/codegen/io"
+	"github.com/apache/plc4x/plc4go/spi/utils"
+)
+
+// closeContextOnError closes the context logicalName when the reader that pulled it returns *err. Optional and
+// peek fields reset the position after a failed read and go on: without the close, the nesting depth of the read
+// buffer would stay raised by every such failed read, and enough of them would hit the nesting limit.
+func closeContextOnError(contextReader io.ContextReader, logicalName string, err *error, readerArgs ...utils.WithReaderArgs) {
+	if *err != nil {
+		_ = contextReader.CloseContext(logicalName, readerArgs...)
+	}
+}
 
 // EnsureType is used to convert from one (any,error) to (T, error)
 func EnsureType[T any](r any, err error) func(context.Context) (T, error) {

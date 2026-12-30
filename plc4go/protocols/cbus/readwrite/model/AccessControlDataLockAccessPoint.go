@@ -198,6 +198,13 @@ func (m *_AccessControlDataLockAccessPoint) parse(ctx context.Context, readBuffe
 	if pullErr := readBuffer.PullContext("AccessControlDataLockAccessPoint"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AccessControlDataLockAccessPoint")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AccessControlDataLockAccessPoint")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -277,6 +277,13 @@ func (m *_DeleteNodesRequest) parse(ctx context.Context, readBuffer utils.ReadBu
 	if pullErr := readBuffer.PullContext("DeleteNodesRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for DeleteNodesRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("DeleteNodesRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -257,6 +257,13 @@ func (m *_VariantExtensionObject) parse(ctx context.Context, readBuffer utils.Re
 	if pullErr := readBuffer.PullContext("VariantExtensionObject"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for VariantExtensionObject")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("VariantExtensionObject")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

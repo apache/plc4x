@@ -251,6 +251,13 @@ func (m *_UnsignedRationalNumber) parse(ctx context.Context, readBuffer utils.Re
 	if pullErr := readBuffer.PullContext("UnsignedRationalNumber"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for UnsignedRationalNumber")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("UnsignedRationalNumber")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

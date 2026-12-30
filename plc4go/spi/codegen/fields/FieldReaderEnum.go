@@ -50,6 +50,7 @@ func (f *FieldReaderEnum[T]) ReadEnumField(ctx context.Context, logicalName, inn
 		return dataReader.Read(ctx, innerName, readerArgs...)
 	}, dataReader, f.ExtractByteOrder(utils.UpcastReaderArgs(readerArgs...)...))
 	if err != nil {
+		_ = dataReader.CloseContext(logicalName, utils.WithRenderAsList(true))
 		return zero, errors.Wrap(err, "error parsing field")
 	}
 	if err := dataReader.CloseContext(logicalName, utils.WithRenderAsList(true)); err != nil {

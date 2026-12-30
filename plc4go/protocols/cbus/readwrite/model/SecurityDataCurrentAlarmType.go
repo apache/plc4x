@@ -198,6 +198,13 @@ func (m *_SecurityDataCurrentAlarmType) parse(ctx context.Context, readBuffer ut
 	if pullErr := readBuffer.PullContext("SecurityDataCurrentAlarmType"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SecurityDataCurrentAlarmType")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SecurityDataCurrentAlarmType")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -249,6 +249,13 @@ func (m *_CALDataGetStatus) parse(ctx context.Context, readBuffer utils.ReadBuff
 	if pullErr := readBuffer.PullContext("CALDataGetStatus"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CALDataGetStatus")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CALDataGetStatus")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -173,6 +173,13 @@ func (m *_ImagePNG) parse(ctx context.Context, readBuffer utils.ReadBuffer) (__i
 	if pullErr := readBuffer.PullContext("ImagePNG"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ImagePNG")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ImagePNG")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

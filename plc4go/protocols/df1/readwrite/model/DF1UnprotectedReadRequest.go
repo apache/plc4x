@@ -250,6 +250,13 @@ func (m *_DF1UnprotectedReadRequest) parse(ctx context.Context, readBuffer utils
 	if pullErr := readBuffer.PullContext("DF1UnprotectedReadRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for DF1UnprotectedReadRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("DF1UnprotectedReadRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -276,6 +276,13 @@ func (m *_BACnetEventSummariesList) parse(ctx context.Context, readBuffer utils.
 	if pullErr := readBuffer.PullContext("BACnetEventSummariesList"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetEventSummariesList")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetEventSummariesList")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

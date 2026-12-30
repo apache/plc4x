@@ -208,6 +208,13 @@ func (m *_UmasPDUPlcStatusRequest) parse(ctx context.Context, readBuffer utils.R
 	if pullErr := readBuffer.PullContext("UmasPDUPlcStatusRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for UmasPDUPlcStatusRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("UmasPDUPlcStatusRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

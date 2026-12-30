@@ -246,6 +246,13 @@ func (m *_BACnetChannelValueUnsigned) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("BACnetChannelValueUnsigned"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetChannelValueUnsigned")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetChannelValueUnsigned")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

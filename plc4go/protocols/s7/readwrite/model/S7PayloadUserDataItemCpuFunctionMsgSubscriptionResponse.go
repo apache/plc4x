@@ -210,6 +210,13 @@ func (m *_S7PayloadUserDataItemCpuFunctionMsgSubscriptionResponse) parse(ctx con
 	if pullErr := readBuffer.PullContext("S7PayloadUserDataItemCpuFunctionMsgSubscriptionResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for S7PayloadUserDataItemCpuFunctionMsgSubscriptionResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("S7PayloadUserDataItemCpuFunctionMsgSubscriptionResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

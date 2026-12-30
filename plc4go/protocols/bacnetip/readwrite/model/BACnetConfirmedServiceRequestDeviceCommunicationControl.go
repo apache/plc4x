@@ -314,6 +314,13 @@ func (m *_BACnetConfirmedServiceRequestDeviceCommunicationControl) parse(ctx con
 	if pullErr := readBuffer.PullContext("BACnetConfirmedServiceRequestDeviceCommunicationControl"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConfirmedServiceRequestDeviceCommunicationControl")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConfirmedServiceRequestDeviceCommunicationControl")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

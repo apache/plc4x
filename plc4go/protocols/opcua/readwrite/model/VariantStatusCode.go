@@ -257,6 +257,13 @@ func (m *_VariantStatusCode) parse(ctx context.Context, readBuffer utils.ReadBuf
 	if pullErr := readBuffer.PullContext("VariantStatusCode"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for VariantStatusCode")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("VariantStatusCode")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

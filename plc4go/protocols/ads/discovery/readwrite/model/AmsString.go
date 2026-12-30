@@ -211,6 +211,13 @@ func (m *_AmsString) parse(ctx context.Context, readBuffer utils.ReadBuffer) (__
 	if pullErr := readBuffer.PullContext("AmsString"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AmsString")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AmsString")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

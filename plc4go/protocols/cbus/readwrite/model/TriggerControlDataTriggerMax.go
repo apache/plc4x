@@ -198,6 +198,13 @@ func (m *_TriggerControlDataTriggerMax) parse(ctx context.Context, readBuffer ut
 	if pullErr := readBuffer.PullContext("TriggerControlDataTriggerMax"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for TriggerControlDataTriggerMax")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("TriggerControlDataTriggerMax")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -1792,6 +1792,12 @@ Bug Fixes
   the connection ran with a setting nobody asked for. An option the
   driver does not know is now reported with a warning.
 
+- plc4go: an optional field that was absent left the parser's nesting
+  depth raised, so a message with many absent optional fields (a
+  BACnet ReadPropertyMultiple answer with a thousand results without
+  an array index, for one) failed to parse with a nesting-depth error.
+  A failed parse inside an optional field now closes what it opened.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

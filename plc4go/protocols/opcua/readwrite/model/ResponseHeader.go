@@ -385,6 +385,13 @@ func (m *_ResponseHeader) parse(ctx context.Context, readBuffer utils.ReadBuffer
 	if pullErr := readBuffer.PullContext("ResponseHeader"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ResponseHeader")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ResponseHeader")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

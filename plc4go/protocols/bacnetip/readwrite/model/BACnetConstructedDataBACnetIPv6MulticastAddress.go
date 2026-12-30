@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataBACnetIPv6MulticastAddress) parse(ctx context.Con
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataBACnetIPv6MulticastAddress"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataBACnetIPv6MulticastAddress")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataBACnetIPv6MulticastAddress")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -251,6 +251,13 @@ func (m *_RootExtensionObject) parse(ctx context.Context, readBuffer utils.ReadB
 	if pullErr := readBuffer.PullContext("RootExtensionObject"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for RootExtensionObject")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("RootExtensionObject")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

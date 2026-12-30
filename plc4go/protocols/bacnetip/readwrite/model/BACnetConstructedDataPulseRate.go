@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataPulseRate) parse(ctx context.Context, readBuffer 
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataPulseRate"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataPulseRate")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataPulseRate")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

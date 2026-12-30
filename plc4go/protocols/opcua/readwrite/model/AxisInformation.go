@@ -364,6 +364,13 @@ func (m *_AxisInformation) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	if pullErr := readBuffer.PullContext("AxisInformation"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AxisInformation")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AxisInformation")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

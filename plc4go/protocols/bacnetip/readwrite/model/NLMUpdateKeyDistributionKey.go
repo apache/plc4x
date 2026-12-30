@@ -268,6 +268,13 @@ func (m *_NLMUpdateKeyDistributionKey) parse(ctx context.Context, readBuffer uti
 	if pullErr := readBuffer.PullContext("NLMUpdateKeyDistributionKey"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for NLMUpdateKeyDistributionKey")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("NLMUpdateKeyDistributionKey")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

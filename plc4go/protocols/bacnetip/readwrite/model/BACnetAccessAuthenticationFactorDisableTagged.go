@@ -273,6 +273,13 @@ func (m *_BACnetAccessAuthenticationFactorDisableTagged) parse(ctx context.Conte
 	if pullErr := readBuffer.PullContext("BACnetAccessAuthenticationFactorDisableTagged"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetAccessAuthenticationFactorDisableTagged")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetAccessAuthenticationFactorDisableTagged")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

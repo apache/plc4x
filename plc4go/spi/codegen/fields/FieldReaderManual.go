@@ -47,6 +47,7 @@ func (f *FieldReaderManual[T]) ReadManualField(ctx context.Context, logicalName 
 	}
 	v, err := f.SwitchParseByteOrderIfNecessary(ctx, parseSupplier, readBuffer, f.ExtractByteOrder(utils.UpcastReaderArgs(readerArgs...)...))
 	if err != nil {
+		_ = readBuffer.CloseContext(logicalName, utils.WithRenderAsList(true))
 		return zero, errors.Wrap(err, "error parsing field")
 	}
 	if err := readBuffer.CloseContext(logicalName, utils.WithRenderAsList(true)); err != nil {

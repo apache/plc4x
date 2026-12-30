@@ -255,6 +255,13 @@ func (m *_BACnetAddressBinding) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("BACnetAddressBinding"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetAddressBinding")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetAddressBinding")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

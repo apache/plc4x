@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataAnalogInputMaxPresValue) parse(ctx context.Contex
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataAnalogInputMaxPresValue"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataAnalogInputMaxPresValue")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataAnalogInputMaxPresValue")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

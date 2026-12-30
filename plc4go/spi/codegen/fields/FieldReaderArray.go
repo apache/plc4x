@@ -55,7 +55,7 @@ func NewFieldReaderArray[T any](log zerolog.Logger) *FieldReaderArray[T] {
 	}
 }
 
-func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName string, dataReader io.DataReader[T], count uint64, readerArgs ...utils.WithReaderArgs) ([]T, error) {
+func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName string, dataReader io.DataReader[T], count uint64, readerArgs ...utils.WithReaderArgs) (_ []T, err error) {
 	f.log.Debug().Str("logicalName", logicalName).Uint64("count", count).Msg("reading field")
 	if count == nullArrayCount {
 		// A count of -1 announces a null array (OPC UA sends one for an array that is not set);
@@ -78,6 +78,7 @@ func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName st
 	if err := dataReader.PullContext(logicalName, readerArgs...); err != nil {
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
+	defer closeContextOnError(dataReader, logicalName, &err, readerArgs...)
 	itemCount := int(max(0, count))
 	// Cap the initial allocation and grow by append: an element that consumes at
 	// least one bit makes an oversized forged count fail with a read error long
@@ -112,7 +113,7 @@ func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName st
 	return result, nil
 }
 
-func (f *FieldReaderArray[T]) ReadFieldLength(ctx context.Context, logicalName string, dataReader io.DataReader[T], length int, readerArgs ...utils.WithReaderArgs) ([]T, error) {
+func (f *FieldReaderArray[T]) ReadFieldLength(ctx context.Context, logicalName string, dataReader io.DataReader[T], length int, readerArgs ...utils.WithReaderArgs) (_ []T, err error) {
 	f.log.Debug().Str("logicalName", logicalName).Int("length", length).Msg("reading field")
 	// The elements end where the length says, so a length past the end of the input cannot be met: it
 	// fails here, before the first element, with the end of input its reads would run into.
@@ -126,6 +127,7 @@ func (f *FieldReaderArray[T]) ReadFieldLength(ctx context.Context, logicalName s
 	if err := dataReader.PullContext(logicalName, readerArgs...); err != nil {
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
+	defer closeContextOnError(dataReader, logicalName, &err, readerArgs...)
 	startPos := int(dataReader.GetPos())
 	var result = make([]T, 0)
 	numberOfElements := 0
@@ -153,13 +155,14 @@ func (f *FieldReaderArray[T]) ReadFieldLength(ctx context.Context, logicalName s
 	return result, nil
 }
 
-func (f *FieldReaderArray[T]) ReadFieldTerminated(ctx context.Context, logicalName string, dataReader io.DataReader[T], termination func() bool, readerArgs ...utils.WithReaderArgs) ([]T, error) {
+func (f *FieldReaderArray[T]) ReadFieldTerminated(ctx context.Context, logicalName string, dataReader io.DataReader[T], termination func() bool, readerArgs ...utils.WithReaderArgs) (_ []T, err error) {
 	f.log.Debug().Str("logicalName", logicalName).Msg("reading field")
 	// Ensure we have the render as list argument present
 	readerArgs = append(readerArgs, utils.WithRenderAsList(true))
 	if err := dataReader.PullContext(logicalName, readerArgs...); err != nil {
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
+	defer closeContextOnError(dataReader, logicalName, &err, readerArgs...)
 	var result = make([]T, 0)
 	progress := newProgressCheck(dataReader)
 	for !termination() {

@@ -269,6 +269,13 @@ func (m *_GenericAttributeValue) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("GenericAttributeValue"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for GenericAttributeValue")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("GenericAttributeValue")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

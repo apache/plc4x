@@ -253,6 +253,13 @@ func (m *_InformationObjectWithoutTime_PARAMETER_ACTIVATION) parse(ctx context.C
 	if pullErr := readBuffer.PullContext("InformationObjectWithoutTime_PARAMETER_ACTIVATION"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithoutTime_PARAMETER_ACTIVATION")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithoutTime_PARAMETER_ACTIVATION")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

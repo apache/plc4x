@@ -331,6 +331,13 @@ func (m *_ReadEventDetailsSorted) parse(ctx context.Context, readBuffer utils.Re
 	if pullErr := readBuffer.PullContext("ReadEventDetailsSorted"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ReadEventDetailsSorted")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ReadEventDetailsSorted")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

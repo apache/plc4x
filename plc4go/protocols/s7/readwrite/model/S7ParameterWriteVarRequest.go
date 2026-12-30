@@ -244,6 +244,13 @@ func (m *_S7ParameterWriteVarRequest) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("S7ParameterWriteVarRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for S7ParameterWriteVarRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("S7ParameterWriteVarRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -359,6 +359,13 @@ func (m *_HistoryReadValueId) parse(ctx context.Context, readBuffer utils.ReadBu
 	if pullErr := readBuffer.PullContext("HistoryReadValueId"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for HistoryReadValueId")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("HistoryReadValueId")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

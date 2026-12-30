@@ -252,6 +252,13 @@ func (m *_BACnetRejectReasonTagged) parse(ctx context.Context, readBuffer utils.
 	if pullErr := readBuffer.PullContext("BACnetRejectReasonTagged"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetRejectReasonTagged")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetRejectReasonTagged")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 	m.ActualLength = actualLength

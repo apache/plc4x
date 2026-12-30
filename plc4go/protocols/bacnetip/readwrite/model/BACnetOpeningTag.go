@@ -220,6 +220,13 @@ func (m *_BACnetOpeningTag) parse(ctx context.Context, readBuffer utils.ReadBuff
 	if pullErr := readBuffer.PullContext("BACnetOpeningTag"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetOpeningTag")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetOpeningTag")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -291,6 +291,13 @@ func (m *_SlmpWriteRequest) parse(ctx context.Context, readBuffer utils.ReadBuff
 	if pullErr := readBuffer.PullContext("SlmpWriteRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SlmpWriteRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SlmpWriteRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

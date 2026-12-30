@@ -250,6 +250,13 @@ func (m *_ApduDataOther) parse(ctx context.Context, readBuffer utils.ReadBuffer,
 	if pullErr := readBuffer.PullContext("ApduDataOther"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ApduDataOther")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ApduDataOther")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

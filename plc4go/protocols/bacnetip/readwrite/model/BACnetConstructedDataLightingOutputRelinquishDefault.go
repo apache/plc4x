@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataLightingOutputRelinquishDefault) parse(ctx contex
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataLightingOutputRelinquishDefault"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataLightingOutputRelinquishDefault")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataLightingOutputRelinquishDefault")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -293,6 +293,13 @@ func (m *_Alarm8MessageQueryType) parse(ctx context.Context, readBuffer utils.Re
 	if pullErr := readBuffer.PullContext("Alarm8MessageQueryType"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Alarm8MessageQueryType")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Alarm8MessageQueryType")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

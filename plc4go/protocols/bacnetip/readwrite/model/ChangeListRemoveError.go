@@ -286,6 +286,13 @@ func (m *_ChangeListRemoveError) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("ChangeListRemoveError"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ChangeListRemoveError")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ChangeListRemoveError")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

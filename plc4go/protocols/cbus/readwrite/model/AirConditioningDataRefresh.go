@@ -228,6 +228,13 @@ func (m *_AirConditioningDataRefresh) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("AirConditioningDataRefresh"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AirConditioningDataRefresh")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AirConditioningDataRefresh")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

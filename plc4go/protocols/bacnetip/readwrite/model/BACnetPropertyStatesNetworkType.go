@@ -246,6 +246,13 @@ func (m *_BACnetPropertyStatesNetworkType) parse(ctx context.Context, readBuffer
 	if pullErr := readBuffer.PullContext("BACnetPropertyStatesNetworkType"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetPropertyStatesNetworkType")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetPropertyStatesNetworkType")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

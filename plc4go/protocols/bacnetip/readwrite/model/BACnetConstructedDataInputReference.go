@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataInputReference) parse(ctx context.Context, readBu
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataInputReference"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataInputReference")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataInputReference")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

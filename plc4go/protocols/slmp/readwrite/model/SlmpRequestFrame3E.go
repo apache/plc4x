@@ -355,6 +355,13 @@ func (m *_SlmpRequestFrame3E) parse(ctx context.Context, readBuffer utils.ReadBu
 	if pullErr := readBuffer.PullContext("SlmpRequestFrame3E"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SlmpRequestFrame3E")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SlmpRequestFrame3E")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

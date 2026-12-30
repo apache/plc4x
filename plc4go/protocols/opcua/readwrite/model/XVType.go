@@ -251,6 +251,13 @@ func (m *_XVType) parse(ctx context.Context, readBuffer utils.ReadBuffer, parent
 	if pullErr := readBuffer.PullContext("XVType"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for XVType")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("XVType")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

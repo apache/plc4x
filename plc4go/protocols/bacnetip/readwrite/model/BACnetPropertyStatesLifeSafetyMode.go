@@ -246,6 +246,13 @@ func (m *_BACnetPropertyStatesLifeSafetyMode) parse(ctx context.Context, readBuf
 	if pullErr := readBuffer.PullContext("BACnetPropertyStatesLifeSafetyMode"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetPropertyStatesLifeSafetyMode")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetPropertyStatesLifeSafetyMode")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

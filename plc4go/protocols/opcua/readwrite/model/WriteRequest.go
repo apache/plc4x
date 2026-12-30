@@ -277,6 +277,13 @@ func (m *_WriteRequest) parse(ctx context.Context, readBuffer utils.ReadBuffer, 
 	if pullErr := readBuffer.PullContext("WriteRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for WriteRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("WriteRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

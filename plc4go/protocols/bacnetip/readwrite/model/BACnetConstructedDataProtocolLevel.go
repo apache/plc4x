@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataProtocolLevel) parse(ctx context.Context, readBuf
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataProtocolLevel"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataProtocolLevel")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataProtocolLevel")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

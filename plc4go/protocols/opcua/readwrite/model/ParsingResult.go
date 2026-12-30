@@ -303,6 +303,13 @@ func (m *_ParsingResult) parse(ctx context.Context, readBuffer utils.ReadBuffer,
 	if pullErr := readBuffer.PullContext("ParsingResult"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ParsingResult")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ParsingResult")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

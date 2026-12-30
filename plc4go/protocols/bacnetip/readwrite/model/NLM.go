@@ -538,6 +538,13 @@ func (m *_NLM) parse(ctx context.Context, readBuffer utils.ReadBuffer, apduLengt
 	if pullErr := readBuffer.PullContext("NLM"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for NLM")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("NLM")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

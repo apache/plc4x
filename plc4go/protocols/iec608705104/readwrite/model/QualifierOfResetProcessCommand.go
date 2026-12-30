@@ -205,6 +205,13 @@ func (m *_QualifierOfResetProcessCommand) parse(ctx context.Context, readBuffer 
 	if pullErr := readBuffer.PullContext("QualifierOfResetProcessCommand"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for QualifierOfResetProcessCommand")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("QualifierOfResetProcessCommand")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -259,6 +259,13 @@ func (m *_FirmataMessageAnalogIO) parse(ctx context.Context, readBuffer utils.Re
 	if pullErr := readBuffer.PullContext("FirmataMessageAnalogIO"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for FirmataMessageAnalogIO")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("FirmataMessageAnalogIO")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

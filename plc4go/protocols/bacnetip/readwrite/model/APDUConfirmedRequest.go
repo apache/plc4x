@@ -485,6 +485,13 @@ func (m *_APDUConfirmedRequest) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("APDUConfirmedRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for APDUConfirmedRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("APDUConfirmedRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

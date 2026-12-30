@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataIPv6ZoneIndex) parse(ctx context.Context, readBuf
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataIPv6ZoneIndex"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataIPv6ZoneIndex")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataIPv6ZoneIndex")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

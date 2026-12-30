@@ -294,6 +294,13 @@ func (m *_BACnetConstructedDataTags) parse(ctx context.Context, readBuffer utils
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataTags"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataTags")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataTags")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

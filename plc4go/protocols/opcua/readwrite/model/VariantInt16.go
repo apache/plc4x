@@ -254,6 +254,13 @@ func (m *_VariantInt16) parse(ctx context.Context, readBuffer utils.ReadBuffer, 
 	if pullErr := readBuffer.PullContext("VariantInt16"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for VariantInt16")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("VariantInt16")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

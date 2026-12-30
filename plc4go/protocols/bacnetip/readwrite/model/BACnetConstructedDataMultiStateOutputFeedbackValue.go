@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataMultiStateOutputFeedbackValue) parse(ctx context.
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataMultiStateOutputFeedbackValue"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataMultiStateOutputFeedbackValue")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataMultiStateOutputFeedbackValue")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

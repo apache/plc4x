@@ -375,6 +375,13 @@ func (m *_CBusCommand) parse(ctx context.Context, readBuffer utils.ReadBuffer, c
 	if pullErr := readBuffer.PullContext("CBusCommand"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CBusCommand")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CBusCommand")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

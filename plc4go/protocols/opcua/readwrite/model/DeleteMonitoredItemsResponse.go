@@ -303,6 +303,13 @@ func (m *_DeleteMonitoredItemsResponse) parse(ctx context.Context, readBuffer ut
 	if pullErr := readBuffer.PullContext("DeleteMonitoredItemsResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for DeleteMonitoredItemsResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("DeleteMonitoredItemsResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

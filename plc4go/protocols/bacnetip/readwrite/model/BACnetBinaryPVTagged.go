@@ -237,6 +237,13 @@ func (m *_BACnetBinaryPVTagged) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("BACnetBinaryPVTagged"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetBinaryPVTagged")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetBinaryPVTagged")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

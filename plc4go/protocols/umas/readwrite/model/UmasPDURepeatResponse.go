@@ -240,6 +240,13 @@ func (m *_UmasPDURepeatResponse) parse(ctx context.Context, readBuffer utils.Rea
 	if pullErr := readBuffer.PullContext("UmasPDURepeatResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for UmasPDURepeatResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("UmasPDURepeatResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

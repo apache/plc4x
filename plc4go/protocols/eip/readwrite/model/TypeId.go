@@ -308,6 +308,13 @@ func (m *_TypeId) parse(ctx context.Context, readBuffer utils.ReadBuffer) (__typ
 	if pullErr := readBuffer.PullContext("TypeId"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for TypeId")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("TypeId")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

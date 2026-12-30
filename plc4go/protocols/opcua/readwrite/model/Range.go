@@ -251,6 +251,13 @@ func (m *_Range) parse(ctx context.Context, readBuffer utils.ReadBuffer, parent 
 	if pullErr := readBuffer.PullContext("Range"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for Range")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("Range")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

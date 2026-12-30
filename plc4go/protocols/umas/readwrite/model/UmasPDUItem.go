@@ -843,6 +843,13 @@ func (m *_UmasPDUItem) parse(ctx context.Context, readBuffer utils.ReadBuffer, u
 	if pullErr := readBuffer.PullContext("UmasPDUItem"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for UmasPDUItem")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("UmasPDUItem")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

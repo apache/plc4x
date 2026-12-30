@@ -225,6 +225,13 @@ func (m *_NodeId) parse(ctx context.Context, readBuffer utils.ReadBuffer) (__nod
 	if pullErr := readBuffer.PullContext("NodeId"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for NodeId")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("NodeId")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

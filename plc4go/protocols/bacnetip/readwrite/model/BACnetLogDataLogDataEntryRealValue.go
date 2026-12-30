@@ -246,6 +246,13 @@ func (m *_BACnetLogDataLogDataEntryRealValue) parse(ctx context.Context, readBuf
 	if pullErr := readBuffer.PullContext("BACnetLogDataLogDataEntryRealValue"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetLogDataLogDataEntryRealValue")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetLogDataLogDataEntryRealValue")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

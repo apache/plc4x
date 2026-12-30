@@ -339,6 +339,13 @@ func (m *_ActivateSessionResponse) parse(ctx context.Context, readBuffer utils.R
 	if pullErr := readBuffer.PullContext("ActivateSessionResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ActivateSessionResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ActivateSessionResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

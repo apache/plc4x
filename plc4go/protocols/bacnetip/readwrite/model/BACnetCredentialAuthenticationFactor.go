@@ -255,6 +255,13 @@ func (m *_BACnetCredentialAuthenticationFactor) parse(ctx context.Context, readB
 	if pullErr := readBuffer.PullContext("BACnetCredentialAuthenticationFactor"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetCredentialAuthenticationFactor")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetCredentialAuthenticationFactor")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

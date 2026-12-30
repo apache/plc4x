@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataLastKeyServer) parse(ctx context.Context, readBuf
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataLastKeyServer"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataLastKeyServer")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataLastKeyServer")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

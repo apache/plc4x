@@ -307,6 +307,13 @@ func (m *_InformationObjectWithSevenByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT
 	if pullErr := readBuffer.PullContext("InformationObjectWithSevenByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for InformationObjectWithSevenByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("InformationObjectWithSevenByteTime_MEASURED_VALUE_SHORT_FLOATING_POINT_NUMBER")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -273,6 +273,13 @@ func (m *_BACnetConstructedDataDateTimeValueRelinquishDefault) parse(ctx context
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataDateTimeValueRelinquishDefault"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataDateTimeValueRelinquishDefault")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataDateTimeValueRelinquishDefault")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

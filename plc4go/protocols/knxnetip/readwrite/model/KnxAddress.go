@@ -236,6 +236,13 @@ func (m *_KnxAddress) parse(ctx context.Context, readBuffer utils.ReadBuffer) (_
 	if pullErr := readBuffer.PullContext("KnxAddress"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for KnxAddress")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("KnxAddress")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

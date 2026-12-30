@@ -313,6 +313,13 @@ func (m *_ReadRequest) parse(ctx context.Context, readBuffer utils.ReadBuffer, p
 	if pullErr := readBuffer.PullContext("ReadRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ReadRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ReadRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

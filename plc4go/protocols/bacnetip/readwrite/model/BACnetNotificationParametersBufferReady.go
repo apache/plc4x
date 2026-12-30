@@ -390,6 +390,13 @@ func (m *_BACnetNotificationParametersBufferReady) parse(ctx context.Context, re
 	if pullErr := readBuffer.PullContext("BACnetNotificationParametersBufferReady"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetNotificationParametersBufferReady")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetNotificationParametersBufferReady")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

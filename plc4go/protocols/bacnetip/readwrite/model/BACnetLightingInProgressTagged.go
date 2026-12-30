@@ -237,6 +237,13 @@ func (m *_BACnetLightingInProgressTagged) parse(ctx context.Context, readBuffer 
 	if pullErr := readBuffer.PullContext("BACnetLightingInProgressTagged"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetLightingInProgressTagged")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetLightingInProgressTagged")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

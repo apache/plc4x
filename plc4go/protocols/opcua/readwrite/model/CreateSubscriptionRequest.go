@@ -364,6 +364,13 @@ func (m *_CreateSubscriptionRequest) parse(ctx context.Context, readBuffer utils
 	if pullErr := readBuffer.PullContext("CreateSubscriptionRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CreateSubscriptionRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CreateSubscriptionRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

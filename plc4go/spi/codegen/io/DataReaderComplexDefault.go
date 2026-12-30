@@ -72,6 +72,11 @@ func (d *DataReaderComplexDefault[T]) ReadComplex(ctx context.Context, logicalNa
 	}
 	t, err := supplier(ctx, d.readBuffer)
 	if err != nil {
+		if logicalName != "" {
+			// Optional and peek fields go on after a failed read: the context has to be closed for the
+			// nesting depth of the read buffer to drop back.
+			_ = d.readBuffer.CloseContext(logicalName, readerArgs...)
+		}
 		return zero, errors.Wrap(err, "error getting value")
 	}
 	if logicalName != "" {

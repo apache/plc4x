@@ -198,6 +198,13 @@ func (m *_SecurityDataTamperOn) parse(ctx context.Context, readBuffer utils.Read
 	if pullErr := readBuffer.PullContext("SecurityDataTamperOn"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for SecurityDataTamperOn")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("SecurityDataTamperOn")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

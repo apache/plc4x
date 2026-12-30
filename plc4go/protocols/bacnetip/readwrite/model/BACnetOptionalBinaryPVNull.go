@@ -246,6 +246,13 @@ func (m *_BACnetOptionalBinaryPVNull) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("BACnetOptionalBinaryPVNull"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetOptionalBinaryPVNull")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetOptionalBinaryPVNull")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

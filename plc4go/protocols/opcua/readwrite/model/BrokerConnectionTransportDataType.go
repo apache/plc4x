@@ -287,6 +287,13 @@ func (m *_BrokerConnectionTransportDataType) parse(ctx context.Context, readBuff
 	if pullErr := readBuffer.PullContext("BrokerConnectionTransportDataType"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BrokerConnectionTransportDataType")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BrokerConnectionTransportDataType")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

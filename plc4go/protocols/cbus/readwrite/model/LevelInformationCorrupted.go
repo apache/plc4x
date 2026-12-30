@@ -284,6 +284,13 @@ func (m *_LevelInformationCorrupted) parse(ctx context.Context, readBuffer utils
 	if pullErr := readBuffer.PullContext("LevelInformationCorrupted"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for LevelInformationCorrupted")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("LevelInformationCorrupted")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

@@ -225,6 +225,13 @@ func (m *_ApplicationAddress1) parse(ctx context.Context, readBuffer utils.ReadB
 	if pullErr := readBuffer.PullContext("ApplicationAddress1"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ApplicationAddress1")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ApplicationAddress1")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

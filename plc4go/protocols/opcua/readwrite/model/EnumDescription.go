@@ -341,6 +341,13 @@ func (m *_EnumDescription) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	if pullErr := readBuffer.PullContext("EnumDescription"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for EnumDescription")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("EnumDescription")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

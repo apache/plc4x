@@ -269,6 +269,13 @@ func (m *_CancelResponse) parse(ctx context.Context, readBuffer utils.ReadBuffer
 	if pullErr := readBuffer.PullContext("CancelResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for CancelResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("CancelResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

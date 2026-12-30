@@ -206,6 +206,13 @@ func (m *_BACnetConstructedDataAccumulatorAll) parse(ctx context.Context, readBu
 	if pullErr := readBuffer.PullContext("BACnetConstructedDataAccumulatorAll"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for BACnetConstructedDataAccumulatorAll")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("BACnetConstructedDataAccumulatorAll")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

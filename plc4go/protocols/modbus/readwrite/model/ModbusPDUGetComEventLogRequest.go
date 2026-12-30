@@ -210,6 +210,13 @@ func (m *_ModbusPDUGetComEventLogRequest) parse(ctx context.Context, readBuffer 
 	if pullErr := readBuffer.PullContext("ModbusPDUGetComEventLogRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for ModbusPDUGetComEventLogRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("ModbusPDUGetComEventLogRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

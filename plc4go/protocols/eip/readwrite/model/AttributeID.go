@@ -250,6 +250,13 @@ func (m *_AttributeID) parse(ctx context.Context, readBuffer utils.ReadBuffer, p
 	if pullErr := readBuffer.PullContext("AttributeID"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for AttributeID")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("AttributeID")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

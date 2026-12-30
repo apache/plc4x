@@ -202,6 +202,13 @@ func (m *_LRawReq) parse(ctx context.Context, readBuffer utils.ReadBuffer, paren
 	if pullErr := readBuffer.PullContext("LRawReq"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for LRawReq")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("LRawReq")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

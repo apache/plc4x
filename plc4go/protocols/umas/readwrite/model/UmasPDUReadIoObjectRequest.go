@@ -241,6 +241,13 @@ func (m *_UmasPDUReadIoObjectRequest) parse(ctx context.Context, readBuffer util
 	if pullErr := readBuffer.PullContext("UmasPDUReadIoObjectRequest"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for UmasPDUReadIoObjectRequest")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("UmasPDUReadIoObjectRequest")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 

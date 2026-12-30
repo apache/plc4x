@@ -210,6 +210,13 @@ func (m *_NullListServicesResponse) parse(ctx context.Context, readBuffer utils.
 	if pullErr := readBuffer.PullContext("NullListServicesResponse"); pullErr != nil {
 		return nil, errors.Wrap(pullErr, "Error pulling for NullListServicesResponse")
 	}
+	defer func() {
+		// A failed parse closes its context as well: optional fields go on after it, and the nesting depth
+		// would otherwise stay raised by every absent one.
+		if err != nil {
+			_ = readBuffer.CloseContext("NullListServicesResponse")
+		}
+	}()
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
