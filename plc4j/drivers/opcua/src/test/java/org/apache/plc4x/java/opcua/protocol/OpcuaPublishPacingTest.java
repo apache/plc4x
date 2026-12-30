@@ -80,7 +80,7 @@ class OpcuaPublishPacingTest {
     @BeforeEach
     void setUp() {
         conversation = mock(Conversation.class);
-        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class))).thenAnswer(invocation -> {
+        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong())).thenAnswer(invocation -> {
             CompletableFuture<PublishResponse> answer = new CompletableFuture<>();
             answers.add(answer);
             return answer;
@@ -95,15 +95,15 @@ class OpcuaPublishPacingTest {
         pool.startPublishing(handle);
         pool.fill();
         pool.fill();
-        verify(conversation, times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
 
         answers.getFirst().completeExceptionally(new PlcProtocolException("Server returned error BadTimeout"));
         pool.fill();
-        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
 
         answers.get(1).complete(response(false));
         pool.fill();
-        verify(conversation, times(3)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(3)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
     }
 
     @Test
@@ -112,7 +112,7 @@ class OpcuaPublishPacingTest {
 
         answers.getFirst().complete(response(true));
 
-        verify(conversation, timeout(5000).times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, timeout(5000).times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
     }
 
     @Test
@@ -121,7 +121,7 @@ class OpcuaPublishPacingTest {
 
         answers.getFirst().complete(response(false));
 
-        verify(conversation, after(300).times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, after(300).times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
     }
 
     /**
@@ -130,7 +130,7 @@ class OpcuaPublishPacingTest {
      */
     @Test
     void aRequestThatCannotBeSentLeavesTheLoopRunning() {
-        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class)))
+        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong()))
             .thenThrow(new IllegalStateException("message too large"))
             .thenAnswer(invocation -> {
                 CompletableFuture<PublishResponse> answer = new CompletableFuture<>();
@@ -141,19 +141,19 @@ class OpcuaPublishPacingTest {
         assertDoesNotThrow(() -> pool.startPublishing(handle));
         pool.fill();
 
-        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         assertEquals(1, answers.size());
     }
 
     /** A request refused before it is sent frees its slot at once; filling it again must not spin. */
     @Test
     void aRequestRefusedAtOnceIsNotRetriedInTheSameFill() {
-        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class)))
+        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong()))
             .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("message too large")));
 
         pool.startPublishing(handle);
 
-        verify(conversation, times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         assertEquals(0, pool.outstanding());
     }
 
@@ -165,7 +165,7 @@ class OpcuaPublishPacingTest {
         handle.onConnectionLost();
         answers.getFirst().complete(response(true));
 
-        verify(conversation, after(300).times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, after(300).times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         assertEquals(0, pool.bound());
     }
 
@@ -176,7 +176,7 @@ class OpcuaPublishPacingTest {
         pool.startPublishing(other);
         pool.fill();
 
-        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(2)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         assertEquals(2, pool.outstanding());
     }
 
@@ -193,7 +193,7 @@ class OpcuaPublishPacingTest {
 
         pool.fill();
 
-        verify(conversation, times(4)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(4)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         assertEquals(1, pool.outstanding());
     }
 
@@ -204,7 +204,7 @@ class OpcuaPublishPacingTest {
         }
 
         verify(conversation, times(OpcuaPublishPool.MAX_OUTSTANDING_PUBLISH_REQUESTS))
-            .submit(any(PublishRequest.class), eq(PublishResponse.class));
+            .submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
     }
 
     /** The server holds a request up to the keep-alive of the slowest subscription. */
@@ -215,6 +215,9 @@ class OpcuaPublishPacingTest {
 
         verify(conversation).createRequestHeader(10_000L);
         verify(conversation).createRequestHeader(30_000L);
+        // The client waits as long as the server may hold the request (plus request-timeout-ms).
+        verify(conversation).submit(any(PublishRequest.class), eq(PublishResponse.class), eq(10_000L));
+        verify(conversation).submit(any(PublishRequest.class), eq(PublishResponse.class), eq(30_000L));
     }
 
     /** An unsubscribed subscription no longer counts towards the requests kept out. */
@@ -232,7 +235,7 @@ class OpcuaPublishPacingTest {
         pool.fill();
 
         assertEquals(1, pool.bound());
-        verify(conversation, times(3)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(3)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
     }
 
     /** Once its monitored items are created, a subscription publishes until it is stopped. */
@@ -242,14 +245,14 @@ class OpcuaPublishPacingTest {
         when(conversation.submit(any(CreateMonitoredItemsRequest.class), eq(CreateMonitoredItemsResponse.class)))
             .thenReturn(created);
         CompletableFuture<OpcuaSubscriptionHandle> started = handle.onSubscribeCreateMonitoredItemsRequest();
-        verify(conversation, never()).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, never()).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
 
         created.complete(new CreateMonitoredItemsResponse(null,
             List.of(new MonitoredItemCreateResult(new StatusCode(0L), 1L, 1000.0, 1L, null)), List.of()));
 
         assertEquals(handle, started.join());
         assertEquals(1, pool.bound());
-        verify(conversation, times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, times(1)).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         handle.onConnectionLost();
         assertEquals(0, pool.bound());
     }
@@ -271,7 +274,7 @@ class OpcuaPublishPacingTest {
 
         assertEquals(handle, started.join());
         assertEquals(0, pool.bound());
-        verify(conversation, never()).submit(any(PublishRequest.class), eq(PublishResponse.class));
+        verify(conversation, never()).submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong());
         verify(conversation, never()).createRequestHeader(anyLong());
     }
 

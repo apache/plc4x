@@ -154,11 +154,14 @@ public class OpcuaPublishPool {
     private void send() {
         CompletableFuture<PublishResponse> answer;
         try {
-            RequestHeader requestHeader = conversation.createRequestHeader(timeoutHint());
+            long timeoutHint = timeoutHint();
+            RequestHeader requestHeader = conversation.createRequestHeader(timeoutHint);
             List<SubscriptionAcknowledgement> acks = takeAcknowledgements();
             PublishRequest publishRequest = new PublishRequest(requestHeader, acks);
             LOGGER.trace("Sending publish request with {} acks", acks.size());
-            answer = conversation.submit(publishRequest, PublishResponse.class);
+            // The server may hold the request up to its timeout hint; the client waits that long
+            // plus request-timeout-ms, not request-timeout-ms alone.
+            answer = conversation.submit(publishRequest, PublishResponse.class, timeoutHint);
         } catch (RuntimeException e) {
             outstanding.decrementAndGet();
             // Not rethrown: an exception escaping a scheduled task would end that subscription's

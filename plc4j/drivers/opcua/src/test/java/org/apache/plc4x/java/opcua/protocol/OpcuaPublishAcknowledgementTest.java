@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -63,7 +64,7 @@ class OpcuaPublishAcknowledgementTest {
     @BeforeEach
     void setUp() {
         conversation = mock(Conversation.class);
-        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class))).thenAnswer(invocation ->
+        when(conversation.submit(any(PublishRequest.class), eq(PublishResponse.class), anyLong())).thenAnswer(invocation ->
             CompletableFuture.completedFuture(responses.isEmpty() ? response(List.of()) : responses.removeFirst()));
         PlcSubscriptionRequest request = mock(PlcSubscriptionRequest.class);
         when(request.getTagNames()).thenReturn(new LinkedHashSet<>(List.of("value-1")));
@@ -124,7 +125,7 @@ class OpcuaPublishAcknowledgementTest {
 
     private List<List<SubscriptionAcknowledgement>> sentAcknowledgements(int requests) {
         ArgumentCaptor<PublishRequest> captor = ArgumentCaptor.forClass(PublishRequest.class);
-        verify(conversation, times(requests)).submit(captor.capture(), eq(PublishResponse.class));
+        verify(conversation, times(requests)).submit(captor.capture(), eq(PublishResponse.class), anyLong());
         return captor.getAllValues().stream().map(PublishRequest::getSubscriptionAcknowledgements).toList();
     }
 

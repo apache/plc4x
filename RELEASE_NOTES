@@ -90,6 +90,14 @@ Bug Fixes
   to the connection, and each answer goes to the subscription
   it names.
 
+- plc4j OPC UA: a publish request waits for its answer as long
+  as the server may hold it (its timeout hint, ten publishing
+  intervals) plus request-timeout-ms. Before, it gave up after
+  request-timeout-ms alone, so with a publishing interval above
+  about 6 s an idle subscription's request timed out on the
+  client before the keep-alive answered it, and values the
+  server sent in a late answer were lost.
+
 - plc4j OPC UA: a connection whose transport is lost tells the
   listeners added with addEventListener (CONNECTION_LOST), as
   the other plc4j drivers do, and its subscriptions stop sending

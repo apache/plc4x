@@ -447,7 +447,23 @@ public class Conversation implements SecureChannelState {
      * current security context, and reassembles multi-chunk replies.
      */
     public <T extends ExtensionObjectDefinition, R extends ExtensionObjectDefinition> CompletableFuture<R> submit(T object, Class<R> replyType) {
-        return submit(object).thenApply(response -> {
+        return submit(object, replyType, 0L);
+    }
+
+    /**
+     * Sends a request the server may hold before it answers, as it holds a publish request until
+     * it has notifications or a keep-alive is due. The client waits for the answer as long as the
+     * server may hold the request, plus request-timeout-ms for the way there and back.
+     *
+     * @param heldMillis how long the server may hold the request, in milliseconds: its timeout hint
+     */
+    public <T extends ExtensionObjectDefinition, R extends ExtensionObjectDefinition> CompletableFuture<R> submit(T object, Class<R> replyType, long heldMillis) {
+        long timeoutMillis = configuration.getRequestTimeout() + Math.max(heldMillis, 0L);
+        if (timeoutMillis < 0) {
+            // A request timeout near Long.MAX_VALUE: wait as long as it says.
+            timeoutMillis = Long.MAX_VALUE;
+        }
+        return submit(object, timeoutMillis).thenApply(response -> {
             if (replyType.isInstance(response)) {
                 return replyType.cast(response);
             }
@@ -455,7 +471,7 @@ public class Conversation implements SecureChannelState {
         });
     }
 
-    private CompletableFuture<Object> submit(ExtensionObjectDefinition requestDefinition) {
+    private CompletableFuture<Object> submit(ExtensionObjectDefinition requestDefinition, long timeoutMillis) {
         Integer requestId = tm.getTransactionIdentifier();
 
         ExpandedNodeId expandedNodeId = new ExpandedNodeId(
@@ -561,7 +577,7 @@ public class Conversation implements SecureChannelState {
         );
         subRef.set(sub);
 
-        future.orTimeout(configuration.getRequestTimeout(), java.util.concurrent.TimeUnit.MILLISECONDS)
+        future.orTimeout(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
             .exceptionally(error -> {
                 if (error instanceof TimeoutException) {
                     unsubscribeQuietly(subRef);
