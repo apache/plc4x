@@ -1,0 +1,59 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// Connection options of the EtherNet/IP drivers: eip and logix.
+// Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
+
+// The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
+// PLC4Py have no EtherNet/IP driver.
+[languages plc4j plc4go]
+
+[options eip default-transport tcp
+    // The backplane and slot travel as the 'int 8' backPlane and slot of a CipUnconnectedRequest (eip.mspec).
+    [option 'backplane' int default '1' range '-128..127'
+        doc 'Without using routing information the backplane defaults to 1. This is overridden if communication-path is provided.'
+    ]
+    [option 'slot' int default '0' range '-128..127'
+        doc 'The slot within the backplane the CPU is located.'
+    ]
+    [option 'big-endian' boolean default 'true'
+        doc 'Configure if the connection should be set to transport data in Big-Endian format, or not.'
+    ]
+    // The serial number is the 'uint 16' connectionSerialNumber of the Forward_Open.
+    [option 'connection-serial-number' int default '0' range '0..65535' since '1.0.0'
+        doc 'Connection serial number to use in Forward_Open. CIP wants this unique per connection, so the default of 0 means ''pick a random one per connection''. Set it explicitly only when the exchange has to be reproducible, e.g. in recorded tests.'
+    ]
+    [option 'force-unconnected-operation' boolean default 'false' since '0.13.0'
+        doc 'Forces the driver to use unconnected requests.'
+    ]
+    [option 'request-timeout-ms' duration default '10000' range '1..'
+        doc 'Default timeout for all types of requests.'
+    ]
+    [option 'communication-path' string
+        doc 'The communication path allows for connection routing across multiple backplanes. It uses a common format found in Logix controllers.'
+            'It consists of pairs of values, each pair begins with either 1 (Backplane) or 2 (Ethernet), followed by a slot in the case of a backplane address, or if using Ethernet an ip address. e.g. [1,4,2,192.168.0.1,1,1] - Routes to the 4th slot in the first rack, which is an Ethernet module, it then connects to the address 192.168.0.1, then finds the module in slot 1.'
+    ]
+
+    [transport tcp port '44818']
+]
+
+// The same options as eip. A Logix controller always speaks little-endian, so both drivers ignore big-endian here.
+[options logix extends eip default-transport tcp
+    [transport tcp port '44818']
+]
