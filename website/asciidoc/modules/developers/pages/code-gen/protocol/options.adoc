@@ -19,7 +19,8 @@
 
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
 what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
-`eip.options`; the other protocols and languages still declare their options by hand. This page describes
+`eip.options`; S7 its Java and Go code from `s7.options`; the other protocols and languages still declare their
+options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -82,6 +83,7 @@ languages  := '[' 'languages' LANGUAGE+ ']'
 options    := '[' 'options' CODE ('extends' CODE)? ('default-transport' CODE)?
                   (presence | option | override | transport)* ']'
 presence   := '[' ('not-in' | 'only') LANGUAGE+ 'reason' STRING ']'
+            | '[' 'in' LANGUAGE 'default-transport' CODE 'reason' STRING ']'
 option     := '[' 'option' STRING type attribute* deviation* ']'
 type       := 'boolean' | 'int' | 'long' | 'double' | 'string' ('values' STRING+)? | 'file'
             | 'duration' | 'enum' NAME 'values' STRING+
@@ -109,8 +111,11 @@ One block per driver code (the protocol code of the connection string: `modbus-t
 * `default-transport` names the transport used when the connection string names none.
 * `[not-in <languages> reason '...']` or `[only <languages> reason '...']` says that a listed language does not
   have the driver at all (PLC4Py and PLC4C have no Modbus RTU or ASCII driver). Nothing is generated for it in
-  that language, and no option or transport of the block may name that language in a deviation. The default
-  transport has to be in every language that has the driver.
+  that language, and no option or transport of the block may name that language in a deviation.
+* `[in <language> default-transport <code> reason '...']` gives one language a default transport of its own (S7:
+  PLC4J connects through its `cotp` transport, PLC4Go speaks COTP inside the driver and connects over `tcp`). It
+  must be a transport of the block that the language has, and not the shared default. The shared default has to
+  be in every language that has the driver and has no default of its own.
 * `extends <code>` copies the options of another block, in their order. Transports are never inherited: which
   transports a driver supports is stated in each block, and so is which languages have it. An extending block may change the `doc` of an inherited
   option with `override` (Modbus RTU and ASCII explain the queueing in their request timeout); it cannot change
@@ -187,6 +192,7 @@ specification (<<open>>).
 Code that needs behaviour on top (Go's Modbus `ByteOrder`, which knows how to swap bytes) maps the generated
 value once, and a test proves that every value is mapped and nothing else is.
 
+[[transport-block]]
 === `transport`
 
 `[transport <code>]` says the driver supports a transport. `port` is the port used when the connection string
@@ -196,9 +202,11 @@ driver accepts for its unit tests, is not declared, and the default transport mu
 has the driver has.
 
 The options of a transport itself (`tcp.connect-timeout-ms`, `serial.baud-rate`) belong to the transport and are
-not repeated here. Options a driver adds under a prefix (S7's `cotp.remote-slot`, OPC UA's
-`encoding.receive-buffer-size` behind `@ComplexConfigurationParameter`) are not part of the format yet: the
-protocol that is migrated first with them adds them (<<open>>).
+not repeated here. Options a driver adds to a transport's configuration are written with the transport's code
+as prefix (S7's `cotp.remote-slot`): that is how a connection string names them, and no grammar is needed for
+it. A Java generator rule places them (<<generated-java>>); every other language reads them as driver options
+under the same name. OPC UA's `encoding.receive-buffer-size` (behind `@ComplexConfigurationParameter`, a group
+under a prefix that is not a transport) is not part of the format yet (<<open>>).
 
 The options shared by every driver (`allow-unsupported-transport`, the audit log's `log.*`) are declared by the
 SPI, not by a protocol, and stay out of these files.
@@ -320,6 +328,7 @@ checks that the `outputFlavor` is one the language output lists in `supportedOut
 If the plugin ever has to change, the smallest change would be to pass the `Protocol` object (or an input stream
 of the options file) to `generate`; that needs a build-tools release and is not needed for the pilot.
 
+[[generated-java]]
 === Generated Java
 
 The output flavor `configuration` of the Java language output. Each driver's classes go into the package the
@@ -339,7 +348,12 @@ of them (an `override`, a deviation, another language list):
   carries the list of values (`DEFAULT_PAYLOAD_BYTE_ORDER_VALUES`).
 * `<Code><Base>` for each transport, where `<Base>` is the simple name of the transport's configuration class
   (`ModbusTcpPskTlsTransportConfiguration extends PskTlsTransportConfiguration`), with `getDefaultPort()` from
-  `port`.
+  `port`. An option whose name starts with `<transport>.` for a transport the driver has in PLC4J becomes a
+  field of this class, under the name without the prefix (`cotp.remote-slot` is `remoteSlot` of
+  `S7CotpTransportConfiguration`), because `ConfigurationFactory` fills a transport's configuration with the
+  options under its prefix. The option `transportConfigurationBases` names a hand-written class the transport
+  configuration extends instead of the transport's own (S7: `AbstractS7CotpTransportConfiguration`, which
+  derives the TSAPs from rack, slot and device group and declares their getters as abstract).
 * `<Code>Transports`: the default transport code, the supported transport codes (plus `test`, which every Java
   driver accepts for its unit tests), the default ports, and the configuration class per transport code. The
   driver's `getDefaultTransportCode()`, `getSupportedTransportCodes()`, `defaultPorts()` and
@@ -348,7 +362,8 @@ of them (an `override`, a deviation, another language list):
 Because the annotations stay what they are, `ConfigurationFactory`, the runtime option metadata
 (`DriverBase.extractOptions`), the redaction of secrets, the unknown-option warning and the website table
 generation keep working unchanged: the regenerated Modbus website partials are byte-identical to the
-hand-written classes' ones. What changed in the Modbus driver: the hand-written configuration and transport
+hand-written classes' ones. Each field is initialized with its default, so a configuration created with `new`
+starts where `ConfigurationFactory` starts. What changed in the Modbus driver: the hand-written configuration and transport
 configuration classes are deleted, and `toString()` says `defaultUnitIdentifier` where it said `unitIdentifier`.
 
 === Generated Go
@@ -596,10 +611,15 @@ change-of-state subscription every 1000 ms without an option, PLC4Go has no Modb
 | |other default |`security-policy`: Java `Basic256Sha256`, Go `None`; `discovery`: Java `true`, Go `false`
 | |name matching |Go matches option names regardless of case
 
-|S7 |only Java |`cotp.local-device-group`, `cotp.remote-device-group` (Go hard-codes them);
-`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (no S7-H in Go); `read-timeout-ms`
-| |scope |`cotp.local-rack`, `cotp.local-slot`, `cotp.remote-rack`, `cotp.remote-slot`: a transport option in Java,
-a driver option in Go, same names
+|S7 |only Java |`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (no S7-H in Go; declared `not-in plc4go`).
+Go read neither device group nor `read-timeout-ms` before `s7.options`; it reads all three now
+| |behaves differently |`pdu-size`: Go derives the COTP TPDU size from it and asks for that size minus 16 bytes
+(declared `in plc4go`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
+default-transport`); ranges (`pdu-size` and the `max-amq-*` above 65535, `read-timeout-ms=0`) are refused by Go
+only, as for Modbus
+| |scope |`cotp.local-rack` and the other `cotp.*` options: a transport option in Java, a driver option in Go, same
+names. The COTP transport's own options (`cotp.local-tsap`, `cotp.remote-tsap`, `cotp.tpdu-size`, ...) are only
+in Java and belong to a transport specification
 
 |EtherNet/IP |aliases in Go |`bigEndian`, `forceUnconnectedOperation`, `communicationPath`, `connectionSerialNumber`
 (old camel-case names, which PLC4J never read): kept by hand in `Configuration.go` with a deprecation warning, the
@@ -642,9 +662,10 @@ Later, not part of the pilot:
 . *Docs availability column.* Generate the website tables from the specification (a small generator in
   `code-generation`) and add a column per language; until then the Java generator writes deviations into the
   description.
-. *Options under a prefix and old spellings.* S7 needs driver options under its transport's prefix
-  (`cotp.remote-slot`), OPC UA a group of options under a prefix (`encoding.*`), ADS the old camel-case names Go
-  still accepts (EtherNet/IP translates its four by hand until then). Each is added to the format, the parser and both generators by the protocol that is migrated with
+. *Options under a prefix and old spellings.* OPC UA needs a group of options under a prefix that is not a
+  transport (`encoding.*`), ADS the old camel-case names Go still accepts (EtherNet/IP translates its four by hand
+  until then; S7's options under its transport's prefix need no grammar, see <<transport-block>>). Each is added
+  to the format, the parser and both generators by the protocol that is migrated with
   it, so the format never describes what no generator does.
 . *Transport specifications.* The same format, one file per transport (`tcp.options`, `serial.options`), once
   two protocols are migrated; until then transports keep their Java configuration classes and Go its

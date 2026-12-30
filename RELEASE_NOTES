@@ -179,6 +179,12 @@ Incompatible changes
   every "=" after the first, and a host name with a hyphen
   (plc-1.local) is read whole (it was cut at the hyphen and the
   rest taken for an option).
+- plc4j S7: S7Configuration and S7CotpTransportConfiguration are
+  generated from s7.options, with the same names, options,
+  defaults and getters. Their fields are private (they were
+  protected), the transport configuration has setters, and the
+  driver also accepts the test transport every generated plc4j
+  driver accepts for unit tests.
 
 - plc4py Modbus: the options unit_identifier and byte_order are
   deprecated; they still work, with a warning, and the plc4j and
