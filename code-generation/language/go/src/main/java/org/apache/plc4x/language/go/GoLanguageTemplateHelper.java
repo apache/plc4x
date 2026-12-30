@@ -395,6 +395,19 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
         }
     }
 
+    /**
+     * @return true if the type is an enum (or an array of one) whose base type is a string.
+     */
+    public boolean isStringEnumTypeField(TypeReference typeReference) {
+        if (typeReference.isArrayTypeReference()) {
+            return isStringEnumTypeField(typeReference.asArrayTypeReference().orElseThrow().getElementTypeReference());
+        }
+        if (!typeReference.isEnumTypeReference()) {
+            return false;
+        }
+        return getEnumTypeDefinition(typeReference).getType().map(this::isStringTypeField).orElse(false);
+    }
+
     public boolean isNonComplexOrArrayElementNonComplex(TypeReference typeReference) {
         boolean isNotAnComplexTypeReference = !typeReference.isComplexTypeReference();
         boolean arrayTypeIsNotAnComplexTypeReference = !(
@@ -2026,7 +2039,8 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
                 // No explicit encoding was defined on the field. If it's a string field, default
                 // to UTF8 so the generated (de-)serializers don't fall back to zero-filling the
                 // allocated space (see WriteBufferByteBased.WriteString for the unmatched-encoding case).
-                if (isStringTypeField(field.getType())) {
+                // An enum field whose values are strings is written as one, so it gets the same default.
+                if (isStringTypeField(field.getType()) || isStringEnumTypeField(field.getType())) {
                     emitCodegenRequiredImports();
                     sb.append(", codegen.WithEncoding(\"UTF8\")");
                 }
