@@ -22,7 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.utils.EvaluationHelper;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -66,7 +66,7 @@ public abstract class BACnetSpecialEventPeriod implements Message {
 
     // Validation Field
     if(!((peekedTagHeader.getTagClass()) == (TagClass.CONTEXT_SPECIFIC_TAGS))) {
-      throw new ParseAssertException("Unknown validation error.");
+      throw new ParseValidationException("Unknown validation error.");
     }
 
     // Switch Field

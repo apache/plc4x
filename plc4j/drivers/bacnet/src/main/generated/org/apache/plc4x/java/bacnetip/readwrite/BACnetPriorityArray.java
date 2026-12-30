@@ -25,7 +25,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -262,7 +262,7 @@ public class BACnetPriorityArray implements Message {
 
     // Validation Field
     if(!(((arrayIndexArgument) != (null)) || ((StaticHelper.COUNT(data)) == (16)))) {
-      throw new ParseAssertException("Either indexed access or lenght 16 expected");
+      throw new ParseValidationException("Either indexed access or lenght 16 expected");
     }
 
     // Virtual Field: isIndexedAccess (doesn't parse anything, just makes the value available)

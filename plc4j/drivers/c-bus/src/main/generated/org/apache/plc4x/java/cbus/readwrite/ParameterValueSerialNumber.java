@@ -24,7 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -71,7 +71,7 @@ public class ParameterValueSerialNumber extends ParameterValue implements Messag
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Validation Field
     if(!((numBytes) >= (4))) {
-      throw new ParseAssertException("SerialNumber has exactly four bytes");
+      throw new ParseValidationException("SerialNumber has exactly four bytes");
     }
 
     // Simple Field: value

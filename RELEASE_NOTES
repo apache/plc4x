@@ -499,6 +499,17 @@ Bug Fixes
   return code, and per-request callbacks and timers are released
   when each exchange finishes.
 
+- plc4j ADS, BACnet, C-Bus: a failing validation in a message
+  ends the parse with a ParseValidationException again, as in
+  plc4go and plc4py, instead of making the enclosing optional
+  field read as absent. Only validations declared with
+  shouldFail=false still let the optional field give up. In
+  plc4j C-Bus this means a monitored SAL of an application the
+  driver does not implement yet (free usage 0x01-0x0F, room
+  control system 0x26, testing 0xFA, reserved ids) fails to
+  parse, as it does in plc4go, instead of arriving without its
+  SAL data.
+
 - plc4j Firmata: the driver advertises port 3030 as the default
   port of its tcp transport (defaultPorts), the port it connects
   to when the connection string names none, as plc4go does. It

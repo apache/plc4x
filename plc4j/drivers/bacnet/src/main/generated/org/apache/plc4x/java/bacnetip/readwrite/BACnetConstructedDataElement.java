@@ -23,7 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -128,7 +128,7 @@ public class BACnetConstructedDataElement implements Message {
 
     // Validation Field
     if(!((!(isContextTag)) || (((isContextTag) && ((peekedTagHeader.getLengthValueType()) != (0x7)))))) {
-      throw new ParseAssertException("unexpected closing tag");
+      throw new ParseValidationException("unexpected closing tag");
     }
 
     // Optional Field (conditional): applicationTag
@@ -142,7 +142,7 @@ public class BACnetConstructedDataElement implements Message {
 
     // Validation Field
     if(!(((((isApplicationTag) && ((applicationTag) != (null)))) || (((isContextTag) && ((contextTag) != (null))))) || (((isConstructedData) && ((constructedData) != (null)))))) {
-      throw new ParseAssertException("BACnetConstructedDataElement could not parse anything");
+      throw new ParseValidationException("BACnetConstructedDataElement could not parse anything");
     }
 
     readBuffer.popContext();

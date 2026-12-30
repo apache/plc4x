@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
 import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.EvaluationHelper;
@@ -83,7 +84,7 @@ public abstract class BACnetContextTag implements Message {
 
     // Validation Field
     if(!((header.getTagClass()) == (TagClass.CONTEXT_SPECIFIC_TAGS))) {
-      throw new ParseAssertException("should be a context tag");
+      throw new ParseValidationException("should be a context tag");
     }
 
     // Virtual Field: tagNumber (doesn't parse anything, just makes the value available)

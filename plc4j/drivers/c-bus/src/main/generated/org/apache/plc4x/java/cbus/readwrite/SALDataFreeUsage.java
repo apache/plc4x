@@ -22,7 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
 /**
@@ -48,7 +48,7 @@ public class SALDataFreeUsage extends SALData implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Validation Field
     if(!((1) == (2))) {
-      throw new ParseAssertException("FREE_USAGE Not yet implemented");
+      throw new ParseValidationException("FREE_USAGE Not yet implemented");
     }
 
     readBuffer.popContext();

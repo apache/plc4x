@@ -1929,7 +1929,10 @@ public abstract class BaseGenerator<T> {
         CodeBlock.Builder parseBlockBuilder = CodeBlock.builder();
         parseBlockBuilder.add("// Validation Field\n");
         parseBlockBuilder.beginControlFlow("if(!($L))", toParseExpression(typeDefinition, validationField, BOOL_TYPE_REFERENCE, validationField.getValidationExpression(), parserArguments));
-        parseBlockBuilder.addStatement("throw new $T($L)", ClassName.get("org.apache.plc4x.java.spi.fields.exceptions", "ParseAssertException"), validationField.getDescription().orElse("\"Unknown validation error.\""));
+        // A failing validation ends the parse; only one declared with shouldFail=false lets an enclosing
+        // optional field give up and rewind instead (FieldReaderOptional catches ParseAssertException only).
+        String exceptionName = validationField.shouldFail() ? "ParseValidationException" : "ParseAssertException";
+        parseBlockBuilder.addStatement("throw new $T($L)", ClassName.get("org.apache.plc4x.java.spi.fields.exceptions", exceptionName), validationField.getDescription().orElse("\"Unknown validation error.\""));
         parseBlockBuilder.endControlFlow();
         caseCodeBlocksParse.add(parseBlockBuilder.build());
 

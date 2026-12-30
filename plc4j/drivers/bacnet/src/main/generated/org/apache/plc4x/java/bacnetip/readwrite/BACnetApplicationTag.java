@@ -23,7 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.EvaluationHelper;
@@ -72,7 +72,7 @@ public abstract class BACnetApplicationTag implements Message {
 
     // Validation Field
     if(!((header.getTagClass()) == (TagClass.APPLICATION_TAGS))) {
-      throw new ParseAssertException("should be a application tag");
+      throw new ParseValidationException("should be a application tag");
     }
 
     // Virtual Field: actualTagNumber (doesn't parse anything, just makes the value available)

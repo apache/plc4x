@@ -24,7 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -251,7 +251,7 @@ public class BACnetTagPayloadUnsignedInteger implements Message {
 
     // Validation Field
     if(!((((((((((isUint8) && ((valueUint8) != (null)))) || (((isUint16) && ((valueUint16) != (null))))) || (((isUint24) && ((valueUint24) != (null))))) || (((isUint32) && ((valueUint32) != (null))))) || (((isUint40) && ((valueUint40) != (null))))) || (((isUint48) && ((valueUint48) != (null))))) || (((isUint56) && ((valueUint56) != (null))))) || (((isUint64) && ((valueUint64) != (null)))))) {
-      throw new ParseAssertException("unmapped or truncated integer length");
+      throw new ParseValidationException("unmapped or truncated integer length");
     }
 
     // Virtual Field: actualValue (doesn't parse anything, just makes the value available)

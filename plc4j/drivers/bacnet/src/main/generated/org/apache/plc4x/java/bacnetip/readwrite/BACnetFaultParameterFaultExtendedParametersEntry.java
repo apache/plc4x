@@ -22,7 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.utils.EvaluationHelper;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -77,7 +77,7 @@ public abstract class BACnetFaultParameterFaultExtendedParametersEntry implement
 
     // Validation Field
     if(!(((!(peekedIsContextTag))) || ((((peekedIsContextTag) && ((peekedTagHeader.getLengthValueType()) != (0x6))) && ((peekedTagHeader.getLengthValueType()) != (0x7)))))) {
-      throw new ParseAssertException("unexpected opening or closing tag");
+      throw new ParseValidationException("unexpected opening or closing tag");
     }
 
     // Switch Field

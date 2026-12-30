@@ -25,7 +25,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -138,7 +138,7 @@ public class BACnetConstructedDataEventMessageTexts extends BACnetConstructedDat
 
     // Validation Field
     if(!(((arrayIndexArgument) != (null)) || ((StaticHelper.COUNT(eventMessageTexts)) == (3)))) {
-      throw new ParseAssertException("eventMessageTexts should have exactly 3 values");
+      throw new ParseValidationException("eventMessageTexts should have exactly 3 values");
     }
 
     readBuffer.popContext();

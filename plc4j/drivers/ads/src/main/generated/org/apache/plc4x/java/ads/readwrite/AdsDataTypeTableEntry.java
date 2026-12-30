@@ -25,7 +25,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -504,7 +504,7 @@ public class AdsDataTypeTableEntry implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Validation Field
     if(!((maxDepth) > (0))) {
-      throw new ParseAssertException("maximum data type table nesting depth exceeded");
+      throw new ParseValidationException("maximum data type table nesting depth exceeded");
     }
 
     // Simple Field: entryLength

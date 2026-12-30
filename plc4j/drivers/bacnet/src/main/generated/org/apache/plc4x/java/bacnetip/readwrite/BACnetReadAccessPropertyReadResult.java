@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
 import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -90,7 +91,7 @@ public class BACnetReadAccessPropertyReadResult implements Message {
 
     // Validation Field
     if(!(((((peekedTagNumber) == (4)) && ((propertyValue) != (null)))) || ((peekedTagNumber) != (4)))) {
-      throw new ParseAssertException("failure parsing field 4");
+      throw new ParseValidationException("failure parsing field 4");
     }
 
     // Optional Field (conditional): propertyAccessError
@@ -98,7 +99,7 @@ public class BACnetReadAccessPropertyReadResult implements Message {
 
     // Validation Field
     if(!(((((peekedTagNumber) == (5)) && ((propertyAccessError) != (null)))) || ((peekedTagNumber) != (5)))) {
-      throw new ParseAssertException("failure parsing field 5");
+      throw new ParseValidationException("failure parsing field 5");
     }
 
     // Validation Field

@@ -21,7 +21,7 @@ import org.apache.plc4x.java.spi.buffers.api.ReadBuffer;
 import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
 /**
@@ -58,7 +58,7 @@ public class BACnetConstructedDataOptional extends BACnetConstructedData impleme
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Validation Field
     if(!((1) == (2))) {
-      throw new ParseAssertException("An property identified by OPTIONAL should never occur in the wild");
+      throw new ParseValidationException("An property identified by OPTIONAL should never occur in the wild");
     }
 
     readBuffer.popContext();

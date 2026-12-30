@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
 import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -184,7 +185,7 @@ public class BACnetWeekNDayTagged implements Message {
 
     // Validation Field
     if(!((header.getTagClass()) == (tagClass))) {
-      throw new ParseAssertException("tag class doesn't match");
+      throw new ParseValidationException("tag class doesn't match");
     }
 
     // Validation Field
@@ -194,7 +195,7 @@ public class BACnetWeekNDayTagged implements Message {
 
     // Validation Field
     if(!((header.getActualLength()) == (3))) {
-      throw new ParseAssertException("We should have at least 3 octets");
+      throw new ParseValidationException("We should have at least 3 octets");
     }
 
     // Simple Field: month

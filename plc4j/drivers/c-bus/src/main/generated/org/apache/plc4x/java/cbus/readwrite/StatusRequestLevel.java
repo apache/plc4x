@@ -24,7 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -81,7 +81,7 @@ public class StatusRequestLevel extends StatusRequest implements Message {
 
     // Validation Field
     if(!(((((((((startingGroupAddressLabel) == (0x00)) || ((startingGroupAddressLabel) == (0x20))) || ((startingGroupAddressLabel) == (0x40))) || ((startingGroupAddressLabel) == (0x60))) || ((startingGroupAddressLabel) == (0x80))) || ((startingGroupAddressLabel) == (0xA0))) || ((startingGroupAddressLabel) == (0xC0))) || ((startingGroupAddressLabel) == (0xE0)))) {
-      throw new ParseAssertException("invalid label");
+      throw new ParseValidationException("invalid label");
     }
 
     readBuffer.popContext();

@@ -22,7 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.utils.EvaluationHelper;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -47,12 +47,12 @@ public abstract class CBusMessage implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Validation Field
     if(!((requestContext) != (null))) {
-      throw new ParseAssertException("requestContext required");
+      throw new ParseValidationException("requestContext required");
     }
 
     // Validation Field
     if(!((cBusOptions) != (null))) {
-      throw new ParseAssertException("cBusOptions required");
+      throw new ParseValidationException("cBusOptions required");
     }
 
     // Switch Field

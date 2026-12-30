@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
 import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -60,12 +61,12 @@ public class BACnetOpeningTag implements Message {
 
     // Validation Field
     if(!((header.getTagClass()) == (TagClass.CONTEXT_SPECIFIC_TAGS))) {
-      throw new ParseAssertException("should be a context tag");
+      throw new ParseValidationException("should be a context tag");
     }
 
     // Validation Field
     if(!((header.getLengthValueType()) == (6))) {
-      throw new ParseAssertException("opening tag should have a value of 6");
+      throw new ParseValidationException("opening tag should have a value of 6");
     }
 
     readBuffer.popContext();

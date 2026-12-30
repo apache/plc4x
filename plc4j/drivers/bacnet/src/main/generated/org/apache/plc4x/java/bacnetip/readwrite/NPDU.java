@@ -24,7 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
-import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -187,7 +187,7 @@ public class NPDU implements Message {
 
     // Validation Field
     if(!(((((control.getDestinationSpecified()) && ((destinationNetworkAddress) != (null))) && ((destinationLength) != (null)))) || ((((!(control.getDestinationSpecified())) && ((destinationNetworkAddress) == (null))) && ((destinationLength) == (null)))))) {
-      throw new ParseAssertException("inconsistent control");
+      throw new ParseValidationException("inconsistent control");
     }
 
     // Array Field: destinationAddress
@@ -204,7 +204,7 @@ public class NPDU implements Message {
 
     // Validation Field
     if(!(((((control.getSourceSpecified()) && ((sourceNetworkAddress) != (null))) && ((sourceLength) != (null)))) || ((((!(control.getSourceSpecified())) && ((sourceNetworkAddress) == (null))) && ((sourceLength) == (null)))))) {
-      throw new ParseAssertException("inconsistent control");
+      throw new ParseValidationException("inconsistent control");
     }
 
     // Array Field: sourceAddress
@@ -227,7 +227,7 @@ public class NPDU implements Message {
 
     // Validation Field
     if(!(((nlm) != (null)) || ((apdu) != (null)))) {
-      throw new ParseAssertException("something is wrong here... apdu and nlm not set");
+      throw new ParseValidationException("something is wrong here... apdu and nlm not set");
     }
 
     readBuffer.popContext();
