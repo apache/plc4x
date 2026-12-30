@@ -31,7 +31,6 @@ import (
 // password. The driver manager and the connection cache log connection strings at debug level
 // after redacting them; the building key must not survive that.
 func Test_RedactConnectionString_removesTheBuildingKey(t *testing.T) {
-	t.Skip("fails until the fix lands: the redaction matches secrets by name and no pattern matches buildingKey")
 	redacted := options.RedactConnectionString("knxnet-ip://192.0.2.1:3671?buildingKey=0a1b2c3d")
 
 	assert.NotContains(t, redacted, "0a1b2c3d")

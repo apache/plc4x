@@ -591,6 +591,11 @@ func (m *Connection) DeviceReadProperty(ctx context.Context, targetAddress drive
 			sendResponse(nil, 0, err)
 			return
 		}
+		// A count of 0 is the KNX negative response: the property does not exist or cannot be read.
+		if propertyValueResponse.GetCount() == 0 {
+			sendResponse(nil, 0, errors.Errorf("device %s refused property read for object %d property %d (count 0)", KnxAddressToString(targetAddress), objectId, propertyId))
+			return
+		}
 
 		// Find out the type of the property
 		var objectType *driverModel.KnxInterfaceObjectType

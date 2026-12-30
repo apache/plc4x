@@ -528,12 +528,13 @@ func (m *Connection) getLocalAddress() (*net.UDPAddr, error) {
 }
 
 func (m *Connection) getNewSequenceCounter() uint8 {
-	sequenceCounter := atomic.AddInt32(&m.SequenceCounter, 1)
-	if sequenceCounter >= math.MaxUint8 {
-		atomic.StoreInt32(&m.SequenceCounter, -1)
-		sequenceCounter = -1
+	for {
+		current := atomic.LoadInt32(&m.SequenceCounter)
+		next := (current + 1) & math.MaxUint8
+		if atomic.CompareAndSwapInt32(&m.SequenceCounter, current, next) {
+			return uint8(next)
+		}
 	}
-	return uint8(sequenceCounter)
 }
 
 func (m *Connection) getNextCounter(targetAddress driverModel.KnxAddress) uint8 {

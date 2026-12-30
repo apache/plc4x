@@ -86,47 +86,49 @@ func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message
 }
 
 func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
-	// We need at least 6 bytes in order to know how big the packet is in total
-	if num, err := m.GetTransportInstance().GetNumBytesAvailableInBuffer(); (err == nil) && (num >= 6) {
-		m.log.Debug().Uint32("num", num).Msg("we got num readable bytes")
-		data, err := m.GetTransportInstance().PeekReadableBytes(ctx, 6)
-		if err != nil {
-			m.log.Warn().Err(err).Msg("error peeking")
-			// TODO: Possibly clean up ...
-			return nil, nil
-		}
-		// Get the size of the entire packet
-		packetSize := (uint32(data[4]) << 8) + uint32(data[5])
-		// A total length below the 6 byte KNXnet/IP header can never become
-		// parseable and would make the receive worker spin forever on the same
-		// unconsumed bytes, so treat it as a fatal framing error.
-		if packetSize < 6 {
-			return nil, transports.NewTransportError(transports.TransportErrorFatal,
-				errors.Errorf("invalid KNXnet/IP frame length %d (minimum 6)", packetSize))
-		}
-		if num < packetSize {
-			m.log.Trace().Uint32("num", num).Uint32("packetSize", packetSize).Msg("Not enough bytes. Got: num Need: packetSize")
-			return nil, nil
-		}
-		data, err = m.GetTransportInstance().Read(ctx, packetSize)
-		if err != nil {
-			m.log.Warn().Err(err).Msg("error reading")
-			// TODO: Possibly clean up ...
-			return nil, nil
-		}
-		ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
-		knxMessage, err := model.KnxNetIpMessageParse[model.KnxNetIpMessage](ctxForModel, data)
-		if err != nil {
-			m.log.Warn().Err(err).Msg("error parsing message")
-			// TODO: Possibly clean up ...
-			return nil, nil
-		}
-		return knxMessage, nil
-	} else if err != nil {
+	transportInstance := m.GetTransportInstance()
+	num, err := transportInstance.GetNumBytesAvailableInBuffer()
+	if err != nil {
 		m.log.Warn().Err(err).Msg("Got error reading")
 		return nil, nil
 	}
-	return nil, nil
+	if num == 0 {
+		return nil, nil
+	}
+	m.log.Debug().Uint32("num", num).Msg("we got num readable bytes")
+	// Over UDP each datagram is a complete frame: consume it whole so a malformed or padded
+	// datagram cannot wedge the buffer and block later datagrams.
+	datagram, err := transportInstance.Read(ctx, num)
+	if err != nil {
+		m.log.Warn().Err(err).Msg("error reading")
+		return nil, nil
+	}
+	if len(datagram) < 6 {
+		m.log.Warn().Int("size", len(datagram)).Msg("dropping a datagram shorter than the 6 byte KNXnet/IP header")
+		return nil, nil
+	}
+	// Get the size of the entire packet
+	packetSize := (uint32(datagram[4]) << 8) + uint32(datagram[5])
+	if packetSize < 6 || packetSize > num {
+		m.log.Warn().
+			Uint32("packetSize", packetSize).
+			Uint32("size", num).
+			Msg("dropping a datagram whose KNXnet/IP length does not fit it")
+		return nil, nil
+	}
+	if packetSize < num {
+		m.log.Debug().
+			Uint32("packetSize", packetSize).
+			Uint32("size", num).
+			Msg("dropping the bytes after the KNXnet/IP message in a datagram")
+	}
+	ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
+	knxMessage, err := model.KnxNetIpMessageParse[model.KnxNetIpMessage](ctxForModel, datagram[:packetSize])
+	if err != nil {
+		m.log.Warn().Err(err).Msg("error parsing message")
+		return nil, nil
+	}
+	return knxMessage, nil
 }
 
 func CustomMessageHandling(localLog zerolog.Logger) _default.CustomMessageHandler {

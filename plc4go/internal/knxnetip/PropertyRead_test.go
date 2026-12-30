@@ -35,7 +35,6 @@ import (
 // PropertyValue_Response whose count is 0 (KNX 3/5/2: the negative response). That is not a value
 // of no bytes: the read is reported as failed.
 func Test_DeviceReadProperty_aResponseWithCountZeroIsNotOk(t *testing.T) {
-	t.Skip("fails until the fix lands: DeviceReadProperty never looks at the count of the PropertyValue_Response and decodes its empty data as the value")
 	gateway := newFakeKnxGateway(t, newFakeSystemBDevice(driverModel.NewKnxAddress(1, 1, 5), nil))
 	connection := connectToFakeGateway(t, t.Context(), gateway)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

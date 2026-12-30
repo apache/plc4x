@@ -32,7 +32,6 @@ import (
 // gateway acknowledges by sequence counter, and takes a repeated one for a repetition.
 // The overlap needs callers to cross the wrap at the same moment, so it is tried many times.
 func Test_getNewSequenceCounter_concurrentCallersGetDistinctCountersAcrossTheWrap(t *testing.T) {
-	t.Skip("fails until the fix lands: getNewSequenceCounter wraps with a separate Store after the Add, so callers crossing 255 together get the same counter")
 	const callers = 64
 	for round := range 300000 {
 		connection := &Connection{}

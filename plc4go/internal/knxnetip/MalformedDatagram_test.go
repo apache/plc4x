@@ -36,7 +36,6 @@ import (
 // in the buffer waiting for "the rest" never sees another reply. The BACnet codec drops such a
 // datagram (TestNativeBacnetRead_SurvivesMalformedDatagrams); this is the same over KNXnet/IP.
 func Test_Connection_survivesMalformedDatagrams(t *testing.T) {
-	t.Skip("fails until the fix lands: MessageCodec.Receive returns without consuming a datagram shorter than 6 bytes, shorter than its total length, or with bytes after it, and then never reads another one")
 	valid, err := driverModel.NewConnectionStateResponse(0x7f, driverModel.Status_NO_ERROR).Serialize()
 	require.NoError(t, err)
 	for _, tc := range []struct {

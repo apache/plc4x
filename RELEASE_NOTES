@@ -505,6 +505,15 @@ Bug Fixes
 - plc4go SPI: connection-string redaction now also redacts
   building-key and buildingKey (and camelCase pskKey), so KNXnet/IP
   building keys do not appear in clear in debug logs.
+- plc4go KNXnet/IP: the UDP message codec consumes each datagram
+  whole and drops short, truncated or trailing-byte datagrams
+  instead of leaving them unconsumed and blocking subsequent reads.
+- plc4go KNXnet/IP: DeviceReadProperty reports a PropertyValue
+  response with count 0 as an error instead of decoding its empty
+  payload as a valid value.
+- plc4go KNXnet/IP: tunneling sequence counters wrap atomically
+  across 255, so concurrent requests no longer receive duplicate
+  counters.
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.
