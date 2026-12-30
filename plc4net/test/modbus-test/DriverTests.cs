@@ -40,6 +40,8 @@ namespace org.apache.plc4net.drivers.modbus.test
 
             public string TransportName => "Recording test transport";
 
+            public IReadOnlyCollection<string> OptionNames => _inner.OptionNames;
+
             public ITransportConfiguration CreateConfiguration(IReadOnlyDictionary<string, string> parameters)
                 => _inner.CreateConfiguration(parameters);
 
@@ -109,6 +111,60 @@ namespace org.apache.plc4net.drivers.modbus.test
             Assert.IsType<ModbusTcpDriver>(PlcDriverManager.Instance.GetDriverByCode("modbus-tcp"));
             Assert.IsType<ModbusRtuDriver>(PlcDriverManager.Instance.GetDriverByCode("modbus-rtu"));
             Assert.IsType<ModbusAsciiDriver>(PlcDriverManager.Instance.GetDriverByCode("modbus-ascii"));
+        }
+
+        /// <summary>Keeps the warnings that were logged.</summary>
+        private sealed class WarningLogger : Microsoft.Extensions.Logging.ILogger
+        {
+            public List<string> Warnings { get; } = new();
+
+            public System.IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+            public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel,
+                Microsoft.Extensions.Logging.EventId eventId, TState state, System.Exception? exception,
+                System.Func<TState, System.Exception?, string> formatter)
+            {
+                if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+                {
+                    Warnings.Add(formatter(state, exception));
+                }
+            }
+        }
+
+        [Fact]
+        public void An_option_the_driver_does_not_read_is_reported_and_has_no_effect()
+        {
+            // unit-identifier is a name plc4net read before it took its options from modbus.options; plc4j
+            // never had it. plc4go warns about it, and so does plc4net now, instead of ignoring it in silence.
+            var (manager, _) = NewManager();
+            var logger = new WarningLogger();
+            var driver = new ModbusTcpDriver(manager) { Logger = logger };
+
+            using var connection = driver.Connect(
+                "modbus-tcp:test://device?allow-unsupported-transport=true&unit-identifier=5&test.receive-buffer-size=4096");
+
+            Assert.Equal((byte)1, Assert.IsType<ModbusTcpConnection>(connection).UnitIdentifier);
+            Assert.Equal(new[]
+            {
+                "Connection string option unit-identifier is not known to driver modbus-tcp and is ignored"
+            }, logger.Warnings);
+        }
+
+        [Fact]
+        public void Every_option_of_modbus_options_is_read_and_none_is_reported()
+        {
+            var (manager, _) = NewManager();
+            var logger = new WarningLogger();
+            var driver = new ModbusTcpDriver(manager) { Logger = logger };
+
+            using var connection = driver.Connect(
+                "modbus-tcp:test://device?allow-unsupported-transport=true&request-timeout-ms=100" +
+                "&default-unit-identifier=2&ping-address=coil:1&default-payload-byte-order=LITTLE_ENDIAN" +
+                "&max-coils-per-request=100&max-registers-per-request=100&single-coil-write=true");
+
+            Assert.Empty(logger.Warnings);
         }
 
         [Fact]

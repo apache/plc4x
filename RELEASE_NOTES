@@ -5,6 +5,19 @@
 New Features
 ------------
 
+- plc4net: a connection-string option that neither the driver
+  reads nor the transport in use declares is reported with a
+  warning, as in plc4go and plc4j ("Connection string option
+  unit-identifier is not known to driver modbus-tcp and is
+  ignored", with a suggestion when a known option is close; an
+  option of another transport is named as such). It was ignored
+  without a word, so a misspelt or old name, such as
+  unit-identifier for default-unit-identifier, left the default
+  in place. An option given twice is reported as not unique. The
+  warnings go to the new DriverBase.Logger, which a connection
+  the driver opens also logs to unless it has a logger of its
+  own.
+
 - plc4go ADS: a discovered device's attributes carry the names
   plc4j gives them: host-name, twin-cat-version, fingerprint.
   The camelCase names used before (hostName, twinCatVersion)

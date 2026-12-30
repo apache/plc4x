@@ -656,11 +656,12 @@ Later, not part of the pilot:
 . *PLC4Net Modbus.* It pings `holding-register:1:INT` instead of `4x00001:BOOL` (declared with `in plc4net`)
   because it cannot read a holding register as `BOOL` yet; it has no `tls-psk` transport. It cuts
   `max-*-per-request` to the protocol ceiling as PLC4Go does, but without the warning: a PLC4Net connection gets
-  its logger only after it is opened. It does not report unknown options yet (its transports read unprefixed options that nothing declares, so a
-  warning would also hit `baud-rate` or `connect-timeout`): a misspelt or old option name such as
-  `unit-identifier` is ignored without a word. Its `ConnectionString`, shared by every PLC4Net driver, matches
-  option names regardless of case, reads a bare `?single-coil-write` as `true` (PLC4Go reads it as empty, so the
-  default) and keeps the last of a repeated option (PLC4J and PLC4Go the first). `subscription-polling-interval-ms` is
+  its logger only after it is opened. Like PLC4Go it warns about every option that neither the driver reads nor
+  the transport in use declares (`ITransport.OptionNames`; its transports read their options under the
+  transport's code as prefix, with PLC4J's and PLC4Go's names), so an old name such as `unit-identifier` is
+  reported, and its `ConnectionString`, shared by every PLC4Net driver, reads options as PLC4Go does: names
+  match in their own case, a bare `?single-coil-write` is empty, so the default, and of a repeated option the
+  first counts. `subscription-polling-interval-ms` is
   read by hand, as it is in the S7 and SLMP drivers. A request to a unit identifier outside 1 to 247 over RTU or
   ASCII is refused, although the option accepts 0 to 255.
 . *PLC4C Modbus.* Every option is declared `not-in plc4c`: `plc4c_system_connect` passes no options to a

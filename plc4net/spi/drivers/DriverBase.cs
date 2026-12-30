@@ -21,6 +21,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using org.apache.plc4net.api;
 using org.apache.plc4net.api.authentication;
 using org.apache.plc4net.exceptions;
@@ -44,6 +46,19 @@ namespace org.apache.plc4net.spi.drivers
         protected DriverBase(ITransportManager transportManager)
         {
             _transportManager = transportManager ?? throw new ArgumentNullException(nameof(transportManager));
+        }
+
+        private ILogger _logger = NullLogger.Instance;
+
+        /// <summary>
+        /// Where the driver logs what it finds while it connects, such as an option nothing reads. A connection
+        /// it opens logs here too, unless it was given a logger of its own. Defaults to
+        /// <c>NullLogger.Instance</c>.
+        /// </summary>
+        public ILogger Logger
+        {
+            get => _logger;
+            set => _logger = value ?? NullLogger.Instance;
         }
 
         protected void RegisterTransport(ITransport transport)
@@ -147,6 +162,11 @@ namespace org.apache.plc4net.spi.drivers
                 }
                 throw;
             }
+            finally
+            {
+                ReportUnknownOptions(parsed, transport);
+            }
+            AdoptLogger(connection);
 
             // Establish the protocol-level session. Construction above only records
             // configuration; anything that talks to the device happens here, so that a
@@ -244,6 +264,11 @@ namespace org.apache.plc4net.spi.drivers
                 catch { }
                 throw;
             }
+            finally
+            {
+                ReportUnknownOptions(parsed, transport);
+            }
+            AdoptLogger(connection);
 
             try
             {
@@ -273,8 +298,30 @@ namespace org.apache.plc4net.spi.drivers
             return connection;
         }
 
+        // The driver has read its options once CreateConnection returns (a connection reads them in its
+        // constructor), and the transport declares its own. Reported also when the driver refused a value, as
+        // plc4go reports in a deferred call.
+        private void ReportUnknownOptions(ConnectionString parsed, ITransport transport)
+        {
+            var transports = _transportManager.GetTransportCodes()
+                .Select(code => _transportManager.GetTransport(code))
+                .Where(registered => registered != null)
+                .Select(registered => registered!);
+            UnknownOptionReporter.Report(Logger, parsed, ProtocolCode, transport, transports);
+        }
+
+        private void AdoptLogger(ConnectionBase connection)
+        {
+            if (connection.Logger is NullLogger)
+            {
+                connection.Logger = Logger;
+            }
+        }
+
         private string ResolveTransportCode(ConnectionString parsed)
         {
+            // plc4j declares it for every driver (ConnectionControlConfiguration), so it is never unknown.
+            parsed.MarkRead("allow-unsupported-transport");
             if (!string.IsNullOrWhiteSpace(parsed.TransportCode))
             {
                 var requested = parsed.TransportCode;
