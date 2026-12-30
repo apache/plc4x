@@ -69,7 +69,7 @@ Why brackets and not YAML: contributors to PLC4X already read and write the mspe
 syntax beside it needs no new conventions, and its parser needs no new dependency (the generators run inside the
 Maven build, where a YAML library would be one more artifact to converge, and YAML's implicit typing turns `no`,
 `on` and `0x0F` into things nobody wrote). The grammar is a handful of keywords with positional attributes, so a
-hand-written tokenizer and recursive-descent parser of about two hundred lines covers it, in Java for the
+hand-written tokenizer and recursive-descent parser covers it (with its semantic checks about 850 lines), in Java for the
 generators and, if a test ever needs it, in Go. One option per block, one attribute per keyword, one string per
 line in multi-line texts: a change to an option is a change to its lines, which is what a reviewer wants to see.
 
@@ -97,8 +97,7 @@ LANGUAGE   := 'plc4j' | 'plc4go' | 'plc4c' | 'plc4net' | 'plc4py'
 === `languages`
 
 The languages whose configuration code is generated from the file and checked against it. A language that ships
-the driver but is not listed still parses its options by hand; the file says nothing about it, and the docs say
-so. A deviation may only name a listed language: a fact about a language nobody checks would drift again. A
+the driver but is not listed still parses its options by hand, and the file says nothing about it. A deviation may only name a listed language: a fact about a language nobody checks would drift again. A
 language joins the list when its generator exists and its driver uses the generated code.
 
 === `options`
@@ -137,7 +136,7 @@ written one line per string; the table shows each line on its own line.
 [[types]]
 === Types and value spelling
 
-The value spelling is the same in every language; the generated parser enforces it.
+The value spelling is meant to be the same in every language. The generated Go parser enforces it; the generated Java does not yet (see below).
 
 [cols="1,3,2,2"]
 |===
@@ -167,7 +166,8 @@ protocol that needs it adds it. Two rules close gaps that exist between the lang
 
 Until `ConfigurationFactory` enforces both (see <<open>>), the Java generator cannot: the generated Java parses as
 today, and the gap belongs to the generator, not to any one option, so it is stated here once rather than as a
-deviation on every option. The docs table shows the range in the description, so users can see it either way.
+deviation on every option. The docs tables do not show ranges yet; that comes with tables generated from the
+specification (<<open>>).
 
 *Enums.* `enum T` names a type.
 
@@ -234,7 +234,8 @@ these, a behaviour difference users should know of (Go's Modbus driver lowers an
 
 Rules, checked by the parser:
 
-* A `reason` is required and not empty. It is shown in the docs, so it is written for users.
+* A `reason` is required and not empty. It is written for users: it is meant for the docs (today only an
+  option-level `not-in` reaches them, see <<Enforcement>>).
 * A default that differs per language is only possible through `in`. There is no way to write two defaults by
   accident.
 * `in` values and defaults are checked against the option's type; an `in` default must be one of the `in`
@@ -246,8 +247,9 @@ Rules, checked by the parser:
 
 *No reserved prefix.* Marking language-only options with a prefix (`x-java.*`) was considered and not adopted:
 it would rename options that users already write (`cert-directory`, `traceEnabled`), and `only` already makes
-the language explicit, can be searched for and reaches the docs.
+the language explicit and can be searched for.
 
+[[Enforcement]]
 === How the rules are enforced
 
 The generator cannot see hand-written driver code, so "nothing reads an option the specification does not
@@ -259,11 +261,15 @@ declare" is checked by tests, and the generated code is made the only way in:
 * *Go*: the generated parser reads through `spi/options.OptionReader`, like the hand-written ones did. The
   generated code also carries a table of the declarations; `configparity` offers each declared name to the
   driver's `ParseFromOptions` and checks that the names declared for PLC4Go are read and the `not-in` ones are
-  not, and it fails when a hand-written, non-test file of a migrated driver reads an option by name
-  (`.Get("...")`).
-* *Docs*: every deviation reaches the docs table. In the pilot the Java generator appends it to the `doc`
-  text ("Not available in PLC4Go: ..."), which needs no change to the website generator; Modbus has no option-level
-  deviation that changes availability, so its tables stay as they are.
+  not, and it fails when a hand-written, non-test file of a migrated driver reads an option through the reader
+  (`.Get("...")`). It does not see an option read straight from the options map: PLC4Go's Modbus connection still
+  reads `traceEnabled`, a Go-only option every PLC4Go driver reads the same way, which belongs to a shared
+  specification of the SPI rather than to `modbus.options`.
+* *Docs*: the website tables are still generated from the Java annotations. The Java generator appends an
+  option-level `not-in` to the description ("Not available in plc4go: ..."), which needs no change to the website
+  generator. The reasons of `in` deviations and of transports a language lacks are in the specification and in
+  the generated Go comments, not on the website yet; Modbus has no option-level `not-in`, so its tables stay as
+  they are.
 
 == Where generation runs
 
