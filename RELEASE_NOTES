@@ -82,6 +82,10 @@ Bug Fixes
   port provided". request-timeout-ms above 2147483647 (about 25
   days) is refused, as in plc4j.
 
+- plc4py Modbus: a connection string that names a transport other
+  than tcp (modbus:udp://...) is refused; before, it connected
+  over TCP regardless.
+
 - plc4j: a byte array whose size is given as a length in the
   protocol definition read that many bits instead of bytes
   (BACnet enumerated, octet string and unknown payloads, among

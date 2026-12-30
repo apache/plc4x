@@ -91,6 +91,11 @@ class ModbusConnection(PlcConnection, DefaultPlcReader, DefaultPlcWriter):
         """
         # Extract configuration from the given url
         config = ModbusConfiguration(url)
+        # plc4py has only a TCP transport: refuse another one rather than connect over TCP
+        if config.transport != "tcp":
+            raise ValueError(
+                f"The transport '{config.transport}' is not supported by the plc4py Modbus driver, only 'tcp' is."
+            )
         # Create a future to manage the creation of the TCP connection
         loop = asyncio.get_running_loop()
         connection_future = loop.create_future()
