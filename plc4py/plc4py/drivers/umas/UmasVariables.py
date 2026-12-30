@@ -17,8 +17,8 @@
 # under the License.
 #
 import re
-from dataclasses import dataclass
-from typing import AnyStr, Dict, List, Pattern, Union
+from dataclasses import dataclass, field
+from typing import AnyStr, Dict, List, Optional, Pattern, Set, Union
 
 from plc4py.api.value.PlcValue import PlcValue
 from plc4py.api.exceptions.exceptions import PlcDataTypeNotFoundException
@@ -253,6 +253,69 @@ class UmasArrayVariable(UmasVariable):
         return 9
 
 
+# How deeply the variable tree lists members of members, one level per member; structs a
+# project nests stay well inside it. A struct which contains itself is cut off before that,
+# see VariableTreeWalk.
+MAX_TYPE_NESTING_DEPTH = 16
+
+# The members the variable tree lists come from the type definitions the device sends, where
+# a struct may hold several members of the next struct type, level after level: without a
+# bound the tree grows exponentially with the depth even though no type contains itself. So
+# listing a member costs its name plus MEMBER_COST (what a listed member takes besides its
+# name, rounded up), plus DIMENSION_COST if it is an array, and one tree lists members for at
+# most MAX_VARIABLE_TREE_COST: about half a million members with short names, more than the
+# largest projects declare in all their symbols together. The symbols themselves are always
+# listed. These are the bounds of the plc4go and plc4j UMAS browsers.
+MEMBER_COST = 1024
+DIMENSION_COST = 64
+MAX_VARIABLE_TREE_COST = 512 << 20
+
+_STRUCT_CLASS_IDENTIFIER = 2
+_ARRAY_CLASS_IDENTIFIER = 4
+
+
+@dataclass
+class VariableTreeWalk:
+    """What building one variable tree keeps track of while it lists members."""
+
+    # What is left of the tree's budget, and whether members were left out because it ran out.
+    left: int = MAX_VARIABLE_TREE_COST
+    exhausted: bool = False
+    # The struct types whose members are being listed on the way to the current member: a
+    # struct among them contains itself, and is listed without its members again. Only the
+    # path counts, the same type side by side in two members is ordinary.
+    expanding: Set[int] = field(default_factory=set)
+    self_containing: bool = False
+    # The type references by id and by name, the first of each as the dictionary lists them,
+    # so that looking up a member's type does not scan the whole dictionary.
+    _types_by_id: Optional[Dict[int, UmasDatatypeReference]] = None
+    _types_by_name: Optional[Dict[str, UmasDatatypeReference]] = None
+
+    def index(self, references: List[UmasDatatypeReference]) -> None:
+        if self._types_by_id is not None:
+            return
+        self._types_by_id = {}
+        self._types_by_name = {}
+        for reference in references:
+            self._types_by_id.setdefault(reference.data_type, reference)
+            self._types_by_name.setdefault(reference.value, reference)
+
+    def type_by_id(self, data_type: int) -> Optional[UmasDatatypeReference]:
+        return self._types_by_id.get(data_type)
+
+    def type_by_name(self, name: str) -> Optional[UmasDatatypeReference]:
+        return self._types_by_name.get(name)
+
+    def member_cost(self, name: str, data_type: int) -> int:
+        cost = MEMBER_COST + len(name)
+        reference = self.type_by_id(data_type)
+        if reference is not None and (
+            reference.class_identifier == _ARRAY_CLASS_IDENTIFIER
+        ):
+            cost += DIMENSION_COST
+        return cost
+
+
 @dataclass
 class UmasVariableBuilder:
     tag_name: str
@@ -262,8 +325,15 @@ class UmasVariableBuilder:
     block: int = -1
     base_offset: int = 0
     offset: int = 0
+    # Shared by all the builders of one tree; a builder without one starts its own.
+    walk: Optional[VariableTreeWalk] = None
+    # How many members deep this variable is: 0 for a symbol.
+    depth: int = 0
 
     def build(self) -> UmasVariable:
+        if self.walk is None:
+            self.walk = VariableTreeWalk()
+        self.walk.index(self.data_type_references)
         variable: UmasVariable = None
         _ARRAY_REGEX: str = (
             r"^ARRAY\[(?P<start_number>[0-9]*)..(?P<end_number>[0-9]*)\] OF (?P<data_type>[a-zA-Z0-9_]*)"
@@ -284,68 +354,84 @@ class UmasVariableBuilder:
             )
         else:
             found_data_type = False
-            for data_type_reference in self.data_type_references:
-                if data_type_reference.data_type == data_type:
-                    if data_type_reference.class_identifier == 2:
-                        # A struct whose definition the download left unresolved
-                        # (see DictionaryLimits) is listed without its members.
-                        custom_children: Dict[str, UmasUDTDefinition] = {
-                            definition.value: definition
-                            for definition in self.udt_definitions.get(
-                                data_type_reference.value, []
-                            )
-                        }
-                        children: Dict[str, UmasVariable] = {}
-                        for kea, child in custom_children.items():
-                            children[kea] = UmasVariableBuilder(
-                                child.value,
-                                child,
-                                self.data_type_references,
-                                self.udt_definitions,
-                                base_offset=self.base_offset,
-                                offset=self.tag_reference.offset,
-                                block=self.block,
-                            ).build()
-                        variable = UmasCustomVariable(
-                            self.tag_name,
-                            data_type,
-                            self.block,
-                            self.base_offset,
-                            self.tag_reference.offset,
-                            children,
+            data_type_reference = self.walk.type_by_id(data_type)
+            if data_type_reference is not None:
+                if data_type_reference.class_identifier == _STRUCT_CLASS_IDENTIFIER:
+                    variable = UmasCustomVariable(
+                        self.tag_name,
+                        data_type,
+                        self.block,
+                        self.base_offset,
+                        self.tag_reference.offset,
+                        self._build_members(data_type, data_type_reference),
+                    )
+                elif data_type_reference.class_identifier == _ARRAY_CLASS_IDENTIFIER:
+                    match = _ARRAY_COMPILED.match(data_type_reference.value)
+                    data_type = None
+                    if hasattr(UmasDataType, match.group("data_type")):
+                        data_type = UmasDataType[match.group("data_type")].value
+                    else:
+                        element_reference = self.walk.type_by_name(
+                            match.group("data_type")
                         )
-                    elif data_type_reference.class_identifier == 4:
-                        match = _ARRAY_COMPILED.match(data_type_reference.value)
-                        data_type = None
-                        if hasattr(UmasDataType, match.group("data_type")):
-                            data_type = UmasDataType[match.group("data_type")].value
-                        else:
-                            for child_data_type_reference in self.data_type_references:
-                                if (
-                                    match.group("data_type")
-                                    == child_data_type_reference.value
-                                ):
-                                    data_type = child_data_type_reference.data_type
-                                    break
-                        if data_type is None:
-                            raise NotImplementedError(
-                                "Unable to read structures of UDT's"
-                            )
+                        if element_reference is not None:
+                            data_type = element_reference.data_type
+                    if data_type is None:
+                        raise NotImplementedError("Unable to read structures of UDT's")
 
-                        variable = UmasArrayVariable(
-                            self.tag_reference.value,
-                            data_type,
-                            self.block,
-                            self.base_offset,
-                            self.tag_reference.offset + self.offset,
-                            int(match.group("start_number")),
-                            int(match.group("end_number")),
-                        )
-                    found_data_type = True
-                    break
+                    variable = UmasArrayVariable(
+                        self.tag_reference.value,
+                        data_type,
+                        self.block,
+                        self.base_offset,
+                        self.tag_reference.offset + self.offset,
+                        int(match.group("start_number")),
+                        int(match.group("end_number")),
+                    )
+                found_data_type = True
             if not found_data_type:
                 raise PlcDataTypeNotFoundException(
                     f"Could not find data type {data_type} for tag {self.tag_name}"
                 )
 
         return variable
+
+    def _build_members(
+        self, data_type: int, data_type_reference: UmasDatatypeReference
+    ) -> Dict[str, UmasVariable]:
+        """Lists the members of a struct type. A struct whose definition the download left
+        unresolved (see DictionaryLimits) has none listed; neither has a struct whose members
+        are already being listed further up the path, nor one nested too deeply. Members
+        beyond the tree's budget are left out."""
+        children: Dict[str, UmasVariable] = {}
+        if self.depth >= MAX_TYPE_NESTING_DEPTH:
+            return children
+        if data_type in self.walk.expanding:
+            self.walk.self_containing = True
+            return children
+        custom_children: Dict[str, UmasUDTDefinition] = {
+            definition.value: definition
+            for definition in self.udt_definitions.get(data_type_reference.value, [])
+        }
+        self.walk.expanding.add(data_type)
+        try:
+            for kea, child in custom_children.items():
+                cost = self.walk.member_cost(kea, child.data_type)
+                if cost > self.walk.left:
+                    self.walk.exhausted = True
+                    break
+                self.walk.left -= cost
+                children[kea] = UmasVariableBuilder(
+                    child.value,
+                    child,
+                    self.data_type_references,
+                    self.udt_definitions,
+                    base_offset=self.base_offset,
+                    offset=self.tag_reference.offset,
+                    block=self.block,
+                    walk=self.walk,
+                    depth=self.depth + 1,
+                ).build()
+        finally:
+            self.walk.expanding.discard(data_type)
+        return children

@@ -59,6 +59,15 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: the variable tree built from the data dictionary
+  listed every path through the struct types, so a struct that
+  contains itself recursed until Python gave up, and structs
+  holding several members of the next struct type, level after
+  level, ran it out of memory. A struct is no longer listed
+  again inside itself, members are listed 16 levels deep and for
+  at most 512 MiB (1 KiB plus the name per member), as in plc4go
+  and plc4j, with a warning where the tree stops.
+
 - plc4py UMAS: the data dictionary download followed the pages
   of the datatype dictionary and symbol table for as long as the
   device named a next one, and requested and kept every type

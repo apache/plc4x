@@ -43,9 +43,11 @@ from plc4py.api.value.PlcValue import PlcResponseCode, PlcValue
 from plc4py.drivers.umas.UmasConfiguration import UmasConfiguration
 from plc4py.drivers.umas.UmasTag import UmasTag, UmasTagBuilder
 from plc4py.drivers.umas.UmasVariables import (
+    MAX_VARIABLE_TREE_COST,
     UmasVariable,
     UmasVariableBuilder,
     UmasElementryVariable,
+    VariableTreeWalk,
 )
 from plc4py.protocols.umas.readwrite import (
     UmasPDUReadUnlocatedVariableResponse,
@@ -172,6 +174,8 @@ class UmasDevice:
     index: int = -1
     dictionary_limits: DictionaryLimits = field(default_factory=DictionaryLimits)
     variables: Dict[str, UmasVariable] = field(default_factory=dict)
+    # What one variable tree may spend on listing members, see MAX_VARIABLE_TREE_COST.
+    max_variable_tree_cost: int = MAX_VARIABLE_TREE_COST
     # The project CRC the variables were downloaded for; -1 while none are.
     _dictionary_crc: int = -1
     # Held while the project info is checked and the dictionary downloaded, so that
@@ -312,12 +316,13 @@ class UmasDevice:
         data_types: List[UmasDatatypeReference],
         data_type_children: Dict[str, List[UmasUDTDefinition]],
     ) -> Dict[str, UmasVariable]:
+        walk = VariableTreeWalk(left=self.max_variable_tree_cost)
         return_dict = {}
         unbuilt: List[str] = []
         for kea, tag in tags.items():
             try:
                 temp_variable = UmasVariableBuilder(
-                    kea, tag, data_types, data_type_children, base_offset=0
+                    kea, tag, data_types, data_type_children, base_offset=0, walk=walk
                 ).build()
             except (PlcDataTypeNotFoundException, NotImplementedError) as e:
                 # One symbol whose type the dictionary does not describe (or describes
@@ -333,6 +338,17 @@ class UmasDevice:
                 "Left out %d symbols whose type could not be resolved, the first one %s",
                 len(unbuilt),
                 unbuilt[0],
+            )
+        if walk.exhausted:
+            _logger.warning(
+                "The variable tree lists only the first members, those of at most "
+                "%d bytes: members beyond them can't be browsed, read or written by name",
+                self.max_variable_tree_cost,
+            )
+        if walk.self_containing:
+            _logger.warning(
+                "The data dictionary has a struct which contains itself: it is listed "
+                "without its members where it does"
             )
         return return_dict
 
