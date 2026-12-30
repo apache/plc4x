@@ -23,12 +23,10 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
 	plc4go "github.com/apache/plc4x/plc4go/pkg/api"
-	readWriteModel "github.com/apache/plc4x/plc4go/protocols/iec608705104/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
@@ -36,9 +34,9 @@ import (
 )
 
 const (
-	// defaultTransportCode is the transport a connection string without a scheme gets, mirroring
-	// plc4j Iec60870514PlcDriver.getDefaultTransportCode.
-	defaultTransportCode = "tcp"
+	// defaultTransportCode is the transport a connection string without a scheme gets, declared in
+	// iec-60870-5-104.options.
+	defaultTransportCode = Iec608705104DefaultTransport
 )
 
 // supportedTransportCodes are the transports this driver speaks, mirroring plc4j
@@ -100,8 +98,10 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used if the user doesn't provide one in the
-	// connection string. 2404 is the port the standard assigns, which the mspec keeps as a constant.
-	driverOptions["defaultTcpPort"] = []string{strconv.Itoa(int(readWriteModel.Constant_DEFAULTPORT))}
+	// connection string: 2404, the port the standard assigns (declared in iec-60870-5-104.options).
+	for key, value := range Iec608705104DefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
 		driverOptions,

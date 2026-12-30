@@ -460,6 +460,10 @@ Incompatible changes
   private (it was protected) and a configuration built with its
   constructor has the defaults (request-timeout-ms 4000,
   ack-threshold 8; it had 0). Connection strings keep their meaning.
+- plc4go IEC 60870-5-104: the options are read by the code generated
+  from iec-60870-5-104.options. request-timeout-ms ends at
+  2147483647 ms, as an int does in plc4j (plc4go took up to
+  4294967295).
 
 Bug Fixes
 ---------

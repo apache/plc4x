@@ -584,6 +584,11 @@ var specifiedDrivers = map[string]specifiedDriver{
 		declarations: [][]spiOptions.Declaration{firmata.FirmataOptionsDeclarations},
 		goDir:        "../../internal/firmata",
 	},
+	"iec-60870": {
+		parse:        wrap(iec608705104.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{iec608705104.Iec608705104OptionsDeclarations},
+		goDir:        "../../internal/iec608705104",
+	},
 	"knxnetip": {
 		parse:        wrap(knxnetip.ParseFromOptions),
 		declarations: [][]spiOptions.Declaration{knxnetip.KnxnetIpOptionsDeclarations},

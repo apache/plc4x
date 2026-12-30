@@ -616,6 +616,20 @@
                   <outputDir>${project.basedir}/protocols</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/iec-60870/.../iec-60870-5-104.options -->
+              <execution>
+                <id>generate-driver-iec-60870-5-104-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>iec-60870-5-104</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/iec608705104</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-iec-60870-5-104</id>
                 <phase>generate-sources</phase>

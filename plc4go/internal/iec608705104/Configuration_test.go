@@ -20,6 +20,7 @@
 package iec608705104
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -27,6 +28,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// defaultAckThreshold is the default of ack-threshold in iec-60870-5-104.options, which the tests of the
+// acknowledgements count frames to.
+const defaultAckThreshold = 8
+
+func TestDefaultAckThresholdIsTheDeclaredOne(t *testing.T) {
+	assert.Equal(t, uint16(defaultAckThreshold), DefaultConfiguration().ackThreshold)
+	assert.Equal(t, 4*time.Second, DefaultConfiguration().requestTimeout)
+}
 
 func TestParseFromOptions(t *testing.T) {
 	tests := []struct {
@@ -70,14 +80,19 @@ func TestParseFromOptions(t *testing.T) {
 		{name: "a window which isn't a number", connectionOptions: map[string][]string{"ack-threshold": {"lots"}}, wantErr: true},
 		{name: "a window of zero", connectionOptions: map[string][]string{"ack-threshold": {"0"}}, wantErr: true},
 		{name: "a window past the sequence number", connectionOptions: map[string][]string{"ack-threshold": {"32768"}}, wantErr: true},
+		{name: "a request timeout past an int", connectionOptions: map[string][]string{"request-timeout-ms": {"2147483648"}}, wantErr: true},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			configuration, err := ParseFromOptions(zerolog.Nop(), testCase.connectionOptions)
+			var logged bytes.Buffer
+			configuration, err := ParseFromOptions(zerolog.New(&logged), testCase.connectionOptions)
 			if testCase.wantErr {
 				assert.Error(t, err)
+				// The refusal is the message; the options are not reported as unknown on top of it.
+				assert.NotContains(t, logged.String(), "not known")
 				return
 			}
+			assert.NotContains(t, logged.String(), "not known")
 			require.NoError(t, err)
 			assert.Equal(t, testCase.want, configuration)
 		})
