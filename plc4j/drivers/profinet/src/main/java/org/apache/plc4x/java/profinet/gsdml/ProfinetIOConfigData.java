@@ -39,7 +39,7 @@ public class ProfinetIOConfigData {
 
     static ProfinetIOConfigData fromXml(Element element) throws IOException {
         ProfinetIOConfigData result = new ProfinetIOConfigData();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "MaxInputLength" -> result.maxInputLength = property.intValue();
                 case "MaxOutputLength" -> result.maxOutputLength = property.intValue();

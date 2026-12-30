@@ -94,7 +94,7 @@ public class ProfinetModuleItem implements ProfinetDeviceItem {
 
     static ProfinetModuleItem fromXml(Element element) throws IOException {
         ProfinetModuleItem result = new ProfinetModuleItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ID" -> result.id = property.string();
                 case "ModuleIdentNumber" -> result.moduleIdentNumber = property.string();

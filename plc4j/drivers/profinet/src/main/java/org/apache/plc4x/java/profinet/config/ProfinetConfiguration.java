@@ -24,6 +24,8 @@ import org.apache.plc4x.java.profinet.gsdml.ProfinetISO15745Profile;
 import org.apache.plc4x.java.spi.config.ConfigurationParameterConverter;
 import org.apache.plc4x.java.spi.config.annotations.*;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -31,11 +33,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ProfinetConfiguration implements Configuration {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ProfinetConfiguration.class);
 
     @Required
     @ConfigurationParameter
@@ -155,7 +160,13 @@ public class ProfinetConfiguration implements Configuration {
                             String id = gsdFile.getProfileBody().getDeviceIdentity().getVendorId() + "-" + gsdFile.getProfileBody().getDeviceIdentity().getDeviceID();
                             gsdFiles.put(id, gsdFile);
                         }
-                    } catch (IOException ignored) {
+                    } catch (IOException e) {
+                        // A GSD directory also holds the icons the device descriptions refer to, hence only XML files warn.
+                        if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".xml")) {
+                            LOGGER.warn("Skipping GSDML file {}, it could not be read: {}", file, e.getMessage());
+                        } else {
+                            LOGGER.debug("Skipping {}, it is not a GSDML file: {}", file, e.getMessage());
+                        }
                     }
                 }
             } catch (IOException e) {

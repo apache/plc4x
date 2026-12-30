@@ -63,7 +63,7 @@ public class ProfinetModuleInfo {
 
     static ProfinetModuleInfo fromXml(Element element) throws IOException {
         ProfinetModuleInfo result = new ProfinetModuleInfo();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Name" -> result.name = property.object(ProfinetTextId::fromXml);
                 case "InfoText" -> result.infoText = property.object(ProfinetTextId::fromXml);

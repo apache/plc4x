@@ -40,12 +40,13 @@ public class ProfinetIoDataInput  {
 
     static ProfinetIoDataInput fromXml(Element element) throws IOException {
         ProfinetIoDataInput result = new ProfinetIoDataInput();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, true)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Consistency" -> result.consistency = property.string();
                 case "DataItem" -> result.dataItemList = property.unwrappedList(ProfinetDataItem::fromXml);
-                // Strict, as under the former jackson mapping: anything unknown here rejects the whole file.
-                default -> throw property.unknownIn(ProfinetIoDataInput.class);
+                default -> {
+                    // Not used by the driver.
+                }
             }
         }
         return result;

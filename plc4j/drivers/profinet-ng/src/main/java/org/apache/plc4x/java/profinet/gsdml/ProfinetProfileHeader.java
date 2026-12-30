@@ -63,7 +63,7 @@ public class ProfinetProfileHeader {
 
     static ProfinetProfileHeader fromXml(Element element) throws IOException {
         ProfinetProfileHeader result = new ProfinetProfileHeader();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ProfileIdentification" -> result.profileIdentification = property.string();
                 case "ProfileRevision" -> result.profileRevision = property.string();

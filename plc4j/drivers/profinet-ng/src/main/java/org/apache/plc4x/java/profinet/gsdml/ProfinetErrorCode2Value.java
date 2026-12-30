@@ -33,7 +33,7 @@ public class ProfinetErrorCode2Value {
 
     static ProfinetErrorCode2Value fromXml(Element element) throws IOException {
         ProfinetErrorCode2Value result = new ProfinetErrorCode2Value();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Name" -> result.name = property.object(ProfinetTextId::fromXml);
                 default -> {

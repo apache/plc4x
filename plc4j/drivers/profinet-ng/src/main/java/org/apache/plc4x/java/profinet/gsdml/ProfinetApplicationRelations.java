@@ -39,7 +39,7 @@ public class ProfinetApplicationRelations {
 
     static ProfinetApplicationRelations fromXml(Element element) throws IOException {
         ProfinetApplicationRelations result = new ProfinetApplicationRelations();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "StartupMode" -> result.startupMode = property.string();
                 case "TimingProperties" -> result.TimingProperties = property.object(ProfinetTimingProperties::fromXml);

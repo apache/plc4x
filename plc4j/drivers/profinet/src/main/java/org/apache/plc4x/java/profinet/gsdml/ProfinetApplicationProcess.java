@@ -58,7 +58,7 @@ public class ProfinetApplicationProcess {
 
     static ProfinetApplicationProcess fromXml(Element element) throws IOException {
         ProfinetApplicationProcess result = new ProfinetApplicationProcess();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "DeviceAccessPointList" -> result.deviceAccessPointList = property.wrappedList(ProfinetDeviceAccessPointItem::fromXml);
                 case "ModuleList" -> result.moduleList = property.wrappedList(ProfinetModuleItem::fromXml);

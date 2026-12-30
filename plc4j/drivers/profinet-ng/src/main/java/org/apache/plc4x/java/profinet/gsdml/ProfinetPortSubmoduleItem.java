@@ -70,7 +70,7 @@ public class ProfinetPortSubmoduleItem {
 
     static ProfinetPortSubmoduleItem fromXml(Element element) throws IOException {
         ProfinetPortSubmoduleItem result = new ProfinetPortSubmoduleItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ID" -> result.id = property.string();
                 case "SubmoduleIdentNumber" -> result.submoduleIdentNumber = property.string();

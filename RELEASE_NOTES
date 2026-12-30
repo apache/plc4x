@@ -53,6 +53,14 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j PROFINET (profinet and profinet-ng): a GSDML file that
+  used an attribute or element of a newer GSDML version in its
+  ProfileBody, SystemDefinedSubmoduleList, Input, Output or
+  DataItem (for example Subordinate on a DataItem or a Channel
+  in an Input, GSDML 2.33+) was rejected as a whole and dropped
+  without a message, so its device was not found. Such content
+  is now skipped, and an XML file in the GSD directory that
+  cannot be read is logged as a warning.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is

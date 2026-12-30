@@ -52,7 +52,7 @@ public class ProfinetDeviceIdentity {
 
     static ProfinetDeviceIdentity fromXml(Element element) throws IOException {
         ProfinetDeviceIdentity result = new ProfinetDeviceIdentity();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "VendorID" -> result.vendorId = property.string();
                 case "DeviceID" -> result.deviceID = property.string();

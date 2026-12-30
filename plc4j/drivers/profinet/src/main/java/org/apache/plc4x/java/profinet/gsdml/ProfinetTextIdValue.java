@@ -39,7 +39,7 @@ public class ProfinetTextIdValue {
 
     static ProfinetTextIdValue fromXml(Element element) throws IOException {
         ProfinetTextIdValue result = new ProfinetTextIdValue();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "TextId" -> result.textId = property.string();
                 case "Value" -> result.value = property.string();

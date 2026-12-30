@@ -45,7 +45,7 @@ public class ProfinetCertificationInfo {
 
     static ProfinetCertificationInfo fromXml(Element element) throws IOException {
         ProfinetCertificationInfo result = new ProfinetCertificationInfo();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ConformanceClass" -> result.conformanceClass = property.string();
                 case "ApplicationClass" -> result.applicationClass = property.string();

@@ -39,7 +39,7 @@ public class ProfinetGraphicsItemRef {
 
     static ProfinetGraphicsItemRef fromXml(Element element) throws IOException {
         ProfinetGraphicsItemRef result = new ProfinetGraphicsItemRef();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Type" -> result.type = property.string();
                 case "GraphicItemTarget" -> result.graphicItemTarget = property.string();

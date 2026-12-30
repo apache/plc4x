@@ -33,7 +33,7 @@ public class ProfinetValue {
 
     static ProfinetValue fromXml(Element element) throws IOException {
         ProfinetValue result = new ProfinetValue();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Value" -> result.value = property.string();
                 default -> {

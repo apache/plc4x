@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 /**
  * Reads GSDML documents with the JDK's DOM parser, without reflection.
  * <p>
- * Each GSDML class reads its own properties from {@link #properties(Element, boolean)}. The rules
+ * Each GSDML class reads its own properties from {@link #properties(Element)}. The rules
  * are the ones the jackson-dataformat-xml mapping of these classes followed, so device descriptions
  * keep loading the way they did:
  * <ul>
@@ -54,7 +54,8 @@ import java.util.regex.Pattern;
  *     <li>{@code xsi:nil="true"} makes a property {@code null}, and a list item an empty item.</li>
  *     <li>Missing int and boolean properties are 0 and false. Ints are decimal; booleans are
  *     {@code true}/{@code false} in lower, title or upper case; blank values read as 0 and false.</li>
- *     <li>A class that is "strict" rejects any property it does not know, and any text content.</li>
+ *     <li>A class skips the properties it does not know: newer GSDML versions add attributes and
+ *     elements, and a device description that uses them still has to load.</li>
  * </ul>
  * Document type declarations are rejected outright. GSDML files do not use them, and refusing them
  * rules out entity expansion and any fetching of external resources while parsing.
@@ -126,10 +127,8 @@ final class GsdmlXml {
     /**
      * Lists the properties of an element in the order they are applied: attributes first, then runs
      * of same-named child elements in document order.
-     *
-     * @param strict whether text content is an error, for classes that reject unknown properties
      */
-    static List<Property> properties(Element element, boolean strict) throws IOException {
+    static List<Property> properties(Element element) {
         List<Property> properties = new ArrayList<>();
         NamedNodeMap attributes = element.getAttributes();
         for (int i = 0; i < attributes.getLength(); i++) {
@@ -148,8 +147,6 @@ final class GsdmlXml {
                     run = new Property(name, null, new ArrayList<>(List.of(childElement)));
                     properties.add(run);
                 }
-            } else if (strict && child instanceof Text text && !text.getData().isBlank()) {
-                throw new IOException("Unexpected text content in GSDML element " + element.getLocalName());
             }
         }
         return properties;
@@ -308,14 +305,6 @@ final class GsdmlXml {
                 items.add(readItem(element, reader));
             }
             return items;
-        }
-
-        /**
-         * The error for a property a strict class does not know.
-         */
-        IOException unknownIn(Class<?> type) {
-            return new IOException("Unrecognized GSDML " + (attribute != null ? "attribute" : "element")
-                + " \"" + name + "\" in " + type.getSimpleName());
         }
 
         private Element emptyFromBlankAttribute() throws IOException {

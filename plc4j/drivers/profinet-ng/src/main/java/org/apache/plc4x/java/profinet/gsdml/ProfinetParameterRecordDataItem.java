@@ -51,7 +51,7 @@ public class ProfinetParameterRecordDataItem {
 
     static ProfinetParameterRecordDataItem fromXml(Element element) throws IOException {
         ProfinetParameterRecordDataItem result = new ProfinetParameterRecordDataItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Index" -> result.index = property.intValue();
                 case "Length" -> result.length = property.intValue();

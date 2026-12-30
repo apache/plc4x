@@ -45,13 +45,14 @@ public class ProfinetProfileBody {
 
     static ProfinetProfileBody fromXml(Element element) throws IOException {
         ProfinetProfileBody result = new ProfinetProfileBody();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, true)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "DeviceIdentity" -> result.deviceIdentity = property.object(ProfinetDeviceIdentity::fromXml);
                 case "DeviceFunction" -> result.deviceFunction = property.object(ProfinetDeviceFunction::fromXml);
                 case "ApplicationProcess" -> result.applicationProcess = property.object(ProfinetApplicationProcess::fromXml);
-                // Strict, as under the former jackson mapping: anything unknown here rejects the whole file.
-                default -> throw property.unknownIn(ProfinetProfileBody.class);
+                default -> {
+                    // Not used by the driver.
+                }
             }
         }
         return result;

@@ -39,7 +39,7 @@ public class ProfinetFamily {
 
     static ProfinetFamily fromXml(Element element) throws IOException {
         ProfinetFamily result = new ProfinetFamily();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "MainFamily" -> result.mainFamily = property.string();
                 case "ProductFamily" -> result.productFamily = property.string();

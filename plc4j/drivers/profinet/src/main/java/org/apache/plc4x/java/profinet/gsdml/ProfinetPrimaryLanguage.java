@@ -34,7 +34,7 @@ public class ProfinetPrimaryLanguage {
 
     static ProfinetPrimaryLanguage fromXml(Element element) throws IOException {
         ProfinetPrimaryLanguage result = new ProfinetPrimaryLanguage();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Text" -> result.text = property.unwrappedList(ProfinetTextIdValue::fromXml);
                 default -> {

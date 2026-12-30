@@ -62,15 +62,16 @@ public class ProfinetDataItem {
 
     static ProfinetDataItem fromXml(Element element) throws IOException {
         ProfinetDataItem result = new ProfinetDataItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, true)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "BitDataItem" -> result.bitDataItem = property.unwrappedList(ProfinetBitDataItem::fromXml);
                 case "DataType" -> result.dataType = property.string();
                 case "TextId" -> result.textId = property.string();
                 case "Length" -> result.length = property.intValue();
                 case "UseAsBits" -> result.useAsBits = property.booleanValue();
-                // Strict, as under the former jackson mapping: anything unknown here rejects the whole file.
-                default -> throw property.unknownIn(ProfinetDataItem.class);
+                default -> {
+                    // Not used by the driver.
+                }
             }
         }
         return result;

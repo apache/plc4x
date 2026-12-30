@@ -39,7 +39,7 @@ public class ProfinetLogBookEntryItem {
 
     static ProfinetLogBookEntryItem fromXml(Element element) throws IOException {
         ProfinetLogBookEntryItem result = new ProfinetLogBookEntryItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "Status" -> result.status = property.string();
                 case "ErrorCode2Value" -> result.errorCode2Value = property.object(ProfinetErrorCode2Value::fromXml);

@@ -164,7 +164,7 @@ public class ProfinetDeviceAccessPointItem implements ProfinetDeviceItem {
 
     static ProfinetDeviceAccessPointItem fromXml(Element element) throws IOException {
         ProfinetDeviceAccessPointItem result = new ProfinetDeviceAccessPointItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ID" -> result.id = property.string();
                 case "PNIO_Version" -> result.pnioVersion = property.string();

@@ -33,7 +33,7 @@ public class ProfinetGraphics {
 
     static ProfinetGraphics fromXml(Element element) throws IOException {
         ProfinetGraphics result = new ProfinetGraphics();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "GraphicItemRef" -> result.GraphicItemRef = property.object(ProfinetGraphicsItemRef::fromXml);
                 default -> {

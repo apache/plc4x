@@ -24,14 +24,19 @@ import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Required;
 import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Locale;
 
 public class ProfinetConfiguration implements Configuration {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ProfinetConfiguration.class);
 
     @Required
     @ConfigurationParameter("gsd-directory")
@@ -65,7 +70,13 @@ public class ProfinetConfiguration implements Configuration {
                             return gsdFile;
                         }
                     }
-                } catch (IOException ignored) {
+                } catch (IOException e) {
+                    // A GSD directory also holds the icons the device descriptions refer to, hence only XML files warn.
+                    if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".xml")) {
+                        LOGGER.warn("Skipping GSDML file {}, it could not be read: {}", file, e.getMessage());
+                    } else {
+                        LOGGER.debug("Skipping {}, it is not a GSDML file: {}", file, e.getMessage());
+                    }
                 }
             }
         } catch (IOException e) {

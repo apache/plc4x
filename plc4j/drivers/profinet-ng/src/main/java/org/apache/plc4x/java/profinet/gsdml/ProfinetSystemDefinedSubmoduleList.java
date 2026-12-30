@@ -40,12 +40,13 @@ public class ProfinetSystemDefinedSubmoduleList {
 
     static ProfinetSystemDefinedSubmoduleList fromXml(Element element) throws IOException {
         ProfinetSystemDefinedSubmoduleList result = new ProfinetSystemDefinedSubmoduleList();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, true)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "InterfaceSubmoduleItem" -> result.interfaceSubmodules = property.unwrappedList(ProfinetInterfaceSubmoduleItem::fromXml);
                 case "PortSubmoduleItem" -> result.portSubmodules = property.unwrappedList(ProfinetPortSubmoduleItem::fromXml);
-                // Strict, as under the former jackson mapping: anything unknown here rejects the whole file.
-                default -> throw property.unknownIn(ProfinetSystemDefinedSubmoduleList.class);
+                default -> {
+                    // Not used by the driver.
+                }
             }
         }
         return result;

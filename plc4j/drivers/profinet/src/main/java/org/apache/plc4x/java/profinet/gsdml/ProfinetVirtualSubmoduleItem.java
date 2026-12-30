@@ -76,7 +76,7 @@ public class ProfinetVirtualSubmoduleItem {
 
     static ProfinetVirtualSubmoduleItem fromXml(Element element) throws IOException {
         ProfinetVirtualSubmoduleItem result = new ProfinetVirtualSubmoduleItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ID" -> result.id = property.string();
                 case "SubmoduleIdentNumber" -> result.submoduleIdentNumber = property.string();

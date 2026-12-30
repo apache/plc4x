@@ -45,7 +45,7 @@ public class ProfinetISO15745Reference {
 
     static ProfinetISO15745Reference fromXml(Element element) throws IOException {
         ProfinetISO15745Reference result = new ProfinetISO15745Reference();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ISO15745Part" -> result.iso15745Part = property.intValue();
                 case "ISO15745Edition" -> result.iso15745Edition = property.intValue();

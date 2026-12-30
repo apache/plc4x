@@ -52,7 +52,7 @@ public class ProfinetIoData {
 
     static ProfinetIoData fromXml(Element element) throws IOException {
         ProfinetIoData result = new ProfinetIoData();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "IOPS_Length" -> result.iopsLength = property.intValue();
                 case "IOCS_Length" -> result.iocsLength = property.intValue();

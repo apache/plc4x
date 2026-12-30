@@ -39,7 +39,7 @@ public class ProfinetModuleItemRef {
 
     static ProfinetModuleItemRef fromXml(Element element) throws IOException {
         ProfinetModuleItemRef result = new ProfinetModuleItemRef();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ModuleItemTarget" -> result.moduleItemTarget = property.string();
                 case "AllowedInSlots" -> result.allowedInSlots = property.string();

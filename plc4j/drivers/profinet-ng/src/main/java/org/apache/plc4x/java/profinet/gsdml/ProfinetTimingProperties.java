@@ -39,7 +39,7 @@ public class ProfinetTimingProperties {
 
     static ProfinetTimingProperties fromXml(Element element) throws IOException {
         ProfinetTimingProperties result = new ProfinetTimingProperties();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "SendClock" -> result.sendClock = property.string();
                 case "ReductionRatio" -> result.reductionRatio = property.string();

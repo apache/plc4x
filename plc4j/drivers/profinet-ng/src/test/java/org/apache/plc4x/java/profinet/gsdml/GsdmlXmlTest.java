@@ -143,7 +143,7 @@ class GsdmlXmlTest {
     }
 
     @Test
-    void strictClassesStillReadWhatTheyKnow() throws IOException {
+    void dataItemsReadWhatTheyKnow() throws IOException {
         List<ProfinetDataItem> items = inputDataItems("\n  <DataItem DataType=\"Unsigned8\" TextId=\"t\" UseAsBits=\"true\">"
             + "<BitDataItem BitOffset=\"0\" TextId=\"b0\"/><BitDataItem BitOffset=\"1\" TextId=\"b1\"/></DataItem>\n");
 
@@ -151,14 +151,32 @@ class GsdmlXmlTest {
         assertEquals(1, items.get(0).getBitDataItem().get(1).getBitOffset());
     }
 
+    /**
+     * Newer GSDML versions add attributes and elements the model does not map, e.g. {@code Subordinate}
+     * on a DataItem and {@code Channel} in Input/Output (2.33+). They must not reject the file.
+     */
     @ParameterizedTest
     @ValueSource(strings = {
-        "<DataItem DataType=\"Unsigned8\" Subordinate=\"true\"/>",
+        "<DataItem DataType=\"Unsigned8\" Subordinate=\"true\" Id=\"i\"/>",
         "<DataItem DataType=\"Unsigned8\"><Unknown/></DataItem>",
         "<DataItem DataType=\"Unsigned8\">text</DataItem>",
-        "<DataItem DataType=\"Unsigned8\"/><Channel/>"})
-    void strictClassesRejectWhatTheyDoNotKnow(String inputContent) {
-        assertThrows(IOException.class, () -> inputDataItems(inputContent));
+        "<DataItem DataType=\"Unsigned8\"/><Channel Number=\"1\"><Data BitOffset=\"0\"/></Channel>"})
+    void unknownContentAroundDataItemsIsIgnored(String inputContent) throws IOException {
+        List<ProfinetDataItem> items = inputDataItems(inputContent);
+
+        assertEquals(1, items.size());
+        assertEquals("Unsigned8", items.get(0).getDataType());
+    }
+
+    @Test
+    void unknownContentInProfileBodyAndSystemDefinedSubmodulesIsIgnored() throws IOException {
+        ProfinetISO15745Profile profile = parse("<Unknown/><ApplicationProcess><DeviceAccessPointList>"
+            + "<DeviceAccessPointItem><SystemDefinedSubmoduleList Unknown=\"u\"><Unknown/>"
+            + "<InterfaceSubmoduleItem TextId=\"i\"/></SystemDefinedSubmoduleList>"
+            + "</DeviceAccessPointItem></DeviceAccessPointList></ApplicationProcess>");
+
+        assertEquals(1, profile.getProfileBody().getApplicationProcess().getDeviceAccessPointList().get(0)
+            .getSystemDefinedSubmoduleList().getInterfaceSubmodules().size());
     }
 
     @ParameterizedTest

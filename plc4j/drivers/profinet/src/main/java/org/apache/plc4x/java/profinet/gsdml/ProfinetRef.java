@@ -69,7 +69,7 @@ public class ProfinetRef {
 
     static ProfinetRef fromXml(Element element) throws IOException {
         ProfinetRef result = new ProfinetRef();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "DataType" -> result.dataType = property.string();
                 case "ByteOffset" -> result.byteOffset = property.intValue();

@@ -33,7 +33,7 @@ public class ProfinetExternalTextList {
 
     static ProfinetExternalTextList fromXml(Element element) throws IOException {
         ProfinetExternalTextList result = new ProfinetExternalTextList();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "PrimaryLanguage" -> result.primaryLanguage = property.object(ProfinetPrimaryLanguage::fromXml);
                 default -> {

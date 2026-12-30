@@ -87,7 +87,7 @@ public class ProfinetInterfaceSubmoduleItem {
 
     static ProfinetInterfaceSubmoduleItem fromXml(Element element) throws IOException {
         ProfinetInterfaceSubmoduleItem result = new ProfinetInterfaceSubmoduleItem();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ID" -> result.id = property.string();
                 case "SubmoduleIdentNumber" -> result.submoduleIdentNumber = property.string();

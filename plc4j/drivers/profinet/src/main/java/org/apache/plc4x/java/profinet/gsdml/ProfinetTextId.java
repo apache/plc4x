@@ -33,7 +33,7 @@ public class ProfinetTextId {
 
     static ProfinetTextId fromXml(Element element) throws IOException {
         ProfinetTextId result = new ProfinetTextId();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "TextId" -> result.textId = property.string();
                 default -> {

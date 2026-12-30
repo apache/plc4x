@@ -67,7 +67,7 @@ public class ProfinetISO15745Profile {
 
     static ProfinetISO15745Profile fromXml(Element element) throws IOException {
         ProfinetISO15745Profile result = new ProfinetISO15745Profile();
-        for (GsdmlXml.Property property : GsdmlXml.properties(element, false)) {
+        for (GsdmlXml.Property property : GsdmlXml.properties(element)) {
             switch (property.name()) {
                 case "ProfileHeader" -> result.profileHeader = property.object(ProfinetProfileHeader::fromXml);
                 case "ProfileBody" -> result.profileBody = property.object(ProfinetProfileBody::fromXml);
