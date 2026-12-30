@@ -76,6 +76,12 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4j Firmata: the configuration classes are generated from
+  firmata.options. A FirmataConfiguration created with new has
+  the declared default request-timeout-ms 10000 instead of 0,
+  and has a toString(). Option names, defaults, parsing and the
+  website table are unchanged.
+
 - plc4go AB-ETH: the connection options are read by code
   generated from ab-eth.options, as in plc4j. request-timeout-ms
   ends at 2147483647 ms, as plc4j's int does; it took up to
