@@ -24,8 +24,6 @@ import (
 	"sync/atomic"
 
 	"github.com/rs/zerolog"
-
-	"github.com/apache/plc4x/plc4go/spi/errors"
 )
 
 //go:generate go tool plc4xGenerator -type=SecureChannelTransactionManager
@@ -47,31 +45,28 @@ func NewSecureChannelTransactionManager(log zerolog.Logger) *SecureChannelTransa
 	}
 }
 
+// submit sends the transaction once all transactions with a lower id are sent: at once when it is
+// the next one, else when the one before it is. Those queued behind it go out after it, in order,
+// in the same call. The lock is held throughout, so the order holds against concurrent submits; it
+// is taken once, as a sync.Mutex cannot be taken again by its holder.
 func (m *SecureChannelTransactionManager) submit(onSend func(transactionId int32), transactionId int32) error {
 	m.lock.Lock()
 	defer m.lock.Unlock()
-	m.log.Info().Int32("activeTransactionId", m.activeTransactionId.Load()).Msg("Active transaction Number")
-	if m.activeTransactionId.Load() == transactionId {
-		onSend(transactionId)
-		newTransactionId := m.getActiveTransactionIdentifier()
-		if len(m.queue) > 0 {
-			t, ok := m.queue[newTransactionId]
-			if !ok {
-				m.log.Info().Int("queueLength", len(m.queue)).Msg("Length of Queue")
-				m.log.Info().Int32("newTransactionId", newTransactionId).Msg("Transaction ID")
-				m.log.Info().Interface("map", m.queue).Msg("Map is")
-				return errors.Errorf("Transaction Id not found in queued messages %v", m.queue)
-			}
-			delete(m.queue, newTransactionId)
-			if err := m.submit(t.consumer, t.transactionId); err != nil {
-				return errors.Wrap(err, "Error submitting")
-			}
-		}
-	} else {
-		m.log.Info().Int32("transactionId", transactionId).Msg("Storing out of order transaction")
+	m.log.Debug().Int32("activeTransactionId", m.activeTransactionId.Load()).Int32("transactionId", transactionId).Msg("submitting transaction")
+	if m.activeTransactionId.Load() != transactionId {
+		m.log.Debug().Int32("transactionId", transactionId).Msg("Storing out of order transaction")
 		m.queue[transactionId] = SecureChannelTransactionManagerTransaction{consumer: onSend, transactionId: transactionId}
+		return nil
 	}
-	return nil
+	for {
+		onSend(transactionId)
+		next, ok := m.queue[m.getActiveTransactionIdentifier()]
+		if !ok {
+			return nil
+		}
+		delete(m.queue, next.transactionId)
+		onSend, transactionId = next.consumer, next.transactionId
+	}
 }
 
 func (m *SecureChannelTransactionManager) getTransactionIdentifier() int32 {
