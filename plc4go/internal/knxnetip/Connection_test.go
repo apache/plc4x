@@ -1054,6 +1054,66 @@ func Test_Reader_Read_unblocksOnConnectionClose(t *testing.T) {
 	})
 }
 
+// Close cancels the caller operations as it marks the connection closing. An operation that runs
+// into the closing connection (a nested operation it starts is refused) must find its own context
+// done already. The cancellation used to come later in Close and through a context.AfterFunc
+// goroutine: in between, a wildcard read took its refused group reads for addresses without a
+// value, went through the rest of the range and reported OK.
+func Test_Connection_Close_cancelsOperationsBeforeRefusingNewOnes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transportInstance := udp.NewTransportInstance(
+			&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3671}, nil, false, nil)
+		codec := &funcCodec{
+			transport: transportInstance,
+			sendRequest: func(ctx context.Context, _ string, msg spi.Message, _ spi.AcceptsMessage, hm spi.HandleMessage, _ spi.HandleError) error {
+				if _, ok := msg.(driverModel.DisconnectRequest); ok {
+					return hm(driverModel.NewDisconnectResponse(1, driverModel.Status_NO_ERROR))
+				}
+				return nil
+			},
+		}
+		connection := &Connection{
+			messageCodec:           codec,
+			valueCache:             map[uint16][]byte{},
+			metadata:               &ConnectionMetadata{},
+			DeviceConnections:      map[uint16]*KnxDeviceConnection{},
+			ClientKnxAddress:       driverModel.NewKnxAddress(1, 1, 250),
+			CommunicationChannelId: 1,
+			log:                    testutils.ProduceTestingLogger(t),
+		}
+		// Close waits for the keepalive sender after marking the connection closing: hold it there.
+		keepaliveDone := make(chan struct{})
+		connection.connectionStateTimer = time.NewTicker(time.Hour)
+		connection.quitConnectionStateTimer = make(chan struct{})
+		connection.cancelKeepalive = func() {}
+		connection.keepaliveDone = keepaliveDone
+
+		check := make(chan struct{})
+		type outcome struct {
+			refused bool
+			err     error
+		}
+		outcomes := make(chan outcome, 1)
+		require.True(t, connection.startOperation(t.Context(), func(ctx context.Context) {
+			<-check
+			refused := !connection.startOperation(ctx, func(context.Context) {})
+			outcomes <- outcome{refused: refused, err: ctx.Err()}
+		}))
+		closed := make(chan error, 1)
+		go func() { closed <- connection.Close() }()
+		synctest.Wait()
+		require.True(t, connection.isClosing())
+
+		close(check)
+		got := <-outcomes
+		assert.True(t, got.refused, "a closing connection starts no operation")
+		assert.ErrorIs(t, got.err, context.Canceled, "the operation's context must be done once new operations are refused")
+
+		close(keepaliveDone)
+		require.NoError(t, <-closed)
+	})
+}
+
 // Incoming GroupValueWrite telegrams must be delivered in strict FIFO order on a single serial
 // consumer worker, and Close() called from inside a consumer must return cleanly and stop
 // delivering queued follow-up events.

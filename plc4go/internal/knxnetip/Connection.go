@@ -212,13 +212,17 @@ type Connection struct {
 	sync.Mutex
 
 	// connectionCtx lives from Connect to Close for the connection's own background workers
-	// (such as the tunneling handler). opsCtx is cancelled earlier in Close so in-flight caller
-	// operations unwind and drain before Close disconnects devices and the gateway.
+	// (such as the tunneling handler). opsCtx is cancelled as soon as Close starts, so in-flight
+	// caller operations unwind and drain before Close disconnects devices and the gateway.
 	// Guarded by wgMu together with closing, closeState, connectState and WaitGroup additions.
 	connectionCtx       context.Context
 	cancelConnectionCtx context.CancelFunc
 	opsCtx              context.Context
 	cancelOpsCtx        context.CancelFunc
+	// opCancels holds the cancel function of every running caller operation (startOperation,
+	// enterOperation), so closing cancels them synchronously; nextOpId keys it.
+	opCancels map[uint64]context.CancelFunc
+	nextOpId  uint64
 
 	connectionId string
 	tracer       tracer.Tracer
@@ -405,9 +409,7 @@ func (m *Connection) Connect(ctx context.Context) error {
 	m.keepaliveFailures.Store(0)
 	connectionCtx, cancelConnectionCtx := context.WithCancel(context.WithoutCancel(ctx))
 	opsCtx, cancelOpsCtx := context.WithCancel(context.WithoutCancel(ctx))
-	if m.cancelOpsCtx != nil {
-		m.cancelOpsCtx()
-	}
+	m.cancelOperationsLocked()
 	if m.cancelConnectionCtx != nil {
 		m.cancelConnectionCtx()
 	}
@@ -843,72 +845,85 @@ func (m *Connection) startWorker(fn func()) bool {
 }
 
 // enterOperation registers a synchronous caller operation (such as a BrowseQuery) on m.opWg
-// and returns a context that ends when either ctx or the connection's opsCtx does, together with
-// a finish function the caller must defer. Reports false if the connection is closing or closed.
+// and returns a context that ends when either ctx ends or the connection starts closing, together
+// with a finish function the caller must defer. Reports false if the connection is closing or closed.
 func (m *Connection) enterOperation(ctx context.Context) (context.Context, func(), bool) {
 	m.wgMu.Lock()
 	defer m.wgMu.Unlock()
 	if m.closing {
 		return nil, nil, false
 	}
-	opsCtx := m.ensureOperationsContextLocked()
-	opCtx, cancel := context.WithCancel(ctx)
-	var stop func() bool
-	if opsCtx.Err() != nil {
-		cancel()
-	} else {
-		stop = context.AfterFunc(opsCtx, cancel)
-	}
+	opCtx, finish := m.newOperationContextLocked(ctx)
 	m.opWg.Add(1)
 	var once sync.Once
 	done := func() {
 		once.Do(func() {
-			if stop != nil {
-				stop()
-			}
-			cancel()
+			finish()
 			m.opWg.Done()
 		})
 	}
 	return opCtx, done, true
 }
 
-// startOperation runs fn on m.opWg with a context that ends when either ctx or the connection's
-// operations context does. It reports false without starting fn if the connection is closing.
+// startOperation runs fn on m.opWg with a context that ends when either ctx ends or the
+// connection starts closing. It reports false without starting fn if the connection is closing.
 func (m *Connection) startOperation(ctx context.Context, fn func(context.Context)) bool {
 	m.wgMu.Lock()
 	defer m.wgMu.Unlock()
 	if m.closing {
 		return false
 	}
-	opsCtx := m.ensureOperationsContextLocked()
-	opCtx, cancel := context.WithCancel(ctx)
-	var stop func() bool
-	if opsCtx.Err() != nil {
-		cancel()
-	} else {
-		stop = context.AfterFunc(opsCtx, cancel)
-	}
+	opCtx, finish := m.newOperationContextLocked(ctx)
 	m.opWg.Go(func() {
-		defer func() {
-			if stop != nil {
-				stop()
-			}
-			cancel()
-		}()
+		defer finish()
 		fn(opCtx)
 	})
 	return true
 }
 
-// stopOperationsContext cancels in-flight caller operations during Close.
-func (m *Connection) stopOperationsContext() {
-	m.wgMu.Lock()
-	cancel := m.cancelOpsCtx
-	m.wgMu.Unlock()
-	if cancel != nil {
+// newOperationContextLocked returns the context of a caller operation: it ends when ctx ends or
+// when cancelOperationsLocked runs, and finish, which the operation calls when it ends. The
+// cancellation is synchronous (not a context.AfterFunc on opsCtx): Close cancels the operations
+// under wgMu together with setting closing, so an operation that finds the connection closing
+// (a nested operation it starts is refused) always finds its own context done as well, and ends
+// as cancelled instead of taking the refusal for a failed request and carrying on.
+// Caller must hold m.wgMu.
+func (m *Connection) newOperationContextLocked(ctx context.Context) (context.Context, func()) {
+	opCtx, cancel := context.WithCancel(ctx)
+	if m.ensureOperationsContextLocked().Err() != nil {
+		cancel()
+		return opCtx, cancel
+	}
+	if m.opCancels == nil {
+		m.opCancels = map[uint64]context.CancelFunc{}
+	}
+	id := m.nextOpId
+	m.nextOpId++
+	m.opCancels[id] = cancel
+	return opCtx, func() {
+		m.wgMu.Lock()
+		delete(m.opCancels, id)
+		m.wgMu.Unlock()
 		cancel()
 	}
+}
+
+// cancelOperationsLocked cancels opsCtx and the context of every running caller operation.
+// Caller must hold m.wgMu.
+func (m *Connection) cancelOperationsLocked() {
+	if m.cancelOpsCtx != nil {
+		m.cancelOpsCtx()
+	}
+	for _, cancel := range m.opCancels {
+		cancel()
+	}
+}
+
+// stopOperationsContext cancels in-flight caller operations.
+func (m *Connection) stopOperationsContext() {
+	m.wgMu.Lock()
+	defer m.wgMu.Unlock()
+	m.cancelOperationsLocked()
 }
 
 // stopConnectionContext ends the work the connection does on its own.
@@ -963,6 +978,7 @@ func (m *Connection) Close() error {
 	state := &closeState{done: make(chan struct{})}
 	m.closing = true
 	m.closeState = state
+	m.cancelOperationsLocked()
 	inFlightConnect := m.connectState
 	m.wgMu.Unlock()
 
@@ -986,6 +1002,7 @@ func (m *Connection) closeFromWorker(channelInvalid bool) {
 	state := &closeState{done: make(chan struct{})}
 	m.closing = true
 	m.closeState = state
+	m.cancelOperationsLocked()
 	inFlightConnect := m.connectState
 	state.wg.Go(func() {
 		if err := m.finishClose(state, inFlightConnect); err != nil {
@@ -1151,6 +1168,7 @@ func (m *Connection) invalidateSession(gen uint64, channelInvalid bool) {
 	state := &closeState{done: make(chan struct{})}
 	m.closing = true
 	m.closeState = state
+	m.cancelOperationsLocked()
 	inFlightConnect := m.connectState
 	m.wgMu.Unlock()
 
