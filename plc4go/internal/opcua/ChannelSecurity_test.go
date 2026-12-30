@@ -732,3 +732,28 @@ func TestChannelSecurity_breakOff(t *testing.T) {
 	_, err = client.decode(fromServer[0])
 	assert.Same(t, errSecurityCheckFailed, err)
 }
+
+// The chunks of one message have the message type of that message: a CloseSecureChannel chunk
+// and a final service message chunk with the same request id are not put together into one message.
+func TestChannelSecurity_decode_refusesChunksOfAnotherMessageType(t *testing.T) {
+	t.Skip("fails until the fix lands: chunks are collected by request id alone, whatever their message type")
+	client, server := openTestChannels(t, supportedSecurityPolicies[0], modeSign)
+	server.limits.sendBufferSize = 1024
+	next := server.sendSequence
+	closeChunks, err := server.encode(msgFrame("CLO", 3, testBody(2*900)))
+	require.NoError(t, err)
+	require.Len(t, closeChunks, 2)
+	frame, err := client.decode(closeChunks[0])
+	require.NoError(t, err)
+	require.Nil(t, frame)
+	// The service message takes the sequence number after the first chunk.
+	server.sendSequence = next + 1
+	msgChunks, err := server.encode(msgFrame("MSG", 3, testBody(10)))
+	require.NoError(t, err)
+	require.Len(t, msgChunks, 1)
+
+	frame, err = client.decode(msgChunks[0])
+
+	assert.Same(t, errSecurityCheckFailed, err)
+	assert.Nil(t, frame)
+}
