@@ -172,7 +172,10 @@ void plc4c_driver_s7_free_read_response_item(
 
   plc4c_response_value_item* value_item;
   value_item = element->value;
-  plc4c_data_destroy(value_item->value);
+  // An item whose value could not be parsed has none.
+  if (value_item->value != NULL) {
+    plc4c_data_destroy(value_item->value);
+  }
   // dont free value_item->item its managed by the request not response
 
   free(value_item);
@@ -209,6 +212,7 @@ plc4c_return_code plc4c_driver_s7_parse_read_response(
   size_t list_size;
   size_t idx;
   enum plc4c_return_code result;
+  plc4c_return_code parse_result;
 
   // Make a new list for holding the response value items
   plc4c_utils_list_create(&execution->read_response->items);
@@ -230,9 +234,11 @@ plc4c_return_code plc4c_driver_s7_parse_read_response(
     num_elements = request_address->s7_var_request_parameter_item_address_address->s7_address_any_number_of_elements;
     data_protocol_id = plc4c_s7_read_write_transport_size_get_data_protocol_id(transport_size);
     
-    if (transport_size == plc4c_s7_read_write_transport_size_STRING) {
-      // TODO: This needs to be changed to read arrays of strings.
-      string_length = num_elements;
+    if ((transport_size == plc4c_s7_read_write_transport_size_STRING) ||
+        (transport_size == plc4c_s7_read_write_transport_size_WSTRING)) {
+      // The address asks for the declared length plus the two length bytes (both of 2 bytes for a
+      // WSTRING); the tag parser refuses arrays of strings.
+      string_length = plc4c_driver_s7_string_length_of_request(transport_size, num_elements);
       num_elements = 1;
     } else {
       string_length = 0;
@@ -249,22 +255,47 @@ plc4c_return_code plc4c_driver_s7_parse_read_response(
     if (result != OK) 
       return result;
   
+    // A value that does not parse (data cut short, a type the parser refuses) gives an item
+    // with an error code and no value.
+    parse_result = OK;
     // TODO: check if elements > 1 is always a list
     if (num_elements > 1) {
       plc4c_list *all_list;
       plc4c_data* all_data_item;
       plc4c_utils_list_create(&all_list);
+      // The data item owns the list from here on (plc4c_data_destroy frees it).
       all_data_item = plc4c_data_create_list_data(all_list);
-      free(all_list);
       for (idx = 0; idx < num_elements ; idx++) {
+        data_item = NULL;
         // TODO: Pass the plc-type along.
-        plc4c_s7_read_write_data_item_parse(plc4x_spi_context_background(), read_buffer, data_protocol_id, plc4c_s7_read_write_controller_type_ANY, string_length, &data_item);
+        parse_result = plc4c_s7_read_write_data_item_parse(plc4x_spi_context_background(), read_buffer, data_protocol_id, plc4c_s7_read_write_controller_type_ANY, string_length, &data_item);
+        if ((parse_result != OK) || (data_item == NULL)) {
+          if (data_item != NULL) {
+            plc4c_data_destroy(data_item);
+          }
+          parse_result = (parse_result != OK) ? parse_result : PARSE_ERROR;
+          break;
+        }
         plc4c_utils_list_insert_head_value(all_data_item->data.list_value, (void*)data_item);
       }
-      data_item = all_data_item;
+      if (parse_result != OK) {
+        plc4c_data_destroy(all_data_item);
+        data_item = NULL;
+      } else {
+        data_item = all_data_item;
+      }
     } else {
+      data_item = NULL;
       // TODO: Pass the plc-type along.
-      plc4c_s7_read_write_data_item_parse(plc4x_spi_context_background(), read_buffer, data_protocol_id, plc4c_s7_read_write_controller_type_ANY, string_length, &data_item);
+      parse_result = plc4c_s7_read_write_data_item_parse(plc4x_spi_context_background(), read_buffer, data_protocol_id, plc4c_s7_read_write_controller_type_ANY, string_length, &data_item);
+      if ((parse_result != OK) && (data_item != NULL)) {
+        plc4c_data_destroy(data_item);
+      }
+      if (parse_result != OK) {
+        data_item = NULL;
+      } else if (data_item == NULL) {
+        parse_result = PARSE_ERROR;
+      }
     }
 
     // Create a new response value-item
@@ -275,10 +306,12 @@ plc4c_return_code plc4c_driver_s7_parse_read_response(
     response_value_item->item = request_item;
 
     // TODO: use other than just INTERNAL_ERROR on transport failure
-    if (payload_item->return_code == plc4c_s7_read_write_data_transport_error_code_OK)
-      response_value_item->response_code = PLC4C_RESPONSE_CODE_OK;
-    else 
+    if (payload_item->return_code != plc4c_s7_read_write_data_transport_error_code_OK)
       response_value_item->response_code = PLC4C_RESPONSE_CODE_INTERNAL_ERROR;
+    else if (parse_result != OK)
+      response_value_item->response_code = PLC4C_RESPONSE_CODE_INVALID_DATA;
+    else
+      response_value_item->response_code = PLC4C_RESPONSE_CODE_OK;
     
     response_value_item->value = data_item;
 

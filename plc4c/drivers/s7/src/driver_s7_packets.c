@@ -26,14 +26,16 @@
 
 #include "plc4c/driver_s7_packets.h"
 #include "szl_data_tree_item.h"
+#include "plc4c/driver_s7_encode_decode.h"
+#include "plc4c/driver_s7_static.h"
 
-// undef to use pointer to plc4c_data item on writes
-// probably safe to comment out but on for now.
-//#define DEEP_WRITE_DATA_COPY 
+// Every byte of a write request is a copy the request owns (and frees): a STRING or WSTRING is
+// serialized into bytes no plc4c_data holds.
+#define DEEP_WRITE_DATA_COPY
 
 // forward declaration for helper function todo: move to header or relocate
     //plc4c_utils_list_insert_head_value(request_value->data, &parsed_value->data);
-void plc4c_add_data_to_request(plc4c_data* parsed_value, 
+plc4c_return_code plc4c_add_data_to_request(plc4c_data* parsed_value,
     plc4c_s7_read_write_s7_var_payload_data_item* request_value) {
 
   uint8_t* data_array;
@@ -60,13 +62,24 @@ void plc4c_add_data_to_request(plc4c_data* parsed_value,
       item_size = the_data->size;
       data_array = (uint8_t*) &the_data->data;
     } else {
+      the_data = parsed_value;
       item_size = parsed_value->size;
       data_array = (uint8_t*) &parsed_value->data;
+    }
+    // The bytes are copied from the value itself: a string (whose size counts the characters
+    // behind its pointer) or a size beyond the value would be read past it. Strings go to
+    // string addresses (plc4c_add_string_to_request).
+    if ((the_data->data_type == PLC4C_STRING) || (the_data->data_type == PLC4C_WSTRING) ||
+        (the_data->data_type == PLC4C_LIST) || (item_size > sizeof(the_data->data))) {
+      return INVALID_ARGUMENT;
     }
     // Now add the bytes to a list
     for (j = 0 ; j < item_size ; j++) {
 #ifdef DEEP_WRITE_DATA_COPY
         deep_data_array = calloc(1,sizeof(uint8_t));
+        if (deep_data_array == NULL) {
+          return NO_MEMORY;
+        }
         memcpy(deep_data_array, data_array + j, sizeof(uint8_t));
         plc4c_utils_list_insert_tail_value(request_value->data, deep_data_array);
 #else
@@ -74,8 +87,59 @@ void plc4c_add_data_to_request(plc4c_data* parsed_value,
 #endif
     }
   }
+  return OK;
 }
 
+
+void delete_s7_data_list_element(plc4c_list_element* element);
+
+/**
+ * Adds a STRING or WSTRING value to a write request as plc4go writes it: the declared length
+ * (from the address, which asks for the bytes the string occupies), the current length and the
+ * characters, zero padded.
+ */
+plc4c_return_code plc4c_add_string_to_request(
+    plc4c_s7_read_write_transport_size transport_size, uint16_t request_count,
+    plc4c_data* parsed_value, plc4c_s7_read_write_s7_var_payload_data_item* request_value) {
+  if ((parsed_value == NULL) ||
+      ((parsed_value->data_type != PLC4C_STRING) && (parsed_value->data_type != PLC4C_WSTRING)) ||
+      (parsed_value->data.string_value == NULL)) {
+    return INVALID_ARGUMENT;
+  }
+  plc4c_spi_write_buffer* write_buffer = NULL;
+  plc4c_return_code res = plc4c_spi_write_buffer_create(request_count, &write_buffer);
+  if (res != OK) {
+    if (write_buffer != NULL) {
+      plc4c_spi_write_buffer_destroy(write_buffer);
+    }
+    return res;
+  }
+  int32_t string_length = plc4c_driver_s7_string_length_of_request(transport_size, request_count);
+  char* encoding = (transport_size == plc4c_s7_read_write_transport_size_WSTRING) ? "UTF16BE" : "UTF8";
+  res = plc4c_s7_read_write_serialize_s7_string(write_buffer, parsed_value->data.string_value,
+                                                string_length, encoding);
+  if (res != OK) {
+    free(plc4c_spi_write_get_data(write_buffer));
+    plc4c_spi_write_buffer_destroy(write_buffer);
+    return res;
+  }
+  uint32_t length = plc4c_spi_write_get_pos(write_buffer);
+  uint8_t* data = plc4c_spi_write_get_data(write_buffer);
+  for (uint32_t i = 0; i < length; i++) {
+    uint8_t* byte = malloc(sizeof(uint8_t));
+    if (byte == NULL) {
+      free(data);
+      plc4c_spi_write_buffer_destroy(write_buffer);
+      return NO_MEMORY;
+    }
+    *byte = data[i];
+    // The serializer writes the list from its tail on, which insert_head_value keeps in order.
+    plc4c_utils_list_insert_head_value(request_value->data, byte);
+  }
+  free(data);
+  plc4c_spi_write_buffer_destroy(write_buffer);
+  return OK;
+}
 
 /**
  * Function used by the driver to tell the transport if there is a full
@@ -739,6 +803,8 @@ plc4c_return_code plc4c_driver_s7_create_s7_read_request(
     // In case of TIME values, we read 4 bytes for each value instead.
     plc4c_driver_s7_time_transport_size(
       &updated_item_address->s7_var_request_parameter_item_address_address->s7_address_any_transport_size);
+    plc4c_driver_s7_string_transport_size(
+      &updated_item_address->s7_var_request_parameter_item_address_address->s7_address_any_transport_size);
     
     // Add the new item to the request.
     plc4c_utils_list_insert_head_value(
@@ -889,8 +955,31 @@ plc4c_return_code plc4c_driver_s7_create_s7_write_request(
     request_value->return_code = 0;
     
     plc4c_utils_list_create(&request_value->data);
-    
-    plc4c_add_data_to_request(parsed_value, request_value);
+
+    plc4c_s7_read_write_transport_size transport_size =
+        parsed_param->s7_var_request_parameter_item_address_address->s7_address_any_transport_size;
+    if ((transport_size == plc4c_s7_read_write_transport_size_STRING) ||
+        (transport_size == plc4c_s7_read_write_transport_size_WSTRING)) {
+      return_code = plc4c_add_string_to_request(transport_size,
+          parsed_param->s7_var_request_parameter_item_address_address->s7_address_any_number_of_elements,
+          parsed_value, request_value);
+      // On the wire a string is the bytes it occupies.
+      plc4c_driver_s7_string_transport_size(
+          &request_param->s7_var_request_parameter_item_address_address->s7_address_any_transport_size);
+    } else {
+      return_code = plc4c_add_data_to_request(parsed_value, request_value);
+    }
+    if (return_code != OK) {
+      // A value that cannot be written ends the request: release this item and the packet so far.
+      plc4c_utils_list_delete_elements(request_value->data, delete_s7_data_list_element);
+      free(request_value->data);
+      free(request_value);
+      free(request_param->s7_var_request_parameter_item_address_address);
+      free(request_param);
+      plc4c_driver_s7_destroy_s7_write_request(*request_packet);
+      *request_packet = NULL;
+      return return_code;
+    }
 
     // Add the new parameter to the request
     plc4c_utils_list_insert_head_value(s7_parameters->s7_parameter_write_var_request_items, request_param);
@@ -961,6 +1050,19 @@ void plc4c_driver_s7_destroy_s7_write_request(
   free(s7_message);
   free(packet->payload);
   free(packet);
+}
+
+/**
+ * A STRING or WSTRING is read and written as the bytes it occupies (the address counts them), as
+ * plc4go does: a WSTRING has no transport size code of its own.
+ *
+ * @param transport_size current transport size of item
+ */
+void plc4c_driver_s7_string_transport_size(plc4c_s7_read_write_transport_size *transport_size) {
+  if ((*transport_size == plc4c_s7_read_write_transport_size_STRING) ||
+      (*transport_size == plc4c_s7_read_write_transport_size_WSTRING)) {
+    *transport_size = plc4c_s7_read_write_transport_size_CHAR;
+  }
 }
 
 /**

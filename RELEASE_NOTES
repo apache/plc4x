@@ -1250,10 +1250,26 @@ Bug Fixes
 
 - plc4c S7: a STRING or WSTRING value read from a PLC was a
   string constant, which releasing the value then tried to free,
-  crashing the program. It is now an allocated empty string
-  (plc4c does not decode S7 strings yet). A string or char whose
-  bytes ended early also kept the memory taken for it; that
-  memory is now released.
+  crashing the program. It is now an allocated string. A string
+  or char whose bytes ended early also kept the memory taken for
+  it; that memory is now released.
+
+- plc4c S7: STRING and WSTRING values were read as empty strings,
+  as the string helper did not know the encoding names the
+  generated parser passes. They are now decoded as plc4go
+  decodes them (a WSTRING as UTF-8), a value cut short by
+  the end of the data is an error for that item instead of a
+  value, and a read asks for the two length bytes (four for a
+  WSTRING) in front of the characters as well, so a string of
+  its full declared length is no longer cut off. WSTRING
+  addresses (`%DB1:0:WSTRING(10)`) are accepted, arrays of
+  strings and a STRING longer than 254 are refused. A write
+  sends a string in the S7 layout instead of the bytes of the
+  pointer that held it, and refuses a value that does not suit
+  its address. An item whose value does not parse now has no
+  value and an error code instead of an uninitialized pointer,
+  and an array read no longer writes its values into a list
+  that had already been freed.
 
 - plc4c: an array whose end is given by a length in bytes (the
   Modbus file record items, the S7 COTP parameters) or by a

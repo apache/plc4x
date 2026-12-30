@@ -34,7 +34,12 @@ void plc4c_driver_s7_destroy_s7_read_request(
     plc4c_s7_read_write_tpkt_packet* packet);
 void plc4c_driver_s7_time_transport_size(
     plc4c_s7_read_write_transport_size *transport_size);
-void plc4c_add_data_to_request(plc4c_data* parsed_value, 
+void plc4c_driver_s7_string_transport_size(
+    plc4c_s7_read_write_transport_size *transport_size);
+plc4c_return_code plc4c_add_string_to_request(
+    plc4c_s7_read_write_transport_size transport_size, uint16_t request_count,
+    plc4c_data* parsed_value, plc4c_s7_read_write_s7_var_payload_data_item* request_value);
+plc4c_return_code plc4c_add_data_to_request(plc4c_data* parsed_value,
     plc4c_s7_read_write_s7_var_payload_data_item* request_value);
 void delete_copt_parameter_list_element(plc4c_list_element *element);
 void delete_s7_parameter_list_element(plc4c_list_element *element);

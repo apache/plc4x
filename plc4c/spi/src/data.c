@@ -595,7 +595,8 @@ void plc4c_data_destroy(plc4c_data *data) {
         break;
       case PLC4C_LIST:
         plc4c_utils_list_delete_elements(data->data.list_value, list_data_rm);
-        // free(&data->data.list_value);
+        free(data->data.list_value);
+        break;
       default:
         break;
     }

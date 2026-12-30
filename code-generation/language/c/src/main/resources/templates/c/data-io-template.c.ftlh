@@ -136,6 +136,12 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
 
                 // Manual Field (${manualField.name})
                 ${helper.getLanguageTypeNameForField(manualField)} ${manualField.name} = (${helper.getLanguageTypeNameForField(manualField)}) (${helper.toParseExpression(type, manualField, manualField.parseExpression, parserArguments)});
+                    <#-- A helper that returns a pointer has no other way to report that the data did not parse. -->
+                    <#if helper.getLanguageTypeNameForField(manualField)?ends_with("*")>
+                if(${manualField.name} == NULL) {
+                    return PARSE_ERROR;
+                }
+                    </#if>
 
                     <#switch case.name>
                         <#--#case "Time">

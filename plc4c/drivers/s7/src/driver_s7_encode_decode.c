@@ -20,6 +20,7 @@
 #include <cotp_protocol_class.h>
 #include <ctype.h>
 #include <plc4c/driver_s7.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tpkt_packet.h>
@@ -102,6 +103,23 @@ plc4c_return_code decode_byte(const char* from_ptr, const char* to_ptr, uint8_t*
   return OK;
 }
 
+
+uint16_t plc4c_driver_s7_request_count_of_string(
+    plc4c_s7_read_write_transport_size transport_size, uint16_t string_length) {
+  uint16_t count = string_length + 2;
+  if (transport_size == plc4c_s7_read_write_transport_size_WSTRING) {
+    count = count * 2;
+  }
+  return count;
+}
+
+int32_t plc4c_driver_s7_string_length_of_request(
+    plc4c_s7_read_write_transport_size transport_size, uint16_t count) {
+  if (transport_size == plc4c_s7_read_write_transport_size_WSTRING) {
+    count = count / 2;
+  }
+  return (count > 2) ? (int32_t) (count - 2) : 0;
+}
 
 plc4c_return_code plc4c_driver_s7_encode_address(char* address, void** item) {
 
@@ -233,7 +251,7 @@ plc4c_return_code plc4c_driver_s7_encode_address(char* address, void** item) {
     strncpy(data_type, last_pos, len);
     *(data_type + len) = '\0';
 
-    if ((*cur_pos == '(') && (strcmp(data_type, "STRING") == 0)) {
+    if ((*cur_pos == '(') && ((strcmp(data_type, "STRING") == 0) || (strcmp(data_type, "WSTRING") == 0))) {
       // Next comes the string_length
       last_pos = ++cur_pos;
       while (isdigit(*cur_pos)) {
@@ -244,8 +262,10 @@ plc4c_return_code plc4c_driver_s7_encode_address(char* address, void** item) {
       strncpy(string_length, last_pos, len);
       *(string_length + len) = '\0';
 
-      // Skip the ")"
-      cur_pos++;
+      // Skip the ")", but not the end of the address.
+      if (*cur_pos == ')') {
+        cur_pos++;
+      }
     }
 
     if (*cur_pos == '[') {
@@ -325,25 +345,49 @@ plc4c_return_code plc4c_driver_s7_encode_address(char* address, void** item) {
     free(data_type);
 
     if (num_elements != NULL) {
-      any_address->s7_address_any_number_of_elements =
-          strtol(num_elements, 0, 10);
+      long count = strtol(num_elements, 0, 10);
+      // The count has 16 bits on the wire: a larger one would wrap to a small one.
+      if ((count < 0) || (count > UINT16_MAX)) {
+        free(num_elements);
+        free(string_length);
+        free(transfer_size_code);
+        free(any_address);
+        free(s7_item);
+        return INVALID_ADDRESS;
+      }
+      any_address->s7_address_any_number_of_elements = (uint16_t) count;
     } else {
       any_address->s7_address_any_number_of_elements = 1;
     }
     free(num_elements);
 
-    // TODO: THis should be moved to "driver_s7_packets.c->plc4c_return_code plc4c_driver_s7_create_s7_read_request"
-    if (any_address->s7_address_any_transport_size ==
-         plc4c_s7_read_write_transport_size_STRING) {
+    // A string is asked for as the bytes it occupies: its declared length (254 if the address
+    // names none) plus the two length bytes, all of them doubled for a WSTRING, as plc4go and
+    // plc4j do. The read response gets the declared length back from that count, which is why
+    // arrays of strings are refused.
+    if ((any_address->s7_address_any_transport_size ==
+         plc4c_s7_read_write_transport_size_STRING) ||
+        (any_address->s7_address_any_transport_size ==
+         plc4c_s7_read_write_transport_size_WSTRING)) {
+      long declared_length = 254;
       if (string_length != NULL) {
-        any_address->s7_address_any_number_of_elements =
-            strtol(string_length, 0, 10) *
-                any_address->s7_address_any_number_of_elements;
-      } else if (any_address->s7_address_any_transport_size ==
-                 plc4c_s7_read_write_transport_size_STRING) {
-        any_address->s7_address_any_number_of_elements =
-            254 * any_address->s7_address_any_number_of_elements;
+        declared_length = strtol(string_length, 0, 10);
       }
+      // An S7 STRING holds at most 254 characters; a WSTRING takes the three digits plc4go
+      // takes.
+      long max_length = (any_address->s7_address_any_transport_size ==
+                         plc4c_s7_read_write_transport_size_STRING) ? 254 : 999;
+      if ((any_address->s7_address_any_number_of_elements != 1) ||
+          (declared_length < 0) || (declared_length > max_length)) {
+        free(string_length);
+        free(transfer_size_code);
+        free(any_address);
+        free(s7_item);
+        return INVALID_ADDRESS;
+      }
+      any_address->s7_address_any_number_of_elements =
+          plc4c_driver_s7_request_count_of_string(
+              any_address->s7_address_any_transport_size, (uint16_t) declared_length);
     }
     free(string_length);
 

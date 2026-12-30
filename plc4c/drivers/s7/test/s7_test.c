@@ -498,7 +498,7 @@ void parse_s7_string_refuses_a_string_shorter_than_its_length(void) {
   uint8_t payload[] = {0x0a, 0x05, 'a', 'b'};
   plc4c_spi_read_buffer* read_buffer;
   TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, sizeof(payload), &read_buffer));
-  TEST_ASSERT_NULL(plc4c_s7_read_write_parse_s7_string(read_buffer, 10, "UTF-8"));
+  TEST_ASSERT_NULL(plc4c_s7_read_write_parse_s7_string(read_buffer, 10, "UTF8"));
   plc4c_spi_read_buffer_destroy(read_buffer);
 }
 
@@ -509,6 +509,403 @@ void parse_s7_char_refuses_an_empty_buffer(void) {
   TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, 0, &read_buffer));
   TEST_ASSERT_NULL(plc4c_s7_read_write_parse_s7_char(read_buffer, "UTF-8"));
   plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
+plc4c_return_code plc4c_driver_s7_parse_read_response(plc4c_read_request_execution* execution,
+                                                      plc4c_s7_read_write_tpkt_packet* packet);
+void plc4c_driver_s7_free_read_response(plc4c_read_response* response);
+
+// Parses an S7 string with the helper the generated data item parser calls; NULL if it refuses.
+static char* parse_s7_string(uint8_t* payload, uint16_t length, int32_t string_length, char* encoding) {
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, length, &read_buffer));
+  char* value = plc4c_s7_read_write_parse_s7_string(read_buffer, string_length, encoding);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+  return value;
+}
+
+static void assert_parses_s7_string(char* expected, uint8_t* payload, uint16_t length,
+                                    int32_t string_length, char* encoding) {
+  char* value = parse_s7_string(payload, length, string_length, encoding);
+  TEST_ASSERT_NOT_NULL(value);
+  TEST_ASSERT_EQUAL_STRING(expected, value);
+  free(value);
+}
+
+// The names the mspec passes: "UTF8" for STRING, "UTF16BE" for WSTRING (these read as empty
+// strings before).
+void parse_s7_string_reads_a_string(void) {
+  uint8_t payload[] = {0x0a, 0x05, 'h', 'e', 'l', 'l', 'o', 0x00, 0x00, 0x00, 0x00, 0x00};
+  assert_parses_s7_string("hello", payload, sizeof(payload), 10, "UTF8");
+}
+
+void parse_s7_string_reads_an_empty_string(void) {
+  uint8_t payload[] = {0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+  assert_parses_s7_string("", payload, sizeof(payload), 10, "UTF8");
+}
+
+void parse_s7_string_reads_a_string_of_its_maximum_length(void) {
+  uint8_t payload[] = {0x04, 0x04, 'a', 'b', 'c', 'd'};
+  assert_parses_s7_string("abcd", payload, sizeof(payload), 4, "UTF8");
+}
+
+// As in plc4go, the padding after the characters may be missing.
+void parse_s7_string_reads_a_string_without_its_padding(void) {
+  uint8_t payload[] = {0x0a, 0x02, 'h', 'i'};
+  assert_parses_s7_string("hi", payload, sizeof(payload), 10, "UTF8");
+}
+
+// A current length beyond the declared length gives the declared length's characters.
+void parse_s7_string_reads_no_more_than_the_declared_length(void) {
+  uint8_t payload[] = {0x0a, 0x08, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
+  assert_parses_s7_string("abcd", payload, sizeof(payload), 4, "UTF8");
+}
+
+void parse_s7_string_refuses_a_missing_length(void) {
+  uint8_t payload[] = {0x0a};
+  TEST_ASSERT_NULL(parse_s7_string(payload, sizeof(payload), 10, "UTF8"));
+}
+
+void parse_s7_string_refuses_an_unknown_encoding(void) {
+  uint8_t payload[] = {0x04, 0x02, 'h', 'i', 0x00, 0x00};
+  TEST_ASSERT_NULL(parse_s7_string(payload, sizeof(payload), 4, "EBCDIC"));
+}
+
+void parse_s7_wstring_reads_a_string(void) {
+  uint8_t payload[] = {0x00, 0x04, 0x00, 0x02, 0x00, 'h', 0x00, 'i', 0x00, 0x00, 0x00, 0x00};
+  assert_parses_s7_string("hi", payload, sizeof(payload), 4, "UTF16BE");
+}
+
+void parse_s7_wstring_reads_an_empty_string(void) {
+  uint8_t payload[] = {0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+  assert_parses_s7_string("", payload, sizeof(payload), 4, "UTF16BE");
+}
+
+void parse_s7_wstring_reads_a_string_of_its_maximum_length(void) {
+  uint8_t payload[] = {0x00, 0x03, 0x00, 0x03, 0x00, 'a', 0x00, 'b', 0x00, 'c'};
+  assert_parses_s7_string("abc", payload, sizeof(payload), 3, "UTF16BE");
+}
+
+// U+00E4, U+20AC and U+1F600 (a surrogate pair) come back as UTF-8.
+void parse_s7_wstring_reads_non_ascii_characters(void) {
+  uint8_t payload[] = {0x00, 0x06, 0x00, 0x04, 0x00, 0xE4, 0x20, 0xAC, 0xD8, 0x3D, 0xDE, 0x00,
+                       0x00, 0x00, 0x00, 0x00};
+  assert_parses_s7_string("\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80", payload, sizeof(payload), 6, "UTF16BE");
+}
+
+// An unpaired surrogate is U+FFFD, as Go's utf16.Decode gives it.
+void parse_s7_wstring_replaces_an_unpaired_surrogate(void) {
+  uint8_t payload[] = {0x00, 0x02, 0x00, 0x02, 0xD8, 0x3D, 0x00, 'a'};
+  assert_parses_s7_string("\xEF\xBF\xBD" "a", payload, sizeof(payload), 2, "UTF16BE");
+}
+
+void parse_s7_wstring_refuses_a_string_shorter_than_its_length(void) {
+  uint8_t payload[] = {0x00, 0x0a, 0x00, 0x05, 0x00, 'a', 0x00, 'b', 0x00};
+  TEST_ASSERT_NULL(parse_s7_string(payload, sizeof(payload), 10, "UTF16BE"));
+}
+
+void parse_s7_wstring_refuses_a_missing_length(void) {
+  uint8_t payload[] = {0x00, 0x0a, 0x00};
+  TEST_ASSERT_NULL(parse_s7_string(payload, sizeof(payload), 10, "UTF16BE"));
+}
+
+// The generated data item parser hands the value on and ends in an error for one cut short.
+void the_data_item_parser_reads_strings_and_refuses_one_cut_short(void) {
+  uint8_t payload[] = {0x04, 0x02, 'h', 'i', 0x00, 0x00};
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, sizeof(payload), &read_buffer));
+  plc4c_data* value = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_data_item_parse(
+      plc4x_spi_context_background(), read_buffer, "IEC61131_STRING",
+      plc4c_s7_read_write_controller_type_ANY, 4, &value));
+  TEST_ASSERT_EQUAL_STRING("hi", value->data.string_value);
+  plc4c_data_destroy(value);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+
+  uint8_t wide[] = {0x00, 0x04, 0x00, 0x02, 0x00, 0xE4, 0x00, 'x', 0x00, 0x00, 0x00, 0x00};
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(wide, sizeof(wide), &read_buffer));
+  value = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_data_item_parse(
+      plc4x_spi_context_background(), read_buffer, "IEC61131_WSTRING",
+      plc4c_s7_read_write_controller_type_ANY, 4, &value));
+  TEST_ASSERT_EQUAL_STRING("\xC3\xA4x", value->data.string_value);
+  plc4c_data_destroy(value);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+
+  uint8_t cut_short[] = {0x04, 0x04, 'h', 'i'};
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(cut_short, sizeof(cut_short), &read_buffer));
+  value = NULL;
+  TEST_ASSERT_EQUAL_INT(PARSE_ERROR, plc4c_s7_read_write_data_item_parse(
+      plc4x_spi_context_background(), read_buffer, "IEC61131_STRING",
+      plc4c_s7_read_write_controller_type_ANY, 4, &value));
+  TEST_ASSERT_NULL(value);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
+static void assert_serializes_s7_string(uint8_t* expected, uint16_t expected_length, char* value,
+                                        int32_t string_length, char* encoding) {
+  plc4c_spi_write_buffer* write_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_buffer_create(expected_length, &write_buffer));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_serialize_s7_string(write_buffer, value, string_length, encoding));
+  TEST_ASSERT_EQUAL_UINT32(expected_length, plc4c_spi_write_get_pos(write_buffer));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, plc4c_spi_write_get_data(write_buffer), expected_length);
+  free(plc4c_spi_write_get_data(write_buffer));
+  plc4c_spi_write_buffer_destroy(write_buffer);
+}
+
+// [max length][current length][max length characters, zero padded], cut to the max length.
+void serialize_s7_string_writes_strings_as_plc4go_does(void) {
+  uint8_t hi[] = {0x04, 0x02, 'h', 'i', 0x00, 0x00};
+  assert_serializes_s7_string(hi, sizeof(hi), "hi", 4, "UTF8");
+  uint8_t empty[] = {0x02, 0x00, 0x00, 0x00};
+  assert_serializes_s7_string(empty, sizeof(empty), "", 2, "UTF8");
+  uint8_t cut[] = {0x03, 0x03, 'a', 'b', 'c'};
+  assert_serializes_s7_string(cut, sizeof(cut), "abcdef", 3, "UTF8");
+  uint8_t wide[] = {0x00, 0x04, 0x00, 0x03, 0x00, 0xE4, 0xD8, 0x3D, 0xDE, 0x00, 0x00, 0x00};
+  assert_serializes_s7_string(wide, sizeof(wide), "\xC3\xA4\xF0\x9F\x98\x80", 4, "UTF16BE");
+  // A pair that does not fit is cut after its first unit, as plc4go cuts it.
+  uint8_t wide_cut[] = {0x00, 0x02, 0x00, 0x02, 0x00, 'a', 0xD8, 0x3D};
+  assert_serializes_s7_string(wide_cut, sizeof(wide_cut), "a\xF0\x9F\x98\x80", 2, "UTF16BE");
+}
+
+static plc4c_s7_read_write_s7_address* encode_s7_address(char* address, plc4c_return_code expected) {
+  void* item = NULL;
+  TEST_ASSERT_EQUAL_INT(expected, plc4c_driver_s7_encode_address(address, &item));
+  if (expected != OK) {
+    return NULL;
+  }
+  plc4c_s7_read_write_s7_var_request_parameter_item* parameter_item = item;
+  plc4c_s7_read_write_s7_address* s7_address = parameter_item->s7_var_request_parameter_item_address_address;
+  free(parameter_item);
+  return s7_address;
+}
+
+// A string address asks for its characters and its two length bytes (each of 2 bytes for a
+// WSTRING), as plc4go does.
+void a_string_address_asks_for_the_length_bytes_too(void) {
+  plc4c_s7_read_write_s7_address* address = encode_s7_address("%DB1:0:STRING(10)", OK);
+  TEST_ASSERT_EQUAL_INT(plc4c_s7_read_write_transport_size_STRING, address->s7_address_any_transport_size);
+  TEST_ASSERT_EQUAL_UINT16(12, address->s7_address_any_number_of_elements);
+  free(address);
+  address = encode_s7_address("%DB1:0:WSTRING(10)", OK);
+  TEST_ASSERT_EQUAL_INT(plc4c_s7_read_write_transport_size_WSTRING, address->s7_address_any_transport_size);
+  TEST_ASSERT_EQUAL_UINT16(24, address->s7_address_any_number_of_elements);
+  free(address);
+  address = encode_s7_address("%DB1:0:STRING", OK);
+  TEST_ASSERT_EQUAL_UINT16(256, address->s7_address_any_number_of_elements);
+  free(address);
+  encode_s7_address("%DB1:0:STRING(255)", INVALID_ADDRESS);
+  encode_s7_address("%DB1:0:STRING(10)[2]", INVALID_ADDRESS);
+  // A count that does not fit the 16 bits of the address, and a length without its ")" (read
+  // past the end of the address before, which shows with -fsanitize=address).
+  encode_s7_address("%DB1:0:INT[65537]", INVALID_ADDRESS);
+  address = encode_s7_address("%DB1:0:WSTRING(10", OK);
+  TEST_ASSERT_EQUAL_UINT16(24, address->s7_address_any_number_of_elements);
+  free(address);
+}
+
+// A read response with a STRING(4) item: the value, and an error code for one cut short.
+static plc4c_response_value_item* read_one_item_response(char* address, uint8_t* packet_bytes, uint16_t length,
+                                                       plc4c_read_request_execution* execution) {
+  void* item_address = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_encode_address(address, &item_address));
+  plc4c_item* item = calloc(1, sizeof(plc4c_item));
+  item->address = item_address;
+  plc4c_read_request* request = calloc(1, sizeof(plc4c_read_request));
+  plc4c_utils_list_create(&request->items);
+  plc4c_utils_list_insert_head_value(request->items, item);
+  execution->read_request = request;
+  execution->read_response = calloc(1, sizeof(plc4c_read_response));
+  execution->read_response->read_request = request;
+
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(packet_bytes, length, &read_buffer));
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_tpkt_packet_parse(plc4x_spi_context_background(), read_buffer, &packet));
+  plc4c_spi_read_buffer_destroy(read_buffer);
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_parse_read_response(execution, packet));
+  plc4c_driver_s7_destroy_receive_packet(packet);
+  TEST_ASSERT_EQUAL_INT(1, plc4c_utils_list_size(execution->read_response->items));
+  return execution->read_response->items->head->value;
+}
+
+static void delete_nothing(plc4c_list_element* element) {
+  (void) element;
+}
+
+static void release_read_execution(plc4c_read_request_execution* execution) {
+  plc4c_driver_s7_free_read_response(execution->read_response);
+  free(execution->read_response);
+  plc4c_item* item = execution->read_request->items->head->value;
+  plc4c_s7_read_write_s7_var_request_parameter_item* parameter_item = item->address;
+  free(parameter_item->s7_var_request_parameter_item_address_address);
+  free(parameter_item);
+  free(item);
+  plc4c_utils_list_delete_elements(execution->read_request->items, delete_nothing);
+  free(execution->read_request->items);
+  free(execution->read_request);
+}
+
+void a_read_response_gives_the_string_or_an_error_for_one_cut_short(void) {
+  uint8_t response[] = {0x03, 0x00, 0x00, 0x1F, 0x02, 0xF0, 0x80,
+                        0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x0A, 0x00, 0x00,
+                        0x04, 0x01,
+                        0xFF, 0x09, 0x00, 0x06, 0x04, 0x02, 'h', 'i', 0x00, 0x00};
+  plc4c_read_request_execution execution = {0};
+  plc4c_response_value_item* value_item =
+      read_one_item_response("%DB1:0:STRING(4)", response, sizeof(response), &execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_OK, value_item->response_code);
+  TEST_ASSERT_NOT_NULL(value_item->value);
+  TEST_ASSERT_EQUAL_STRING("hi", value_item->value->data.string_value);
+  release_read_execution(&execution);
+
+  uint8_t cut_short[] = {0x03, 0x00, 0x00, 0x1B, 0x02, 0xF0, 0x80,
+                         0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x06, 0x00, 0x00,
+                         0x04, 0x01,
+                         0xFF, 0x09, 0x00, 0x02, 0x04, 0x04};
+  plc4c_read_request_execution cut_execution = {0};
+  value_item = read_one_item_response("%DB1:0:STRING(4)", cut_short, sizeof(cut_short), &cut_execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_INVALID_DATA, value_item->response_code);
+  TEST_ASSERT_NULL(value_item->value);
+  release_read_execution(&cut_execution);
+}
+
+// An array whose data ends early is an error for the item. The list the values went into was
+// freed while the response still used it (-fsanitize=address shows that).
+void a_read_response_gives_an_array_or_an_error_for_one_cut_short(void) {
+  uint8_t response[] = {0x03, 0x00, 0x00, 0x1D, 0x02, 0xF0, 0x80,
+                        0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x08, 0x00, 0x00,
+                        0x04, 0x01,
+                        0xFF, 0x04, 0x00, 0x20, 0x00, 0x01, 0x00, 0x02};
+  plc4c_read_request_execution execution = {0};
+  plc4c_response_value_item* value_item =
+      read_one_item_response("%DB1:0:INT[2]", response, sizeof(response), &execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_OK, value_item->response_code);
+  TEST_ASSERT_EQUAL_INT(PLC4C_LIST, value_item->value->data_type);
+  TEST_ASSERT_EQUAL_INT(2, plc4c_utils_list_size(value_item->value->data.list_value));
+  release_read_execution(&execution);
+
+  uint8_t cut_short[] = {0x03, 0x00, 0x00, 0x1B, 0x02, 0xF0, 0x80,
+                         0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x06, 0x00, 0x00,
+                         0x04, 0x01,
+                         0xFF, 0x04, 0x00, 0x10, 0x00, 0x01};
+  plc4c_read_request_execution cut_execution = {0};
+  value_item = read_one_item_response("%DB1:0:INT[2]", cut_short, sizeof(cut_short), &cut_execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_INVALID_DATA, value_item->response_code);
+  TEST_ASSERT_NULL(value_item->value);
+  release_read_execution(&cut_execution);
+}
+
+// A WSTRING read asks for its bytes as characters: a WSTRING has no transport size code.
+void a_wstring_read_request_asks_for_characters(void) {
+  void* item_address = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_encode_address("%DB1:0:WSTRING(3)", &item_address));
+  plc4c_item item = {.name = NULL, .address = item_address};
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  plc4c_connection connection = {0};
+  connection.configuration = configuration;
+  plc4c_read_request request = {.connection = &connection};
+  plc4c_utils_list_create(&request.items);
+  plc4c_utils_list_insert_head_value(request.items, &item);
+
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_create_s7_read_request(&request, &packet));
+  plc4c_s7_read_write_s7_var_request_parameter_item* sent =
+      packet->payload->payload->parameter->s7_parameter_read_var_request_items->head->value;
+  TEST_ASSERT_EQUAL_INT(plc4c_s7_read_write_transport_size_CHAR,
+                        sent->s7_var_request_parameter_item_address_address->s7_address_any_transport_size);
+  TEST_ASSERT_EQUAL_UINT16(10, sent->s7_var_request_parameter_item_address_address->s7_address_any_number_of_elements);
+  plc4c_driver_s7_destroy_s7_read_request(packet);
+
+  plc4c_utils_list_delete_elements(request.items, delete_nothing);
+  free(request.items);
+  free(((plc4c_s7_read_write_s7_var_request_parameter_item*) item_address)->s7_var_request_parameter_item_address_address);
+  free(item_address);
+  free(configuration);
+}
+
+// A write sends the string in the S7 layout, not the bytes of the plc4c_data holding it.
+static void assert_writes_string(char* address, plc4c_data* value, uint8_t* expected, uint16_t expected_length) {
+  void* item_address = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_encode_address(address, &item_address));
+  plc4c_item item = {.name = NULL, .address = item_address};
+  plc4c_request_value_item value_item = {.item = &item, .value = value};
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  plc4c_connection connection = {0};
+  connection.configuration = configuration;
+  plc4c_write_request request = {.connection = &connection};
+  plc4c_utils_list_create(&request.items);
+  plc4c_utils_list_insert_head_value(request.items, &value_item);
+
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_create_s7_write_request(&request, &packet));
+  plc4c_s7_read_write_s7_message* message = packet->payload->payload;
+  plc4c_s7_read_write_s7_var_request_parameter_item* sent =
+      message->parameter->s7_parameter_write_var_request_items->head->value;
+  TEST_ASSERT_EQUAL_INT(plc4c_s7_read_write_transport_size_CHAR,
+                        sent->s7_var_request_parameter_item_address_address->s7_address_any_transport_size);
+  plc4c_s7_read_write_s7_var_payload_data_item* payload =
+      message->payload->s7_payload_write_var_request_items->head->value;
+  TEST_ASSERT_EQUAL_INT(expected_length, plc4c_utils_list_size(payload->data));
+  uint8_t* bytes = plc4c_list_to_byte_array(payload->data);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, bytes, expected_length);
+  free(bytes);
+  plc4c_driver_s7_destroy_s7_write_request(packet);
+
+  plc4c_utils_list_delete_elements(request.items, delete_nothing);
+  free(request.items);
+  free(((plc4c_s7_read_write_s7_var_request_parameter_item*) item_address)->s7_var_request_parameter_item_address_address);
+  free(item_address);
+  free(configuration);
+}
+
+// A value that does not suit its address ends the request in an error, and what was built of
+// the request is released (the leak shows with -fsanitize=address).
+static void assert_write_refused(char* address, plc4c_data* value) {
+  void* item_address = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_encode_address(address, &item_address));
+  plc4c_item item = {.name = NULL, .address = item_address};
+  plc4c_request_value_item value_item = {.item = &item, .value = value};
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  plc4c_connection connection = {0};
+  connection.configuration = configuration;
+  plc4c_write_request request = {.connection = &connection};
+  plc4c_utils_list_create(&request.items);
+  plc4c_utils_list_insert_head_value(request.items, &value_item);
+
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(INVALID_ARGUMENT, plc4c_driver_s7_create_s7_write_request(&request, &packet));
+  TEST_ASSERT_NULL(packet);
+
+  plc4c_utils_list_delete_elements(request.items, delete_nothing);
+  free(request.items);
+  free(((plc4c_s7_read_write_s7_var_request_parameter_item*) item_address)->s7_var_request_parameter_item_address_address);
+  free(item_address);
+  free(configuration);
+}
+
+void a_write_of_a_value_that_does_not_suit_its_address_is_refused(void) {
+  plc4c_data* number = plc4c_data_create_int_data(7);
+  assert_write_refused("%DB1:0:STRING(4)", number);
+  plc4c_data_destroy(number);
+  // Before, the bytes behind the string's pointer were copied, as many as its size said.
+  plc4c_data* text = plc4c_data_create_string_data(40, strdup("a text longer than a pointer....."));
+  assert_write_refused("%DB1:0:INT", text);
+  plc4c_data_destroy(text);
+}
+
+void a_write_request_sends_strings_in_the_s7_layout(void) {
+  char* text = strdup("hi");
+  plc4c_data* value = plc4c_data_create_string_data(2, text);
+  uint8_t expected[] = {0x04, 0x02, 'h', 'i', 0x00, 0x00};
+  assert_writes_string("%DB1:0:STRING(4)", value, expected, sizeof(expected));
+  plc4c_data_destroy(value);
+
+  char* wide_text = strdup("\xC3\xA4");
+  plc4c_data* wide_value = plc4c_data_create_string_data(2, wide_text);
+  uint8_t wide_expected[] = {0x00, 0x02, 0x00, 0x01, 0x00, 0xE4, 0x00, 0x00};
+  assert_writes_string("%DB1:0:WSTRING(2)", wide_value, wide_expected, sizeof(wide_expected));
+  plc4c_data_destroy(wide_value);
 }
 
 void setUp(void) {}
@@ -545,6 +942,28 @@ int main(void) {
   RUN_TEST(a_parsed_wstring_can_be_released);
   RUN_TEST(parse_s7_string_refuses_a_string_shorter_than_its_length);
   RUN_TEST(parse_s7_char_refuses_an_empty_buffer);
+  RUN_TEST(parse_s7_string_reads_a_string);
+  RUN_TEST(parse_s7_string_reads_an_empty_string);
+  RUN_TEST(parse_s7_string_reads_a_string_of_its_maximum_length);
+  RUN_TEST(parse_s7_string_reads_a_string_without_its_padding);
+  RUN_TEST(parse_s7_string_reads_no_more_than_the_declared_length);
+  RUN_TEST(parse_s7_string_refuses_a_missing_length);
+  RUN_TEST(parse_s7_string_refuses_an_unknown_encoding);
+  RUN_TEST(parse_s7_wstring_reads_a_string);
+  RUN_TEST(parse_s7_wstring_reads_an_empty_string);
+  RUN_TEST(parse_s7_wstring_reads_a_string_of_its_maximum_length);
+  RUN_TEST(parse_s7_wstring_reads_non_ascii_characters);
+  RUN_TEST(parse_s7_wstring_replaces_an_unpaired_surrogate);
+  RUN_TEST(parse_s7_wstring_refuses_a_string_shorter_than_its_length);
+  RUN_TEST(parse_s7_wstring_refuses_a_missing_length);
+  RUN_TEST(the_data_item_parser_reads_strings_and_refuses_one_cut_short);
+  RUN_TEST(serialize_s7_string_writes_strings_as_plc4go_does);
+  RUN_TEST(a_string_address_asks_for_the_length_bytes_too);
+  RUN_TEST(a_read_response_gives_the_string_or_an_error_for_one_cut_short);
+  RUN_TEST(a_wstring_read_request_asks_for_characters);
+  RUN_TEST(a_write_request_sends_strings_in_the_s7_layout);
+  RUN_TEST(a_write_of_a_value_that_does_not_suit_its_address_is_refused);
+  RUN_TEST(a_read_response_gives_an_array_or_an_error_for_one_cut_short);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/
