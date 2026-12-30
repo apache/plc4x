@@ -191,3 +191,73 @@ def test_read_buffer_unusable_environment_value_keeps_the_default(
     bb: bytearray = bytearray(b"\x01")
     rb = ReadBufferByteBased(bb, ByteOrder.BIG_ENDIAN)
     assert rb.max_depth == DEFAULT_MAX_NESTING_DEPTH
+
+
+class _BoundedElementReader:
+    """Reads one array element by moving the position by a fixed number of bits.
+
+    It gives up after a fixed number of calls, so an array loop that never ends
+    fails the test instead of hanging it.
+    """
+
+    def __init__(self, bits_per_element: int, max_calls: int = 64):
+        self.bits_per_element = bits_per_element
+        self.max_calls = max_calls
+        self.calls = 0
+
+    def __call__(self, logical_name: str = "", read_buffer=None, **kwargs):
+        self.calls += 1
+        if self.calls > self.max_calls:
+            raise AssertionError("the array loop did not stop")
+        read_buffer.position += self.bits_per_element
+        return self.calls
+
+
+def test_read_array_field_length_reads_elements_up_to_the_length() -> None:
+    rb = ReadBufferByteBased(bytearray(b"\x01\x02\x03"), ByteOrder.BIG_ENDIAN)
+    result = rb.read_array_field(
+        logical_name="items", read_function=_BoundedElementReader(8), length=3
+    )
+    assert result == [1, 2, 3]
+    assert rb.get_pos() == 24
+
+
+def test_read_array_field_length_fails_on_an_element_that_reads_nothing() -> None:
+    rb = ReadBufferByteBased(bytearray(b"\x01\x02"), ByteOrder.BIG_ENDIAN)
+    with pytest.raises(
+        ParseException,
+        match="reading item 0 of items did not advance the read position",
+    ):
+        rb.read_array_field(
+            logical_name="items", read_function=_BoundedElementReader(0), length=2
+        )
+
+
+def test_read_array_field_length_fails_on_an_element_that_moves_back() -> None:
+    rb = ReadBufferByteBased(bytearray(b"\x01\x02"), ByteOrder.BIG_ENDIAN)
+    rb.position = 8
+    with pytest.raises(ParseException, match="did not advance the read position"):
+        rb.read_array_field(
+            logical_name="items", read_function=_BoundedElementReader(-8), length=1
+        )
+
+
+def test_read_array_field_count_accepts_empty_elements() -> None:
+    rb = ReadBufferByteBased(bytearray(b"\x01"), ByteOrder.BIG_ENDIAN)
+    result = rb.read_array_field(
+        logical_name="items", read_function=_BoundedElementReader(0), count=3
+    )
+    assert result == [1, 2, 3]
+    assert rb.get_pos() == 0
+
+
+def test_read_array_field_count_fails_on_an_element_that_moves_back() -> None:
+    rb = ReadBufferByteBased(bytearray(b"\x01\x02"), ByteOrder.BIG_ENDIAN)
+    rb.position = 8
+    with pytest.raises(
+        ParseException,
+        match="reading item 0 of items did not advance the read position",
+    ):
+        rb.read_array_field(
+            logical_name="items", read_function=_BoundedElementReader(-8), count=50
+        )

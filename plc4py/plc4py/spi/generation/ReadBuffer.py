@@ -71,6 +71,12 @@ def resolve_max_nesting_depth(configured: Union[str, None]) -> int:
     return depth
 
 
+def _no_progress(logical_name: str, item: int) -> ParseException:
+    return ParseException(
+        f"reading item {item} of {logical_name or 'unnamed'} did not advance the read position"
+    )
+
+
 class PositionAware:
     @abstractmethod
     def get_pos(self) -> int:
@@ -568,18 +574,30 @@ class ReadBufferByteBased(ReadBuffer):
     ) -> List[Any]:
         if count is not None:
             parsed_array = []
-            for _ in range(count):
-                parsed_array.append(
-                    read_function(logical_name=logical_name, read_buffer=self, **kwargs)
+            for item in range(count):
+                position_before = self.get_pos()
+                element = read_function(
+                    logical_name=logical_name, read_buffer=self, **kwargs
                 )
+                # The count ends this array, so an element may be empty; one that moved the
+                # position back would let a large count read the same data over and over.
+                if self.get_pos() < position_before:
+                    raise _no_progress(logical_name, item)
+                parsed_array.append(element)
             return parsed_array
         elif length is not None:
             parsed_array = []
             end_pos = self.get_pos() + (length * 8)
             while self.get_pos() < end_pos:
-                parsed_array.append(
-                    read_function(logical_name=logical_name, read_buffer=self, **kwargs)
+                position_before = self.get_pos()
+                element = read_function(
+                    logical_name=logical_name, read_buffer=self, **kwargs
                 )
+                # Only the position ends this array: an element that did not move it forward
+                # would be read again and again.
+                if self.get_pos() <= position_before:
+                    raise _no_progress(logical_name, len(parsed_array))
+                parsed_array.append(element)
             return parsed_array
         else:
             raise NotImplementedError
