@@ -125,3 +125,22 @@ func TestReadFieldCount_BeyondTheInputReadsAsAnAbsentOptionalField(t *testing.T)
 	require.NoError(t, err)
 	assert.Nil(t, value)
 }
+
+func TestReadFieldCount_MinusOneIsANullArray(t *testing.T) {
+	// The generated code passes a signed count converted to uint64.
+	count := int32(-1)
+	readBuffer := utils.NewReadBufferByteBased([]byte{0x01, 0x02})
+	result, err := ReadCountArrayField[uint8](t.Context(), "items", io.ReadUnsignedByte(readBuffer, 8), uint64(count))
+	require.NoError(t, err)
+	assert.Nil(t, result)
+	assert.Zero(t, posInBits(t, readBuffer), "a null array reads nothing")
+}
+
+func TestReadFieldCount_OtherNegativeCountsFail(t *testing.T) {
+	for _, count := range []int64{-2, math.MinInt32, math.MinInt64} {
+		readBuffer := utils.NewReadBufferByteBased([]byte{0x01, 0x02})
+		_, err := ReadCountArrayField[uint8](t.Context(), "items", io.ReadUnsignedByte(readBuffer, 8), uint64(count))
+		assert.Error(t, err, "count %d", count)
+		assert.Zero(t, posInBits(t, readBuffer))
+	}
+}

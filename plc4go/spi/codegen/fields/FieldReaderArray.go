@@ -38,6 +38,11 @@ import (
 // must not be able to demand gigabytes before a single element was read.
 const maxInitialArrayCapacity = 1024
 
+// nullArrayCount is the count a count of -1 arrives as: the generated code converts the count, a
+// signed field or expression, to uint64, which turns -1 of any width into the largest uint64. Any
+// other negative count stays beyond the largest allowed count.
+const nullArrayCount = math.MaxUint64
+
 type FieldReaderArray[T any] struct {
 	codegen.FieldCommons[T]
 
@@ -52,6 +57,11 @@ func NewFieldReaderArray[T any](log zerolog.Logger) *FieldReaderArray[T] {
 
 func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName string, dataReader io.DataReader[T], count uint64, readerArgs ...utils.WithReaderArgs) ([]T, error) {
 	f.log.Debug().Str("logicalName", logicalName).Uint64("count", count).Msg("reading field")
+	if count == nullArrayCount {
+		// A count of -1 announces a null array (OPC UA sends one for an array that is not set);
+		// plc4j reads it as null too.
+		return nil, nil
+	}
 	if count > math.MaxInt64 {
 		return nil, errors.Errorf("Array count of %d exceeds the maximum allowed count of %d", count, math.MaxInt64)
 	}
