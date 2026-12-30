@@ -31,6 +31,19 @@ public class Iec608705014Configuration implements Configuration {
     @Description("Maximum time (in milliseconds) to wait for the test-frame and start-data-transfer handshake replies during connection setup.")
     protected int requestTimeout;
 
+    @ConfigurationParameter("ack-threshold")
+    @IntDefaultValue(8)
+    @Description("Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767.")
+    protected int ackThreshold;
+
+    public int getAckThreshold() {
+        return ackThreshold;
+    }
+
+    public void setAckThreshold(int ackThreshold) {
+        this.ackThreshold = ackThreshold;
+    }
+
     public int getRequestTimeout() {
         return requestTimeout;
     }

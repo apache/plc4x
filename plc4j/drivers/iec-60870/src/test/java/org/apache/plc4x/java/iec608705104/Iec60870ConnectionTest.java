@@ -20,14 +20,19 @@ package org.apache.plc4x.java.iec608705104;
 
 import org.apache.plc4x.java.api.model.PlcConsumerRegistration;
 import org.apache.plc4x.java.api.model.PlcSubscriptionHandle;
+import org.apache.plc4x.java.iec608705104.configuration.Iec608705014Configuration;
 import org.apache.plc4x.java.iec608705104.model.Iec608705104SubscriptionHandle;
 import org.apache.plc4x.java.iec608705104.tag.Iec608705104Tag;
+import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.apache.plc4x.java.spi.drivers.functions.PlcSubscriber;
+import org.apache.plc4x.java.spi.transports.api.TransportInstance;
+import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -83,6 +88,33 @@ class Iec60870ConnectionTest {
         PlcConsumerRegistration foreign = mock(PlcConsumerRegistration.class);
         when(foreign.getSubscriptionHandles()).thenReturn(List.of(mock(PlcSubscriptionHandle.class)));
         assertFalse(Iec60870Connection.matchesAnyHandle(foreign, 0, 0));
+    }
+
+    private static List<Boolean> acknowledgementsOf(String connectionOptions, int frames) {
+        Iec608705014Configuration configuration =
+            new ConfigurationFactory().createConfiguration(Iec608705014Configuration.class, connectionOptions);
+        Iec60870Connection connection =
+            new Iec60870Connection(configuration, mock(TransportInstance.class), mock(AuditLog.class));
+        List<Boolean> acknowledgements = new ArrayList<>();
+        for (int frame = 0; frame < frames; frame++) {
+            acknowledgements.add(connection.countUnconfirmedFrame());
+        }
+        return acknowledgements;
+    }
+
+    @Test
+    void anAcknowledgementGoesOutEveryEighthFrameByDefault() {
+        List<Boolean> acknowledgements = acknowledgementsOf("", 16);
+        for (int frame = 0; frame < 16; frame++) {
+            assertEquals(frame == 7 || frame == 15, acknowledgements.get(frame), "frame " + (frame + 1));
+        }
+    }
+
+    // ack-threshold was read by plc4go only; plc4j acknowledged every eighth frame whatever the station asked for.
+    @Test
+    void ackThresholdSetsTheWindow() {
+        assertEquals(List.of(false, true, false, true, false, true), acknowledgementsOf("ack-threshold=2", 6));
+        assertEquals(List.of(true, true, true), acknowledgementsOf("ack-threshold=1", 3));
     }
 
 }

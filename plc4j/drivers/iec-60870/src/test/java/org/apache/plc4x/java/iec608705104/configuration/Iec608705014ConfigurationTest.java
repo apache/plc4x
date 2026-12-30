@@ -41,4 +41,12 @@ class Iec608705014ConfigurationTest {
         assertEquals(0, cfg.getRequestTimeout());
     }
 
+    @Test
+    void ackThresholdDefaultsToTheWindowTheStandardRecommends() {
+        Iec608705014Configuration cfg = new org.apache.plc4x.java.spi.config.ConfigurationFactory()
+            .createConfiguration(Iec608705014Configuration.class, "");
+        assertEquals(8, cfg.getAckThreshold());
+        assertEquals(4000, cfg.getRequestTimeout());
+    }
+
 }

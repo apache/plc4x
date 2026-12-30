@@ -89,9 +89,6 @@ public class Iec60870Connection extends ConnectionBase<Iec608705014Configuration
 
     private static final Logger LOGGER = LoggerFactory.getLogger(Iec60870Connection.class);
 
-    /** Send an S-format acknowledgement every N unconfirmed I-format frames. */
-    private static final int ACK_EVERY_N_FRAMES = 8;
-
     /**
      * Sequence numbers are fifteen bits wide and wrap, so they are counted modulo this.
      */
@@ -283,10 +280,8 @@ public class Iec60870Connection extends ConnectionBase<Iec608705014Configuration
             // sequence number, which is the station telling us how much of ours it had read: a
             // different number entirely, and one that says nothing about what we have taken in.
             expectedSendSequenceNumber = nextExpectedAfter(apduiFormat.getSendSequenceNumber());
-            unconfirmedPackets++;
-            if (unconfirmedPackets >= ACK_EVERY_N_FRAMES) {
+            if (countUnconfirmedFrame()) {
                 sendAcknowledgement();
-                unconfirmedPackets = 0;
             }
             processAsdu(apduiFormat.getAsdu());
         }
@@ -353,6 +348,21 @@ public class Iec60870Connection extends ConnectionBase<Iec608705014Configuration
      */
     static int encodeSequenceNumber(int sequenceNumber) {
         return (sequenceNumber % SEQUENCE_NUMBER_MODULUS) << 1;
+    }
+
+    /**
+     * Counts an I-format frame received and not acknowledged yet.
+     *
+     * @return whether an S-format acknowledgement is due: every ack-threshold ('w') frames. The
+     * count starts again then.
+     */
+    boolean countUnconfirmedFrame() {
+        unconfirmedPackets++;
+        if (unconfirmedPackets >= getConfiguration().getAckThreshold()) {
+            unconfirmedPackets = 0;
+            return true;
+        }
+        return false;
     }
 
     /**

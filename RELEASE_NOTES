@@ -5,6 +5,11 @@
 New Features
 ------------
 
+- plc4j IEC 60870-5-104: the ack-threshold connection option (default
+  8), the acknowledgement window ('w'), as plc4go has it: the driver
+  sends an S-format acknowledgement every that many I-format frames;
+  it acknowledged every eighth whatever the connection string said.
+
 - plc4net: PlcDriverManager.Logger hands a logger to every driver
   it holds that has none of its own (ILoggingPlcDriver, which
   DriverBase implements), so the connection-string warnings reach
