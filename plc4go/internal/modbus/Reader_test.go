@@ -169,6 +169,20 @@ func TestReader_decodesAStringOfTheDeclaredLength(t *testing.T) {
 	assert.Equal(t, "hello", response.GetValue("tag").GetString())
 }
 
+// GH-2837: a 32-bit value whose least significant register comes first, each register big endian
+// inside ("CDAB"), is what LITTLE_ENDIAN_BYTE_SWAP reads. The registers are the ones from the
+// report: 55121 (0xD751) then 21 (0x0015), which make 21 * 65536 + 55121 = 1431377.
+func TestReader_leastSignificantRegisterFirstIsLittleEndianByteSwap(t *testing.T) {
+	reader := NewReader(DefaultConfiguration(), newCaptureCodec(nil), testTransactionManager())
+	request := readRequestFor(t, reader, parseTag(t, "holding-register:29:UDINT{byte-order: 'LITTLE_ENDIAN_BYTE_SWAP'}"))
+	responseAdu := readWriteModel.NewModbusTcpADU(1, 1,
+		readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0xD7, 0x51, 0x00, 0x15}))
+	response, err := reader.ToPlc4xReadResponse(responseAdu, request)
+	require.NoError(t, err)
+	assert.Equal(t, apiModel.PlcResponseCode_OK, response.GetResponseCode("tag"))
+	assert.Equal(t, uint32(1431377), response.GetValue("tag").GetUint32())
+}
+
 // The registers are decoded in the byte order the connection was configured with, or the one the
 // tag names for itself (plc4j ModbusTcpConnection.getEffectiveByteOrder).
 func TestReader_decodesInTheResolvedByteOrder(t *testing.T) {

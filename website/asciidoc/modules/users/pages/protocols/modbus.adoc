@@ -118,6 +118,26 @@ Specifying this value overrides value of `default-unit-identifier` parameter spe
 ----
 With this, can the default byte-order be overridden on a per-tag basis. If not provided the `default-payload-byte-order` from the connection string is used, or BIG_ENDIAN, if this is also not provided.
 
+A value wider than one register is laid out in one of four ways. Each byte order fixes two things
+at once: the order of the registers (most or least significant register first) and the order of
+the two bytes inside each register. For the 32-bit value `0x01020304` (bytes 1, 2, 3, 4) the
+registers on the wire are:
+
+[cols="2,2,2,2"]
+|===
+|Byte order |On the wire |Register order |Bytes inside a register
+
+|`BIG_ENDIAN` (default) |`0x0102 0x0304` |most significant first |big endian
+|`LITTLE_ENDIAN` |`0x0403 0x0201` |least significant first |swapped
+|`BIG_ENDIAN_BYTE_SWAP` |`0x0201 0x0403` |most significant first |swapped
+|`LITTLE_ENDIAN_BYTE_SWAP` |`0x0304 0x0102` |least significant first |big endian
+|===
+
+A device that sends the least significant register first, each register as Modbus defines it
+(big endian), is read with `LITTLE_ENDIAN_BYTE_SWAP`, for example
+`holding-register:29:UDINT{byte-order: 'LITTLE_ENDIAN_BYTE_SWAP'}`. The same holds for 64-bit
+values: the four registers come in reverse order.
+
 CAUTION: Java caps the plc4x-style address (`coil:`, `discrete-input:`, `input-register:`,
 `holding-register:`, `extended-register:`) at 9 digits; Go's pattern is unbounded, so for
 example `coil:1234567890` is accepted by Go and rejected by Java. This page documents the
