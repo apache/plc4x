@@ -61,6 +61,14 @@ func generateNodeId(tag Tag) (readWriteModel.NodeId, error) {
 	return nodeId, nil
 }
 
+// stringOf is the value of a string, empty for a null string (length -1).
+func stringOf(s readWriteModel.PascalString) string {
+	if s == nil || s.GetStringValue() == nil {
+		return ""
+	}
+	return *s.GetStringValue()
+}
+
 func getDateTime(dateTime int64) time.Time {
 	return time.UnixMilli((dateTime - EPOCH_OFFSET) / 10000)
 }
@@ -73,6 +81,13 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 	for _, tagName := range tagNames {
 		responseCode := apiModel.PlcResponseCode_OK
 		var value apiValues.PlcValue
+		if count >= len(results) {
+			// The server answered fewer values than were asked for.
+			localLog.Debug().Str("tagName", tagName).Msg("No value in the response")
+			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
+			values[tagName] = nil
+			continue
+		}
 		if results[count].GetValueSpecified() {
 			variant := results[count].GetValue()
 			localLog.Trace().Type("type", variant).Msg("Response of type")
@@ -150,7 +165,7 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 				array := variant.GetValue()
 				stringValues := make([]apiValues.PlcValue, len(array))
 				for i, t := range array {
-					stringValues[i] = spiValues.NewPlcSTRING(*t.GetStringValue())
+					stringValues[i] = spiValues.NewPlcSTRING(stringOf(t))
 				}
 				value = spiValues.NewPlcList(stringValues)
 			case readWriteModel.VariantDateTime:
@@ -182,7 +197,7 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 				array := variant.GetValue()
 				xmlElementValues := make([]apiValues.PlcValue, len(array))
 				for i, t := range array {
-					xmlElementValues[i] = spiValues.NewPlcSTRING(*t.GetStringValue())
+					xmlElementValues[i] = spiValues.NewPlcSTRING(stringOf(t))
 				}
 				value = spiValues.NewPlcList(xmlElementValues)
 			case readWriteModel.VariantLocalizedText:
@@ -191,10 +206,10 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 				for i, t := range array {
 					v := ""
 					if t.GetLocaleSpecified() {
-						v += *t.GetLocale().GetStringValue() + "|"
+						v += stringOf(t.GetLocale()) + "|"
 					}
 					if t.GetTextSpecified() {
-						v += *t.GetText().GetStringValue()
+						v += stringOf(t.GetText())
 					}
 					localizedTextValues[i] = spiValues.NewPlcSTRING(v)
 				}
@@ -203,7 +218,7 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 				array := variant.GetValue()
 				qualifiedNameValues := make([]apiValues.PlcValue, len(array))
 				for i, t := range array {
-					qualifiedNameValues[i] = spiValues.NewPlcSTRING(fmt.Sprintf("ns=%d;s=%s", t.GetNamespaceIndex(), *t.GetName().GetStringValue()))
+					qualifiedNameValues[i] = spiValues.NewPlcSTRING(fmt.Sprintf("ns=%d;s=%s", t.GetNamespaceIndex(), stringOf(t.GetName())))
 				}
 				value = spiValues.NewPlcList(qualifiedNameValues)
 			case readWriteModel.VariantExtensionObject:

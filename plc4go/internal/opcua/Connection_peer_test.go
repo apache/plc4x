@@ -321,7 +321,7 @@ func TestConnection_connect_toAPeer(t *testing.T) {
 	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession"}, peer.saw())
 }
 
-// A read of scalar nodes of a few types reaches the server and is answered.
+// A read of scalar nodes of a few types is answered, a null string as an empty one.
 func TestConnection_read_withAPeer(t *testing.T) {
 	connection, peer, _ := connectToPeer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -341,8 +341,23 @@ func TestConnection_read_withAPeer(t *testing.T) {
 	for name, address := range peerTags {
 		tags[name] = address
 	}
-	response := readFromPeer(t, ctx, connection, peerTags)
+	response := readFromPeer(t, ctx, connection, tags)
 	for name := range peerTags {
 		assert.Equal(t, "OK", response.GetResponseCode(name).GetName(), "read %s", name)
 	}
+	require.Equal(t, "OK", response.GetResponseCode("nullString").GetName())
+	assert.Equal(t, "", response.GetValue("nullString").GetIndex(0).GetString())
+}
+
+// A server that answers a read with fewer results than items fails the items without one.
+func TestConnection_read_withoutResults(t *testing.T) {
+	connection, peer, _ := connectToPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer.lock.Lock()
+	peer.noResults = true
+	peer.lock.Unlock()
+
+	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
+	assert.Equal(t, "INTERNAL_ERROR", response.GetResponseCode("int32").GetName())
 }
