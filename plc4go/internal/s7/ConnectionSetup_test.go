@@ -92,11 +92,18 @@ func fakeS7Plc(t *testing.T, maxAmqCaller, maxAmqCallee, pduLength uint16) func(
 // communication with the given values.
 func connectToFakeS7Plc(t *testing.T, driver plc4go.PlcDriver, maxAmqCaller, maxAmqCallee, pduLength uint16) plc4go.PlcConnection {
 	t.Helper()
+	return connectWithInterceptor(t, driver, t.Name(), fakeS7Plc(t, maxAmqCaller, maxAmqCallee, pduLength))
+}
+
+// connectWithInterceptor connects a connection of driver to a test transport named host whose
+// written frames go to interceptor.
+func connectWithInterceptor(t *testing.T, driver plc4go.PlcDriver, host string, interceptor func(*test.TransportInstance, []byte)) plc4go.PlcConnection {
+	t.Helper()
 	_options := []options.WithOption{options.WithCustomLogger(zerolog.Nop())}
 	transport := test.NewTransport(_options...)
 	transportInstance := test.NewTransportInstance(transport, _options...)
-	transportInstance.SetWriteInterceptor(fakeS7Plc(t, maxAmqCaller, maxAmqCallee, pduLength))
-	transportUrl := url.URL{Scheme: "test", Host: t.Name()}
+	transportInstance.SetWriteInterceptor(interceptor)
+	transportUrl := url.URL{Scheme: "test", Host: host}
 	require.NoError(t, transport.AddPreregisteredInstances(transportUrl, transportInstance))
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -129,4 +136,133 @@ func TestConnect_zeroMaxAmqCalleeStillServesRequests(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the read did not complete")
 	}
+}
+
+// heldFrame is a read request the fake PLC has not answered yet.
+type heldFrame struct {
+	transportInstance *test.TransportInstance
+	data              []byte
+}
+
+// holdingFakeS7Plc answers the connection setup like fakeS7Plc, but hands every read request to
+// held instead of answering it; answer sends the reply.
+func holdingFakeS7Plc(t *testing.T, maxAmqCallee uint16, held chan<- heldFrame) (interceptor func(*test.TransportInstance, []byte), answer func(heldFrame)) {
+	plc := fakeS7Plc(t, maxAmqCallee, maxAmqCallee, 240)
+	return func(transportInstance *test.TransportInstance, data []byte) {
+			packet, err := readWriteModel.TPKTPacketParse(context.Background(), data)
+			if err == nil {
+				if cotp, ok := packet.GetPayload().(readWriteModel.COTPPacketData); ok {
+					if request, ok := cotp.GetPayload().(readWriteModel.S7MessageRequest); ok {
+						if _, ok := request.GetParameter().(readWriteModel.S7ParameterReadVarRequest); ok {
+							held <- heldFrame{transportInstance, data}
+							return
+						}
+					}
+				}
+			}
+			plc(transportInstance, data)
+		}, func(frame heldFrame) {
+			plc(frame.transportInstance, frame.data)
+		}
+}
+
+// The request limit came from one transaction manager the driver shared between all of its
+// connections, so the setup communication of the PLC connected last set it for every S7 connection
+// of that driver. Here the first PLC allows 2 parallel jobs and the second 1: both reads of the
+// first connection have to reach its PLC before either is answered.
+func TestConnect_requestLimitIsPerConnection(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+
+	heldByWide := make(chan heldFrame, 4)
+	wideInterceptor, answerWide := holdingFakeS7Plc(t, 2, heldByWide)
+	wide := connectWithInterceptor(t, driver, t.Name()+"-wide", wideInterceptor)
+	narrow := connectWithInterceptor(t, driver, t.Name()+"-narrow", fakeS7Plc(t, 1, 1, 240))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var results []<-chan apiModel.PlcReadRequestResult
+	for range 2 {
+		readRequest, err := wide.ReadRequestBuilder().AddTagAddress("value", "%DB1.DBW0:INT").Build()
+		require.NoError(t, err)
+		results = append(results, readRequest.Execute(ctx))
+	}
+	var frames []heldFrame
+	for len(frames) < 2 {
+		select {
+		case frame := <-heldByWide:
+			frames = append(frames, frame)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of 2 reads reached the PLC that allows 2 parallel jobs", len(frames))
+		}
+	}
+	for _, frame := range frames {
+		answerWide(frame)
+	}
+	for _, result := range results {
+		select {
+		case result := <-result:
+			require.NoError(t, result.GetErr())
+			assert.Equal(t, int16(42), result.GetResponse().GetValue("value").GetInt16())
+		case <-ctx.Done():
+			t.Fatal("a read of the first connection did not complete")
+		}
+	}
+
+	// Closing one connection leaves the requests of the other alone.
+	require.NoError(t, wide.Close())
+	readRequest, err := narrow.ReadRequestBuilder().AddTagAddress("value", "%DB1.DBW0:INT").Build()
+	require.NoError(t, err)
+	select {
+	case result := <-readRequest.Execute(ctx):
+		require.NoError(t, result.GetErr())
+		assert.Equal(t, int16(42), result.GetResponse().GetValue("value").GetInt16())
+	case <-ctx.Done():
+		t.Fatal("the read of the second connection did not complete after the first one closed")
+	}
+}
+
+// Closing the connection closes its transaction manager, and a request on a closed connection
+// fails at once rather than waiting for its context: one in flight at close, ones still waiting
+// for a request slot, and one made after close.
+func TestConnect_closeFailsRequestsAtOnce(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+	held := make(chan heldFrame, 4)
+	interceptor, _ := holdingFakeS7Plc(t, 1, held)
+	connection := connectWithInterceptor(t, driver, t.Name(), interceptor)
+
+	read := func() <-chan apiModel.PlcReadRequestResult {
+		readRequest, err := connection.ReadRequestBuilder().AddTagAddress("value", "%DB1.DBW0:INT").Build()
+		require.NoError(t, err)
+		// No deadline: the request has to end by itself.
+		return readRequest.Execute(context.Background())
+	}
+	awaitError := func(result <-chan apiModel.PlcReadRequestResult, what string) {
+		t.Helper()
+		select {
+		case result := <-result:
+			assert.Error(t, result.GetErr(), what)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s never ended", what)
+		}
+	}
+
+	// Four reads on a PLC that takes one at a time: one reaches the PLC, which does not answer,
+	// and three wait for the slot. The one ending at close frees the slot for only one of them.
+	var before []<-chan apiModel.PlcReadRequestResult
+	for range 4 {
+		before = append(before, read())
+	}
+	select {
+	case <-held:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no read reached the PLC")
+	}
+	require.NoError(t, connection.Close())
+	for _, result := range before {
+		awaitError(result, "a read made before close")
+	}
+	awaitError(read(), "a read after close")
+
+	transaction := connection.(*Connection).tm.StartTransaction("after close")
+	assert.True(t, transaction.IsCompleted(), "the transaction manager is closed")
 }

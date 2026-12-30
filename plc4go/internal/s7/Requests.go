@@ -181,6 +181,11 @@ func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenera
 	result := make(chan outcome, 1)
 	// Start a new request-transaction (Is ended in the response-handler)
 	transaction := tm.StartTransaction(name)
+	if transaction.IsCompleted() {
+		// A closed manager (the connection is closed) hands out a transaction that is completed
+		// before it is submitted, and submitting it does nothing: nothing would ever answer.
+		return nil, errors.Errorf("can't send the %s request, the connection is closed", name)
+	}
 	transaction.Submit(name+"Operation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
 		ctx, cancel := context.WithCancel(ctx)
 		context.AfterFunc(transactionContext, cancel)

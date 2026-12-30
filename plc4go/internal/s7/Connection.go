@@ -65,7 +65,9 @@ type Connection struct {
 	messageCodec  spi.MessageCodec
 	configuration Configuration
 	driverContext DriverContext
-	tm            transactions.RequestTransactionManager
+	// tm limits the requests in flight to what this connection's PLC accepts (its max AMQ
+	// callee). It belongs to the connection: PLCs differ, and plc4j throttles per connection too.
+	tm transactions.RequestTransactionManager
 
 	// subscriber is created lazily and shared: the alarm subscription and cyclic jobs are
 	// PLC-side state bound to this connection.
@@ -85,16 +87,17 @@ var (
 	_ spi.TransportInstanceExposer = (*Connection)(nil)
 )
 
-func NewConnection(messageCodec spi.MessageCodec, configuration Configuration, driverContext DriverContext, tagHandler spi.PlcTagHandler, tm transactions.RequestTransactionManager, connectionOptions map[string][]string, _options ...options.WithOption) *Connection {
+func NewConnection(messageCodec spi.MessageCodec, configuration Configuration, driverContext DriverContext, tagHandler spi.PlcTagHandler, connectionOptions map[string][]string, _options ...options.WithOption) *Connection {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
 	connection := &Connection{
 		tpduGenerator: TpduGenerator{currentTpduId: 10},
 		messageCodec:  messageCodec,
 		configuration: configuration,
 		driverContext: driverContext,
-		tm:            tm,
-		log:           customLogger,
-		_options:      _options,
+		// One request until the setup communication tells how many the PLC accepts.
+		tm:       transactions.NewRequestTransactionManager(1, _options...),
+		log:      customLogger,
+		_options: _options,
 	}
 	if traceEnabledOption, ok := connectionOptions["traceEnabled"]; ok {
 		if len(traceEnabledOption) == 1 {
@@ -511,7 +514,31 @@ func (c *Connection) Close() error {
 		subscriber.drain(drainCtx)
 		cancel()
 	}
-	return c.DefaultConnection.Close()
+	// The codec goes first: disconnecting it fails the requests still in flight, which ends their
+	// transactions and lets the ones waiting for a slot run and fail on the closed codec too.
+	err := c.DefaultConnection.Close()
+	c.closeTransactionManager()
+	return err
+}
+
+// Invalidate closes the request transaction manager as well, which the embedded Invalidate does
+// not reach: it calls the embedded Close, not Close above, as embedding is not virtual dispatch.
+func (c *Connection) Invalidate() {
+	c.DefaultConnection.Invalidate()
+	c.closeTransactionManager()
+}
+
+// transactionManagerDrainTime bounds how long closing waits for the requests still in the
+// transaction manager to end on the closed codec.
+const transactionManagerDrainTime = 2 * time.Second
+
+// closeTransactionManager closes the manager once the requests in it have ended. A request still
+// waiting for a slot when the manager closes would never run, and nothing would answer its caller
+// until its context ended; with the codec closed they all end at once.
+func (c *Connection) closeTransactionManager() {
+	if err := c.tm.CloseGraceful(transactionManagerDrainTime); err != nil {
+		c.log.Warn().Err(err).Msg("Error closing the request transaction manager")
+	}
 }
 
 func (c *Connection) BrowseRequestBuilder() apiModel.PlcBrowseRequestBuilder {
