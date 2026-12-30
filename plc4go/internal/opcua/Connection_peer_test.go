@@ -321,7 +321,8 @@ func TestConnection_connect_toAPeer(t *testing.T) {
 	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession"}, peer.saw())
 }
 
-// A read of scalar nodes of a few types is answered, a null string as an empty one.
+// A read of scalar nodes of a few types gives each value as a scalar of the type of the tag, a null
+// string as an empty one, and a node the server does not know as an error code of its own.
 func TestConnection_read_withAPeer(t *testing.T) {
 	connection, peer, _ := connectToPeer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -343,10 +344,19 @@ func TestConnection_read_withAPeer(t *testing.T) {
 	}
 	response := readFromPeer(t, ctx, connection, tags)
 	for name := range peerTags {
-		assert.Equal(t, "OK", response.GetResponseCode(name).GetName(), "read %s", name)
+		require.Equal(t, "OK", response.GetResponseCode(name).GetName(), "read %s", name)
+		assert.False(t, response.GetValue(name).IsList(), "%s is a scalar", name)
 	}
+	assert.Equal(t, true, response.GetValue("bool").GetBool())
+	assert.Equal(t, int16(-16), response.GetValue("int16").GetInt16())
+	assert.Equal(t, int32(-32), response.GetValue("int32").GetInt32())
+	assert.Equal(t, uint32(32), response.GetValue("uint32").GetUint32())
+	assert.Equal(t, float32(3.5), response.GetValue("float").GetFloat32())
+	assert.Equal(t, 6.25, response.GetValue("double").GetFloat64())
+	assert.Equal(t, "text", response.GetValue("string").GetString())
 	require.Equal(t, "OK", response.GetResponseCode("nullString").GetName())
-	assert.Equal(t, "", response.GetValue("nullString").GetIndex(0).GetString())
+	assert.Equal(t, "", response.GetValue("nullString").GetString())
+	assert.NotEqual(t, "OK", response.GetResponseCode("unknown").GetName())
 }
 
 // A server that answers a read with fewer results than items fails the items without one.

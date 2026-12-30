@@ -261,6 +261,10 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 			}
 			localLog.Error().Interface("statusCode", results[count].GetStatusCode()).Msg("Error while reading value from OPC UA server error code")
 		}
+		// A single value is that value, not a list of one, as in plc4j.
+		if value != nil && value.IsList() && len(value.GetList()) == 1 {
+			value = value.GetList()[0]
+		}
 		count++
 		responseCodes[tagName] = responseCode
 		values[tagName] = value
