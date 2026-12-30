@@ -21,6 +21,7 @@ package eip
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -83,6 +84,9 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 		configuration.forceUnconnectedOperation = parsedForceUnconnected
 	}
 	configuration.communicationPath = getFromOptionsAliases(reader, "communicationPath", "communication-path")
+	if err := validateCommunicationPath(configuration.communicationPath); err != nil {
+		return Configuration{}, err
+	}
 	if serialNumberString := getFromOptionsAliases(reader, "connectionSerialNumber", "connection-serial-number"); serialNumberString != "" {
 		parsedSerialNumber, err := strconv.ParseUint(serialNumberString, 10, 16)
 		if err != nil {
@@ -107,4 +111,32 @@ func getFromOptionsAliases(reader *spiOptions.OptionReader, keys ...string) stri
 		}
 	}
 	return ""
+}
+
+// validateCommunicationPath refuses a backplane hop (1,<slot>) whose slot is not a whole number from 0
+// to 255, the link address a port segment carries. plc4j refuses a slot that is not a number when it
+// creates the connection (Integer.parseInt), and one out of range when it writes the route into the
+// Forward_Open of a connected session (uint 8 link address); this driver logged the hop and left it
+// out, or wrapped the slot, and so routed the requests to another module than the one named. It is
+// refused here up front, also for a connection that ends up unconnected and never sends the route.
+// What both bindings ignore alike (an odd number of values, a port other than 1 or 2) is left to
+// buildRoutingAddress.
+func validateCommunicationPath(communicationPath string) error {
+	if communicationPath == "" {
+		return nil
+	}
+	parts := strings.Split(communicationPath, ",")
+	if len(parts)%2 != 0 {
+		return nil
+	}
+	for i := 0; i+1 < len(parts); i += 2 {
+		if parts[i] != "1" {
+			continue
+		}
+		// Integer.parseInt and strconv.Atoi take a leading '+'.
+		if _, err := spiOptions.ParseUnsigned("communication-path slot", strings.TrimPrefix(parts[i+1], "+"), 0, 255); err != nil {
+			return errors.Wrapf(err, "Error parsing communication-path %s", communicationPath)
+		}
+	}
+	return nil
 }

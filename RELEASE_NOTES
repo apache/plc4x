@@ -219,6 +219,14 @@ Bug Fixes
   now: plc4j reads a 1 as false, so big-endian=1 meant big-endian
   in plc4go and little-endian in plc4j.
 
+- plc4go EIP, Logix: a communication-path whose backplane hop
+  (1,<slot>) has a slot that is not a number from 0 to 255 is
+  refused when the connection is created. plc4j refuses a slot
+  that is not a number then too, and one out of range when it
+  opens a connected session (Forward_Open). Before, the hop was
+  logged and left out, or the slot wrapped around (256 became 0),
+  so the requests were routed to another module.
+
 - plc4go Modbus: a connection over UDP without a port uses 502,
   as over TCP; before, it failed with "no explicit or default
   port provided". request-timeout-ms above 2147483647 (about 25

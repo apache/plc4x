@@ -118,3 +118,20 @@ func TestParseFromOptionsRequestTimeout(t *testing.T) {
 		assert.Error(t, err, value)
 	}
 }
+
+// A backplane hop whose slot is not a link address (0 to 255) is refused, as plc4j fails such a
+// connection (out of range: when it opens a connected session); before, the hop was logged and left out, or the slot wrapped, so the requests went to
+// another module than the one named.
+func TestParseFromOptionsRefusesABadBackplaneSlotInTheCommunicationPath(t *testing.T) {
+	for _, path := range []string{"1,x", "1,256", "1,-1", "1,4,2,192.168.0.1,1,y"} {
+		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"communication-path": {path}})
+		assert.Error(t, err, path)
+	}
+	for _, path := range []string{"1,0", "1,255", "1,+4", "1,4,2,192.168.0.1,1,1",
+		// Ignored alike by plc4j and plc4go: an odd number of values, a port other than 1 or 2.
+		"1,4,2", "3,1"} {
+		configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"communication-path": {path}})
+		require.NoError(t, err, path)
+		assert.Equal(t, path, configuration.communicationPath)
+	}
+}
