@@ -376,3 +376,32 @@ func TestSecureChannel_getIdentityToken_refusesATrustedCertificateForAnotherHost
 	require.Error(t, err)
 	assert.Nil(t, token)
 }
+
+// server-certificate-file pins the server certificate also when tls.trust-store is set: on a
+// channel with security policy None, a CreateSession certificate other than the pinned one is not
+// encrypted to, even when the trust store vouches for it.
+func TestSecureChannel_getIdentityToken_keepsThePinnedCertificateNextToATrustStore(t *testing.T) {
+	t.Skip("fails until the fix lands: with tls.trust-store set, server-certificate-file is not checked on a None channel")
+	ca := newTestCA(t, "ca")
+	pinned := newTestServer(t, &ca)
+	other := newTestServer(t, &ca)
+	directory := t.TempDir()
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"username":                {credentialsTestUser},
+		"password":                {credentialsTestPassword},
+		"tls.trust-store":         {writePEM(t, filepath.Join(directory, "ca.pem"), ca.certificate)},
+		"server-certificate-file": {writePEM(t, filepath.Join(directory, "server.pem"), pinned.certificate)},
+	})
+	require.NoError(t, err)
+	channel := newCredentialsTestChannel(zerolog.Nop(), configuration, nil)
+	channel.senderCertificate = configuration.SenderCertificate
+
+	err = channel.adoptSessionCertificate(sessionResponse(other.certificate.Raw, nil, basic256Sha256Uri))
+	var token readWriteModel.ExtensionObject
+	if err == nil {
+		token, err = channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
+	}
+
+	require.Error(t, err)
+	assert.Nil(t, token)
+}
