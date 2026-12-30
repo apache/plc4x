@@ -22,6 +22,7 @@ package bacnetip
 import (
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/rs/zerolog"
 
@@ -179,8 +180,29 @@ func parseFromOptions(log zerolog.Logger, optionsMap map[string][]string, report
 			return configuration, errors.Errorf("Configuration field kind %s not supported", field.Type.Kind())
 		}
 	}
+	// A segmentation capability is one of four; anything else used to stand for segmented-both (ours) or
+	// for no-segmentation (the peer's), whatever was meant.
+	for _, segmentation := range []*string{&configuration.SegmentationSupported, &configuration.PeerSegmentationSupported} {
+		if *segmentation == "" {
+			continue
+		}
+		known := false
+		for _, value := range segmentationValues {
+			if strings.EqualFold(*segmentation, value) {
+				*segmentation, known = value, true
+				break
+			}
+		}
+		if !known {
+			return Configuration{}, errors.Errorf("a segmentation capability must be one of %s. Was %s",
+				strings.Join(segmentationValues, ", "), *segmentation)
+		}
+	}
 	return configuration, nil
 }
+
+// segmentationValues are the segmentation capabilities of SegmentationSupported and PeerSegmentationSupported.
+var segmentationValues = []string{"segmented-both", "segmented-transmit", "segmented-receive", "no-segmentation"}
 
 // Apache PLC4X uses 0x4D4D ("MM") as its placeholder BACnet Vendor Id; ASHRAE
 // reserves the official allocation list.

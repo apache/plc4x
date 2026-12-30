@@ -438,6 +438,14 @@ Bug Fixes
   segment instead of the routed device. local-port and traceEnabled
   are no longer reported as unknown options.
 
+- plc4go BACnet/IP: a SegmentationSupported or
+  PeerSegmentationSupported option that is not segmented-both,
+  segmented-transmit, segmented-receive or no-segmentation fails
+  the connection; before, it silently stood for segmented-both
+  (ours) or no-segmentation (the peer's). The values are taken in
+  any case (Segmented-Transmit was taken for segmented-both, and a
+  peer's SEGMENTED-BOTH for no-segmentation).
+
 - plc4j C-Bus: the srchk connection option was accepted and then
   ignored; the driver always read the PCI's messages without a
   checksum. With srchk=true it now reads them with one, as a PCI

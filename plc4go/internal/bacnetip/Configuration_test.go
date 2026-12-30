@@ -138,6 +138,22 @@ func TestParseFromOptions_doesNotReportTheOptionsReadElsewhere(t *testing.T) {
 	assert.Empty(t, logged.String())
 }
 
+// A segmentation capability nobody knows used to stand for segmented-both (ours) or no-segmentation (the
+// peer's); it is refused now. One written in another case means the capability.
+func TestParseFromOptions_Segmentation(t *testing.T) {
+	for _, option := range []string{"SegmentationSupported", "PeerSegmentationSupported"} {
+		_, err := ParseFromOptions(testutils.ProduceTestingLogger(t), map[string][]string{option: {"segmented"}})
+		assert.Error(t, err, option)
+	}
+	got, err := ParseFromOptions(testutils.ProduceTestingLogger(t), map[string][]string{
+		"SegmentationSupported":     {"Segmented-Transmit"},
+		"PeerSegmentationSupported": {"SEGMENTED-RECEIVE"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "segmented-transmit", got.SegmentationSupported)
+	assert.Equal(t, "segmented-receive", got.PeerSegmentationSupported)
+}
+
 func TestCreateDefaultConfiguration(t *testing.T) {
 	cfg := createDefaultConfiguration()
 	assert.Equal(t, uint32(260001), cfg.LocalDeviceId)
