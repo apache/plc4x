@@ -19,9 +19,16 @@
 
 package org.apache.plc4x.java.ads.configuration;
 
+import org.apache.plc4x.java.ads.AdsPlcDriver;
 import org.apache.plc4x.java.ads.readwrite.AmsNetId;
+import org.apache.plc4x.java.ads.readwrite.Constants;
+import org.apache.plc4x.java.api.metadata.Option;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -97,6 +104,75 @@ class AdsConfigurationTest {
         assertThrows(IllegalArgumentException.class, () -> AdsConfiguration.amsNetIdOf("999.1.1.1.1.1"));
         assertThrows(IllegalArgumentException.class, () -> new ConfigurationFactory().createConfiguration(
             AdsConfiguration.class, REQUIRED_PARAMS.replace("1.2.3.4.5.6", "1.2.3.4.5.300")));
+    }
+
+    /** The accessors of the hand-written class keep working beside the generated getRequestTimeout(). */
+    @Test
+    @SuppressWarnings("deprecation")
+    void theOldRequestTimeoutAccessorsAreTheGeneratedOnes() {
+        AdsConfiguration cfg = new ConfigurationFactory().createConfiguration(AdsConfiguration.class,
+            REQUIRED_PARAMS + "&request-timeout-ms=2500");
+        assertEquals(2500, cfg.getRequestTimeout());
+        assertEquals(2500, cfg.getTimeoutRequest());
+        cfg.setTimeoutRequest(700);
+        assertEquals(700, cfg.getRequestTimeout());
+    }
+
+    @Test
+    void theDefaultsAndToStringAreThoseOfTheSpecification() {
+        AdsConfiguration cfg = new ConfigurationFactory().createConfiguration(AdsConfiguration.class, REQUIRED_PARAMS);
+        assertEquals(4000, cfg.getRequestTimeout());
+        assertEquals(20, cfg.getMaxDataTypeTableDepth());
+        assertTrue(cfg.isLoadSymbolAndDataTypeTables());
+        assertEquals(851, cfg.getTargetAmsPort());
+        assertEquals(852, cfg.getSourceAmsPort());
+        AmsNetId target = cfg.getTargetAmsNetId();
+        assertArrayEquals(new short[]{1, 2, 3, 4, 5, 6}, new short[]{target.getOctet1(), target.getOctet2(),
+            target.getOctet3(), target.getOctet4(), target.getOctet5(), target.getOctet6()});
+        assertEquals(7, cfg.getSourceAmsNetId().getOctet1());
+        assertEquals(12, cfg.getSourceAmsNetId().getOctet6());
+        assertTrue(cfg.toString().startsWith("AdsConfiguration{targetAmsNetId="), cfg.toString());
+        assertTrue(cfg.toString().endsWith(", targetAmsPort=851, sourceAmsNetId=" + cfg.getSourceAmsNetId()
+            + ", sourceAmsPort=852, requestTimeout=4000, maxDataTypeTableDepth=20, loadSymbolAndDataTypeTables=true}"),
+            cfg.toString());
+    }
+
+    /** A configuration created with new, not by the factory, has the declared defaults as well. */
+    @Test
+    void aNewConfigurationHasTheDefaults() {
+        AdsConfiguration cfg = new AdsConfiguration();
+        assertEquals(4000, cfg.getRequestTimeout());
+        assertEquals(20, cfg.getMaxDataTypeTableDepth());
+        assertTrue(cfg.isLoadSymbolAndDataTypeTables());
+    }
+
+    @Test
+    void everyAmsOptionIsRequired() {
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+            () -> new ConfigurationFactory().createConfiguration(AdsConfiguration.class, "request-timeout-ms=1000"));
+        for (String name : List.of("target-ams-net-id", "target-ams-port", "source-ams-net-id", "source-ams-port")) {
+            assertTrue(missing.getMessage().contains(name), missing.getMessage());
+        }
+    }
+
+    /** The option metadata, from which the website table is generated, lists the options in the file's order. */
+    @Test
+    void theDriverDescribesTheSevenOptionsOfTheSpecification() {
+        List<String> keys = new AdsPlcDriver().getMetadata().getProtocolConfigurationOptionMetadata().orElseThrow()
+            .getOptions().stream().map(Option::getKey).toList();
+        assertEquals(List.of("target-ams-net-id", "target-ams-port", "source-ams-net-id", "source-ams-port",
+            "request-timeout-ms", "max-data-type-table-depth", "load-symbol-and-data-type-tables"), keys);
+    }
+
+    @Test
+    void theDriverSpeaksTcpOnPort48898() {
+        assertEquals(Optional.of("tcp"), AdsTransports.defaultTransportCode());
+        assertEquals(List.of("tcp", "test"), AdsTransports.supportedTransportCodes());
+        assertEquals(Set.of(48898), AdsTransports.defaultPorts("tcp"));
+        assertEquals(Set.of(), AdsTransports.defaultPorts("udp"));
+        assertEquals(AdsTcpTransportConfiguration.class, AdsTransports.configurationClass("tcp"));
+        assertNull(AdsTransports.configurationClass("udp"));
+        assertEquals(Constants.ADSTCPDEFAULTPORT, new AdsTcpTransportConfiguration().getDefaultPort());
     }
 
     @Test

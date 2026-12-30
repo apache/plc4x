@@ -76,6 +76,21 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4j ADS: the configuration classes are generated from
+  ads.options. AdsConfiguration has getRequestTimeout() and
+  setRequestTimeout(); getTimeoutRequest() and setTimeoutRequest()
+  still work and are deprecated. Its toString() says
+  requestTimeout instead of timeoutRequest and also shows
+  max-data-type-table-depth. An AdsConfiguration created with
+  new has the declared defaults (request-timeout-ms 4000,
+  max-data-type-table-depth 20, load-symbol-and-data-type-tables
+  true) instead of 0, 0 and false. The driver accepts the test
+  transport, as every generated driver does. The converter class
+  is AdsConfigurationBase.AmsNetIdConverter now: source that
+  names AdsConfiguration.AmsNetIdConverter still compiles, code
+  compiled against the old class has to be recompiled. Option
+  names, defaults and parsing are otherwise unchanged.
+
 - plc4go EIP, Logix: the connection options are read by code
   generated from eip.options, as in plc4j. The camel-case
   spellings bigEndian, forceUnconnectedOperation,

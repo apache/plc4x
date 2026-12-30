@@ -185,7 +185,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         }
 
         try {
-            doConnectHandshake().get(getConfiguration().getTimeoutRequest() * 5L, TimeUnit.MILLISECONDS);
+            doConnectHandshake().get(getConfiguration().getRequestTimeout() * 5L, TimeUnit.MILLISECONDS);
         } catch (Exception e) {
             try {
                 close();
@@ -564,7 +564,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             response.completeExceptionally(new PlcRuntimeException("Failed to send request", e));
             return response;
         }
-        long timeoutMs = getConfiguration().getTimeoutRequest();
+        long timeoutMs = getConfiguration().getRequestTimeout();
         response.orTimeout(timeoutMs, TimeUnit.MILLISECONDS).whenComplete((r, e) -> {
             if (e instanceof TimeoutException) {
                 pendingRequests.remove(invokeId);
@@ -1622,7 +1622,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
 
                     byte[] buf = new byte[100];
                     DatagramPacket responsePacket = new DatagramPacket(buf, buf.length);
-                    socket.setSoTimeout(getConfiguration().getTimeoutRequest());
+                    socket.setSoTimeout(getConfiguration().getRequestTimeout());
                     socket.receive(responsePacket);
 
                     ReadBuffer rb = new ReadBufferByteBased(responsePacket.getData(),

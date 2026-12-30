@@ -48,7 +48,7 @@ class AdsPlcDriverTest {
         assertEquals("ads", driver.getProtocolCode());
         assertEquals("Beckhoff TwinCat ADS", driver.getProtocolName());
         assertEquals("tcp", driver.getDefaultTransportCode().orElseThrow());
-        assertEquals(java.util.Collections.singletonList("tcp"), driver.getSupportedTransportCodes());
+        assertEquals(java.util.List.of("tcp", "test"), driver.getSupportedTransportCodes());
     }
 
     @Test

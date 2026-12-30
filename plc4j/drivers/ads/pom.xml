@@ -257,6 +257,34 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/ads/.../ads.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>ads</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <!-- The AMS net id helpers and the old request-timeout accessors stay hand-written there. -->
+                    <configurationSuperclasses>
+                      <ads>org.apache.plc4x.java.ads.configuration.AdsConfigurationBase</ads>
+                    </configurationSuperclasses>
+                    <configurationValueTypes>
+                      <target-ams-net-id>org.apache.plc4x.java.ads.readwrite.AmsNetId</target-ams-net-id>
+                      <source-ams-net-id>org.apache.plc4x.java.ads.readwrite.AmsNetId</source-ams-net-id>
+                    </configurationValueTypes>
+                    <configurationConverters>
+                      <target-ams-net-id>org.apache.plc4x.java.ads.configuration.AdsConfigurationBase.AmsNetIdConverter</target-ams-net-id>
+                      <source-ams-net-id>org.apache.plc4x.java.ads.configuration.AdsConfigurationBase.AmsNetIdConverter</source-ams-net-id>
+                    </configurationConverters>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>
