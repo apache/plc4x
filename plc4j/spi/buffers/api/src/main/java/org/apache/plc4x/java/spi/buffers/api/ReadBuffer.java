@@ -194,6 +194,17 @@ public interface ReadBuffer extends Buffer {
     int getRemainingBits();
 
     /**
+     * Whether {@link #getRemainingBits()} tells how much input is left to read. A buffer over the
+     * bytes of a message knows; one that replays a structured representation (XML, for instance)
+     * does not, so a reader must not conclude from its remaining bits that the input is too short.
+     *
+     * @return true if {@link #getRemainingBits()} is the amount of input left
+     */
+    default boolean hasKnownLength() {
+        return false;
+    }
+
+    /**
      * Sets the current position in the buffer in bits.
      *
      * @param positionInBits the new position in bits

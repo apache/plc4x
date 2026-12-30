@@ -58,4 +58,14 @@ public abstract class DataReaderSimpleBase<T> implements DataReader<T> {
         return readBuffer;
     }
 
+    /**
+     * A simple value of at least one bit takes at least one bit from the input, whatever its
+     * encoding. Not more is promised: a variable length encoding reads fewer bits than the field's
+     * declared width.
+     */
+    @Override
+    public int getMinimumReadLengthInBits() {
+        return bitLength > 0 ? 1 : 0;
+    }
+
 }

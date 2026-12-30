@@ -78,4 +78,9 @@ public class DataReaderEnumDefault<T, I> implements DataReaderEnum<T> {
         return dataReader.getReadBuffer();
     }
 
+    @Override
+    public int getMinimumReadLengthInBits() {
+        return dataReader.getMinimumReadLengthInBits();
+    }
+
 }

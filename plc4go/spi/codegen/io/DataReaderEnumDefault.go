@@ -70,6 +70,14 @@ func (d *DataReaderEnumDefault[T, I]) Read(ctx context.Context, logicalName stri
 	return enumValue, nil
 }
 
+// MinimumReadLengthInBits is the one of the reader of the raw value, or 0 when that one cannot tell.
+func (d *DataReaderEnumDefault[T, I]) MinimumReadLengthInBits() uint {
+	if bounded, ok := d.dataReader.(interface{ MinimumReadLengthInBits() uint }); ok {
+		return bounded.MinimumReadLengthInBits()
+	}
+	return 0
+}
+
 func (d *DataReaderEnumDefault[T, I]) PullContext(logicalName string, readerArgs ...utils.WithReaderArgs) error {
 	return d.dataReader.PullContext(logicalName, readerArgs...)
 }

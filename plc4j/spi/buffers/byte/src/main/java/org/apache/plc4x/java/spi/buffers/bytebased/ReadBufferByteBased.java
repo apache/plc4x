@@ -431,6 +431,11 @@ public class ReadBufferByteBased extends AbstractBufferByteBased implements Read
     }
 
     @Override
+    public boolean hasKnownLength() {
+        return true;
+    }
+
+    @Override
     public ReadBufferByteBased createSubBuffer(int numBits, WithOption... options) throws BufferException {
         ensureAvailable(numBits);
         ReadBufferByteBased subBuffer = new ReadBufferByteBased(

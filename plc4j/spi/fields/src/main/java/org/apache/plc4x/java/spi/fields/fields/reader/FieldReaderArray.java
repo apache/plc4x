@@ -19,8 +19,10 @@
 
 package org.apache.plc4x.java.spi.fields.fields.reader;
 
+import org.apache.plc4x.java.spi.buffers.api.ReadBuffer;
 import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
+import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferUnderflowException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReader;
 import org.apache.plc4x.java.spi.fields.fields.FieldCommons;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -51,6 +53,18 @@ public class FieldReaderArray<T> implements FieldCommons {
         if (count < 0) {
             return null;
         }
+        // Elements that each take input cannot outnumber the bits that are left: such a count fails
+        // here, before the list is set up, with the same underflow its reads would end in.
+        int minimumElementBits = dataReader.getMinimumReadLengthInBits();
+        if (minimumElementBits > 0) {
+            ReadBuffer readBuffer = dataReader.getReadBuffer();
+            if (readBuffer != null && readBuffer.hasKnownLength()
+                && count * minimumElementBits > readBuffer.getRemainingBits()) {
+                throw new BufferUnderflowException("Array " + WithOption.extractName(options).orElse("unnamed")
+                    + " announces " + count + " elements of at least " + minimumElementBits
+                    + " bit(s) each, but only " + readBuffer.getRemainingBits() + " bits are left");
+            }
+        }
         // Ensure we have the render as list argument present
         //readerArgs = ArrayUtils.add(readerArgs, WithReaderWriterArgs.WithRenderAsList(true));
         dataReader.pushContext(options);
@@ -78,7 +92,22 @@ public class FieldReaderArray<T> implements FieldCommons {
     }
 
     public List<T> readArrayFieldLength(DataReader<T> dataReader, int lengthInBytes, WithOption... options) throws BufferException {
-        LOGGER.debug("reading field {}. Length in bytes: {}", getName(options), lengthInBytes);
+        return readArrayFieldLength(dataReader, (long) lengthInBytes, options);
+    }
+
+    public List<T> readArrayFieldLength(DataReader<T> dataReader, long lengthInBytesFromInput, WithOption... options) throws BufferException {
+        LOGGER.debug("reading field {}. Length in bytes: {}", getName(options), lengthInBytesFromInput);
+        // The elements end where the length says, so a length past the end of the input cannot be met:
+        // it fails here, before the first element, with the same underflow its reads would end in.
+        ReadBuffer readBuffer = dataReader.getReadBuffer();
+        if (readBuffer != null && readBuffer.hasKnownLength()
+            && lengthInBytesFromInput > readBuffer.getRemainingBits() / 8) {
+            throw new BufferUnderflowException("Array " + WithOption.extractName(options).orElse("unnamed")
+                + " announces " + lengthInBytesFromInput + " bytes, but only " + readBuffer.getRemainingBits()
+                + " bits are left");
+        }
+        // Without a known end this keeps the earlier narrowing to int.
+        int lengthInBytes = (int) lengthInBytesFromInput;
         // Ensure we have the render as list argument present
         //readerArgs = ArrayUtils.add(readerArgs, WithReaderWriterArgs.WithRenderAsList(true));
         dataReader.pushContext(options);

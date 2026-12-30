@@ -152,6 +152,12 @@ func (rb *byteReadBuffer) GetPosInBits() uint64 {
 	return rb.pos
 }
 
+// GetRemainingBits returns how many bits are left to read. The array readers use it to refuse a count or a
+// length read from the wire that cannot fit in the input before they read a single element.
+func (rb *byteReadBuffer) GetRemainingBits() uint64 {
+	return rb.bits.BitsRemaining()
+}
+
 func (rb *byteReadBuffer) Reset(pos uint32) {
 	rb.pos = uint64(pos) * 8
 	rb.bits.ResetTo(rb.pos)

@@ -75,3 +75,14 @@ func (d *DataReaderSimpleBase[T]) CloseContext(logicalName string, readerArgs ..
 func (d *DataReaderSimpleBase[T]) GetReadBuffer() utils.ReadBuffer {
 	return d.readBuffer
 }
+
+// MinimumReadLengthInBits is the fewest bits one successful Read takes from the input: a value of 1 to 64
+// bits takes at least one bit, whatever its encoding. Not more is promised, as a variable length encoding
+// reads fewer bits than the declared width. Wider values are narrowed to 8 bits on their way to the read
+// buffer, so they promise nothing. The array readers use it to refuse a count that cannot fit in the input.
+func (d *DataReaderSimpleBase[T]) MinimumReadLengthInBits() uint {
+	if d.bitLength >= 1 && d.bitLength <= 64 {
+		return 1
+	}
+	return 0
+}

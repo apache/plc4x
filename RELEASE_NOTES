@@ -53,6 +53,16 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j, plc4go: an array whose element count or byte length is
+  read from the message and exceeds what is left of the message
+  now fails with an error before its first element is read
+  (counted arrays of simple values, enums and strings; arrays
+  with a length in bytes). Before, the elements were read until
+  the data ran out. The error is the same end-of-data error, so
+  such an array in an optional field still leaves the field
+  absent. In plc4j a length above the int range is no longer
+  narrowed to int before use.
+
 - plc4c: an array whose end is given by a length in bytes (the
   Modbus file record items, the S7 COTP parameters) or by a
   termination condition was read until that end was reached, so

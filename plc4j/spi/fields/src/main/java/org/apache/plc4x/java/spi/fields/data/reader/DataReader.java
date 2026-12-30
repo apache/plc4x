@@ -29,4 +29,16 @@ public interface DataReader<T> extends /*ByteOrderAware, */PositionAware, Contex
 
     ReadBuffer getReadBuffer();
 
+    /**
+     * The fewest bits one successful {@link #read} takes from the input, as far as this reader can
+     * promise it. An array reader uses it to see that a count read from the wire cannot fit in what
+     * is left of the message before it reads a single element.
+     *
+     * @return a lower bound of the bits a read consumes; 0 when a read may consume nothing or the
+     * reader cannot tell (a complex type whose fields may all be absent, say)
+     */
+    default int getMinimumReadLengthInBits() {
+        return 0;
+    }
+
 }

@@ -37,6 +37,14 @@ func NewDataReaderSimpleString(readBuffer utils.ReadBuffer, bitLength uint32) *D
 	}
 }
 
+// MinimumReadLengthInBits: a string is read in whole bytes, so one shorter than a byte takes nothing.
+func (d *DataReaderSimpleString) MinimumReadLengthInBits() uint {
+	if d.bitLength >= 8 {
+		return 1
+	}
+	return 0
+}
+
 func (d *DataReaderSimpleString) Read(ctx context.Context, logicalName string, readerArgs ...utils.WithReaderArgs) (string, error) {
 	return d.readBuffer.ReadString(logicalName, uint32(d.bitLength), readerArgs...)
 }

@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Bounds tests for the availability check that guards every read.
@@ -87,5 +88,11 @@ class EnsureAvailableOverflowTest {
 
         ReadBufferByteBased other = new ReadBufferByteBased(new byte[4]);
         assertThrows(BufferException.class, () -> other.readBits(33));
+    }
+
+    @Test
+    void knowsHowMuchInputIsLeft() {
+        // The array readers rely on it to refuse a count or length that cannot fit in the input.
+        assertTrue(new ReadBufferByteBased(new byte[4]).hasKnownLength());
     }
 }

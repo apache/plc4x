@@ -21,6 +21,7 @@ package fields
 
 import (
 	"context"
+	io2 "io"
 	"math"
 
 	"github.com/rs/zerolog"
@@ -56,6 +57,14 @@ func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName st
 	}
 	// Ensure we have the render as list argument present
 	readerArgs = append(readerArgs, utils.WithRenderAsList(true))
+	// Elements that each take input cannot outnumber the bits that are left: such a count fails here,
+	// before the slice is set up, with the end of input its reads would run into.
+	if minimumElementBits := minimumReadLengthInBits(dataReader); minimumElementBits > 0 {
+		if remainingBits, known := remainingBitsOf(dataReader.GetReadBuffer()); known && count > remainingBits/minimumElementBits {
+			return nil, errors.Wrapf(io2.EOF, "array %s announces %d elements of at least %d bit(s) each, but only %d bits are left",
+				logicalName, count, minimumElementBits, remainingBits)
+		}
+	}
 	if err := dataReader.PullContext(logicalName, readerArgs...); err != nil {
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
@@ -95,6 +104,13 @@ func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName st
 
 func (f *FieldReaderArray[T]) ReadFieldLength(ctx context.Context, logicalName string, dataReader io.DataReader[T], length int, readerArgs ...utils.WithReaderArgs) ([]T, error) {
 	f.log.Debug().Str("logicalName", logicalName).Int("length", length).Msg("reading field")
+	// The elements end where the length says, so a length past the end of the input cannot be met: it
+	// fails here, before the first element, with the end of input its reads would run into.
+	if totalBytes, known := totalBytesOf(dataReader.GetReadBuffer()); known && length > 0 &&
+		uint64(dataReader.GetPos())+uint64(length) > totalBytes {
+		return nil, errors.Wrapf(io2.EOF, "array %s announces %d bytes from byte %d, but the input has %d",
+			logicalName, length, dataReader.GetPos(), totalBytes)
+	}
 	// Ensure we have the render as list argument present
 	readerArgs = append(readerArgs, utils.WithRenderAsList(true))
 	if err := dataReader.PullContext(logicalName, readerArgs...); err != nil {
@@ -154,6 +170,35 @@ func (f *FieldReaderArray[T]) ReadFieldTerminated(ctx context.Context, logicalNa
 	}
 	f.log.Debug().Str("logicalName", logicalName).Msg("done reading field")
 	return result, nil
+}
+
+// minimumReadLengthInBits is the fewest bits one read of the data reader takes from the input, or 0 when
+// the reader cannot promise any (a complex type may consist of absent optional fields only).
+func minimumReadLengthInBits[T any](dataReader io.DataReader[T]) uint64 {
+	if bounded, ok := dataReader.(interface{ MinimumReadLengthInBits() uint }); ok {
+		return uint64(bounded.MinimumReadLengthInBits())
+	}
+	return 0
+}
+
+// remainingBitsOf returns how many bits are left in a read buffer over the bytes of a message. Other read
+// buffers (the XML one replays a model) do not know, and report false.
+func remainingBitsOf(readBuffer utils.ReadBuffer) (uint64, bool) {
+	if sized, ok := readBuffer.(interface{ GetRemainingBits() uint64 }); ok {
+		return sized.GetRemainingBits(), true
+	}
+	return 0, false
+}
+
+// totalBytesOf returns the size of a read buffer over the bytes of a message, see remainingBitsOf.
+func totalBytesOf(readBuffer utils.ReadBuffer) (uint64, bool) {
+	if _, ok := readBuffer.(interface{ GetRemainingBits() uint64 }); !ok {
+		return 0, false
+	}
+	if sized, ok := readBuffer.(interface{ GetTotalBytes() uint64 }); ok {
+		return sized.GetTotalBytes(), true
+	}
+	return 0, false
 }
 
 // progressCheck tells whether reading one array element moved the read position forward. It needs the
