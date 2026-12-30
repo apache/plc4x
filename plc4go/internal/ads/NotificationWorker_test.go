@@ -83,3 +83,34 @@ func TestIncomingMessageWorker_survivesAConsumerThatPanics(t *testing.T) {
 		t.Fatal("the notification of the other subscription never arrived")
 	}
 }
+
+// A subscription's notifications can arrive as soon as the device confirmed it, while the caller
+// is still registering its consumers on the handle it got back. Registering a consumer and handing
+// out a notification at the same time must be safe. This test fails under -race only.
+func TestSubscriptionHandle_registeringWhileNotificationsArriveIsSafe(t *testing.T) {
+	t.Skip("fails until the fix lands: AdsSubscriptionHandle.consumers is appended to by Register and read by PublishPlcValue without a lock (fails under -race)")
+	connection := &Connection{subscriptions: map[uint32]apiModel.PlcSubscriptionHandle{}}
+	handle := model.NewAdsSubscriptionHandle(connection, "value", model.DirectPlcTag{
+		DataType: SynthesizePrimitiveType("INT"),
+	})
+	handle.Register(func(apiModel.PlcSubscriptionEvent) {})
+	connection.subscriptions[2] = handle
+	sample := readWriteModel.NewAdsNotificationSample(2, 2, []byte{0x2a, 0x00})
+	stamp := readWriteModel.NewAdsStampHeader(0, 1, []readWriteModel.AdsNotificationSample{sample})
+	notification := readWriteModel.NewAdsDeviceNotificationRequest(
+		readWriteModel.NewAmsNetId(192, 0, 2, 2, 1, 1), 65534,
+		readWriteModel.NewAmsNetId(192, 0, 2, 1, 1, 1), 851,
+		readWriteModel.ReturnCode_OK, 0, 0, 1, []readWriteModel.AdsStampHeader{stamp})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			connection.handleIncomingDeviceNotificationRequest(notification)
+		}
+	}()
+	for range 100 {
+		handle.Register(func(apiModel.PlcSubscriptionEvent) {})
+	}
+	<-done
+}
