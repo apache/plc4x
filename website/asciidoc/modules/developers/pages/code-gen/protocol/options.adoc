@@ -20,8 +20,9 @@
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
 what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
 `eip.options`; S7 its Java, Go and C# code, and what PLC4C has of it, from `s7.options`, ADS from `ads.options`,
-and KNXnet/IP (`knxnet-ip`) from `knxnetip.options`; the other protocols and languages still declare their options
-by hand. This page describes
+KNXnet/IP (`knxnet-ip`) from `knxnetip.options`, and SLMP, UMAS, AB-ETH and Firmata from `slmp.options`,
+`umas.options`, `ab-eth.options` and `firmata.options`; the other protocols and languages still declare their
+options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -55,6 +56,11 @@ protocols/modbus/src/main/resources/protocols/modbus/modbus.options
 
 It is a resource of the protocol module, so it is in the same jar as the mspec and reaches the code generators
 the same way.
+
+A protocol registered in several versions under one name (UMAS: `v0` and `v1`) keeps the file beside the mspec of
+the version its drivers generate from (`protocols/umas/v1/umas.options`). The options describe the driver, not a
+version of the mspec, so exactly one version carries the file: the generators look at every protocol of the name
+and refuse the name when none or more than one of them has one.
 
 == Syntax
 
@@ -606,7 +612,7 @@ ceilings is what PLC4Go accepted before clamping.
 
 == Options that differ today
 
-What the four drivers that need the format most do today (PLC4J and PLC4Go; the other languages where noted).
+What the migrated drivers do today (PLC4J and PLC4Go; the other languages where noted).
 Each line becomes a deviation, a fix, or a decision when the protocol is migrated.
 
 [cols="1,2,3"]
@@ -687,6 +693,24 @@ so `0001` is accepted only by PLC4Go)
 | |ranges |`target-ams-port`, `source-ams-port` (0..65535), `max-data-type-table-depth` (1..65535),
 `request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J takes it (the generated Java does not enforce
 ranges yet)
+
+|SLMP |ranges |`monitoring-timer` (0..65535, the 16-bit field of the 3E frame), `request-timeout-ms` (from 1): PLC4Go
+refuses a value outside when it parses the connection string, PLC4J when it connects
+(`SlmpConnection.validateConfiguration`)
+| |other languages |PLC4Net has an SLMP driver that still reads its options by hand
+
+|UMAS |nobody reads |`browser-generate-array-nodes` (default `true`): declared `not-in plc4go`; PLC4J's browser
+does not read it either and, like PLC4Go's, lists an array as one item with its `ArrayInfo`. Implementing the
+element nodes in both, or dropping the option, is open
+| |ranges |`unit-identifier` (0..255), `max-frame-size` (4..65535; below 4 PLC4J fails the handshake),
+`request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J takes it (the generated Java does not enforce
+ranges yet)
+| |other languages |PLC4Py has a UMAS driver that still reads its options by hand
+
+|AB-ETH |ranges |`station` (0..255, the DF1 destination address), `request-timeout-ms` (from 1): PLC4Go refuses a
+value outside, PLC4J takes it
+
+|Firmata |ranges |`request-timeout-ms` (from 1): PLC4Go refuses 0, PLC4J takes it
 |===
 
 Runtime-only options at the transport level (Java's `tcp.no-delay`, `tcp.keep-alive`, buffer sizes, local
@@ -740,8 +764,8 @@ Later, not part of the pilot:
   transport's code as prefix, with PLC4J's and PLC4Go's names), so an old name such as `unit-identifier` is
   reported, and its `ConnectionString`, shared by every PLC4Net driver, reads options as PLC4Go does: names
   match in their own case, a bare `?single-coil-write` is empty, so the default, and of a repeated option the
-  first counts. Its `subscription-polling-interval-ms` is generated as well (`only plc4net`); the SLMP
-  driver, which has no options specification yet, still reads its options by hand. A request to a unit identifier outside 1 to 247 over RTU or
+  first counts. Its `subscription-polling-interval-ms` is generated as well (`only plc4net`); its SLMP
+  driver does not generate from `slmp.options` yet and still reads its options by hand. A request to a unit identifier outside 1 to 247 over RTU or
   ASCII is refused, although the option accepts 0 to 255.
 . *PLC4C Modbus.* Every option is declared `not-in plc4c`: `plc4c_system_connect` passes no options to a
   driver's configure function (nor to a transport's), and the Modbus driver always uses unit identifier 1 (its
