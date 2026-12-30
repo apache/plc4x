@@ -38,9 +38,11 @@ type MessageCodec struct {
 	_default.DefaultCodec
 
 	// unsolicitedUserData carries pushed UserData messages (cyclic data, alarm indications,
-	// mode transitions) that no request expectation claims. Closed on Disconnect.
-	unsolicitedUserData  chan model.S7MessageUserData `ignore:"true"`
-	unsolicitedCloseOnce sync.Once                    `ignore:"true"`
+	// mode transitions) that no request expectation claims. Closed on Disconnect and
+	// recreated on a subsequent Connect.
+	unsolicitedMutex    sync.RWMutex                 `ignore:"true"`
+	unsolicitedUserData chan model.S7MessageUserData `ignore:"true"`
+	unsolicitedClosed   bool                         `ignore:"true"`
 
 	passLogToModel bool
 	log            zerolog.Logger
@@ -83,25 +85,49 @@ func extractUnsolicitedUserData(codec *MessageCodec) _default.CustomMessageHandl
 		if !ok || functionType != 0x00 {
 			return false
 		}
-		select {
-		case codec.unsolicitedUserData <- messageUserData:
-		default:
-			codec.log.Warn().Msg("Unsolicited user data message discarded, channel full")
+		codec.unsolicitedMutex.RLock()
+		if !codec.unsolicitedClosed {
+			select {
+			case codec.unsolicitedUserData <- messageUserData:
+			default:
+				codec.log.Warn().Msg("Unsolicited user data message discarded, channel full")
+			}
 		}
+		codec.unsolicitedMutex.RUnlock()
 		return true
 	}
 }
 
 // GetUnsolicitedUserData exposes the push channel drained by the connection's dispatcher.
 func (m *MessageCodec) GetUnsolicitedUserData() <-chan model.S7MessageUserData {
+	m.unsolicitedMutex.RLock()
+	defer m.unsolicitedMutex.RUnlock()
 	return m.unsolicitedUserData
 }
 
+func (m *MessageCodec) Connect(ctx context.Context) error {
+	m.unsolicitedMutex.Lock()
+	if m.unsolicitedClosed {
+		m.unsolicitedUserData = make(chan model.S7MessageUserData, 100)
+		m.unsolicitedClosed = false
+	}
+	m.unsolicitedMutex.Unlock()
+	return m.DefaultCodec.Connect(ctx)
+}
+
 func (m *MessageCodec) Disconnect() error {
+	m.unsolicitedMutex.RLock()
+	ch := m.unsolicitedUserData
+	m.unsolicitedMutex.RUnlock()
+
 	err := m.DefaultCodec.Disconnect()
-	m.unsolicitedCloseOnce.Do(func() {
+
+	m.unsolicitedMutex.Lock()
+	if m.unsolicitedUserData == ch && !m.unsolicitedClosed {
 		close(m.unsolicitedUserData)
-	})
+		m.unsolicitedClosed = true
+	}
+	m.unsolicitedMutex.Unlock()
 	return err
 }
 
@@ -109,10 +135,23 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 	return m
 }
 
+func (m *MessageCodec) isFatalTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if transport := m.GetTransportInstance(); transport != nil {
+		return transport.ClassifyError(err) == transports.TransportErrorFatal
+	}
+	return false
+}
+
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
 	m.log.Trace().Str("interactionInfo", interactionInfo).Msg("Sending message")
 	// Cast the message to the correct type of struct
-	tpktPacket := message.(model.TPKTPacket)
+	tpktPacket, ok := message.(model.TPKTPacket)
+	if !ok {
+		return errors.Errorf("message is not a TPKTPacket, got %T", message)
+	}
 	// Serialize the request
 	theBytes, err := tpktPacket.Serialize()
 	if err != nil {
@@ -142,8 +181,8 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		return numBytesAvailable < 4
 	}); err != nil {
-		if transportError, ok := transports.AsTransportError(err); ok && transportError.Kind() == transports.TransportErrorFatal {
-			return nil, err
+		if m.isFatalTransportError(err) {
+			return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
 		}
 		// Fall through on non-fatal errors, we might have enough data buffered already.
 		m.log.Trace().Err(err).Msg("Error filling buffer, continuing with what's available")
@@ -154,7 +193,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		data, err := m.GetTransportInstance().PeekReadableBytes(ctx, 4)
 		if err != nil {
 			m.log.Warn().Err(err).Msg("error peeking")
-			// TODO: Possibly clean up ...
+			if m.isFatalTransportError(err) {
+				return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
+			}
 			return nil, nil
 		}
 		// Get the size of the entire packet
@@ -170,6 +211,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 			// TCP may deliver a frame in pieces. Wait for the rest here: the fill above stops
 			// at the header, so a later call would find the header buffered and never read on.
 			if _, err := m.GetTransportInstance().PeekReadableBytes(ctx, packetSize); err != nil {
+				if m.isFatalTransportError(err) {
+					return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
+				}
 				m.log.Debug().Err(err).Uint32("num", num).Uint32("packetSize", packetSize).Msg("Not enough bytes. Got: num Need: packetSize")
 				return nil, nil
 			}
@@ -177,7 +221,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		data, err = m.GetTransportInstance().Read(ctx, packetSize)
 		if err != nil {
 			m.log.Debug().Err(err).Msg("Error reading")
-			// TODO: Possibly clean up ...
+			if m.isFatalTransportError(err) {
+				return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
+			}
 			return nil, nil
 		}
 		ctxForModel := options.GetLoggerContextForModel(ctx, m.log, options.WithPassLoggerToModel(m.passLogToModel))
@@ -190,6 +236,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		return tpktPacket, nil
 	} else if err != nil {
 		m.log.Warn().Err(err).Msg("Got error reading")
+		if m.isFatalTransportError(err) {
+			return nil, transports.NewTransportError(transports.TransportErrorFatal, err)
+		}
 		return nil, nil
 	}
 	// TODO: maybe we return here a not enough error error

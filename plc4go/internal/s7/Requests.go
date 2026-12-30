@@ -189,15 +189,23 @@ func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenera
 		return nil, errors.Errorf("can't send the %s request, the connection is closed", name)
 	}
 	transaction.Submit(name+"Operation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
-		ctx, cancel := withReadTimeout(ctx, readTimeout)
-		context.AfterFunc(transactionContext, cancel)
-		if err := messageCodec.SendRequest(ctx, name, tpktPacket, func(message spi.Message) bool {
+		reqCtx, cancel := withReadTimeout(ctx, readTimeout)
+		stop := context.AfterFunc(transactionContext, cancel)
+		deliver := func(o outcome) {
+			stop()
+			cancel()
+			select {
+			case result <- o:
+			default:
+			}
+		}
+		if err := messageCodec.SendRequest(reqCtx, name, tpktPacket, func(message spi.Message) bool {
 			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
-			if !ok {
+			if !ok || tpktPacket == nil {
 				return false
 			}
 			cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
-			if !ok {
+			if !ok || cotpPacketData == nil {
 				return false
 			}
 			payload := cotpPacketData.GetPayload()
@@ -206,14 +214,23 @@ func exchange(ctx context.Context, log zerolog.Logger, tpduGenerator *TpduGenera
 			}
 			return payload.GetTpduReference() == tpduId
 		}, func(message spi.Message) error {
-			cotpPacketData := message.(readWriteModel.TPKTPacket).GetPayload().(readWriteModel.COTPPacketData)
-			result <- outcome{message: cotpPacketData.GetPayload()}
+			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
+			if !ok || tpktPacket == nil {
+				deliver(outcome{err: errors.Errorf("expected TPKTPacket, got %T", message)})
+				return transaction.EndRequest()
+			}
+			cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
+			if !ok || cotpPacketData == nil {
+				deliver(outcome{err: errors.Errorf("expected COTPPacketData, got %T", tpktPacket.GetPayload())})
+				return transaction.EndRequest()
+			}
+			deliver(outcome{message: cotpPacketData.GetPayload()})
 			return transaction.EndRequest()
 		}, func(err error) error {
-			result <- outcome{err: errors.Wrap(err, "got timeout while waiting for response")}
+			deliver(outcome{err: errors.Wrap(err, "got timeout while waiting for response")})
 			return transaction.EndRequest()
 		}); err != nil {
-			result <- outcome{err: errors.Wrap(err, "error sending message")}
+			deliver(outcome{err: errors.Wrap(err, "error sending message")})
 			if err := transaction.FailRequest(errors.Errorf("timeout after %s", 1*time.Second)); err != nil {
 				log.Debug().Err(err).Msg("Error failing request")
 			}

@@ -470,7 +470,12 @@ func (s *Subscriber) handleCyclicPush(message readWriteModel.S7MessageUserData) 
 			responseCodes[handle.tagName] = apiModel.PlcResponseCode_NOT_FOUND
 			continue
 		}
-		value, err := parsePlcValue(context.Background(), handle.tag.(PlcTag), items[handle.itemIndex], s.connection.driverContext.ControllerType)
+		item := items[handle.itemIndex]
+		if item.returnCode != readWriteModel.DataTransportErrorCode_OK {
+			responseCodes[handle.tagName] = decodeResponseCode(item.returnCode)
+			continue
+		}
+		value, err := parsePlcValue(context.Background(), handle.tag.(PlcTag), item.data, s.connection.driverContext.ControllerType)
 		if err != nil {
 			s.log.Debug().Err(err).Str("tagName", handle.tagName).Msg("Cyclic push decode failed")
 			responseCodes[handle.tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
@@ -482,15 +487,19 @@ func (s *Subscriber) handleCyclicPush(message readWriteModel.S7MessageUserData) 
 	event := NewSubscriptionEvent(tags, types, intervals, responseCodes, addresses, values, append(s._options, options.WithCustomLogger(s.log))...)
 
 	s.consumersMutex.RLock()
-	defer s.consumersMutex.RUnlock()
+	var matchingConsumers []apiModel.PlcSubscriptionEventConsumer
 	for registration, consumer := range s.consumers {
 		for _, registeredHandle := range registration.GetSubscriptionHandles() {
 			if handle, isS7Handle := registeredHandle.(*SubscriptionHandle); isS7Handle && handle.kind == subscriptionKindCyclic && handle.jobId == jobId {
 				// One event per registration, even if multiple handles match.
-				consumer(&event)
+				matchingConsumers = append(matchingConsumers, consumer)
 				break
 			}
 		}
+	}
+	s.consumersMutex.RUnlock()
+	for _, consumer := range matchingConsumers {
+		consumer(&event)
 	}
 	return true
 }
@@ -506,8 +515,12 @@ func (s *Subscriber) handleAlarmPush(message readWriteModel.S7MessageUserData) b
 	if !anyHandles {
 		return false
 	}
+	type alarmDelivery struct {
+		consumer apiModel.PlcSubscriptionEventConsumer
+		event    SubscriptionEvent
+	}
 	s.consumersMutex.RLock()
-	defer s.consumersMutex.RUnlock()
+	var deliveries []alarmDelivery
 	for registration, consumer := range s.consumers {
 		for _, registeredHandle := range registration.GetSubscriptionHandles() {
 			handle, isS7Handle := registeredHandle.(*SubscriptionHandle)
@@ -523,8 +536,12 @@ func (s *Subscriber) handleAlarmPush(message readWriteModel.S7MessageUserData) b
 				map[string]apiValues.PlcValue{handle.tagName: payload},
 				append(s._options, options.WithCustomLogger(s.log))...,
 			)
-			consumer(&event)
+			deliveries = append(deliveries, alarmDelivery{consumer: consumer, event: event})
 		}
+	}
+	s.consumersMutex.RUnlock()
+	for i := range deliveries {
+		deliveries[i].consumer(&deliveries[i].event)
 	}
 	return true
 }

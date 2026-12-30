@@ -494,32 +494,39 @@ func userDataPushKey(message readWriteModel.S7MessageUserData) (group uint8, fun
 	return 0, 0, 0, false
 }
 
-// extractCyclicPushItems returns the per-item raw payloads of a cyclic services push.
-func extractCyclicPushItems(message readWriteModel.S7MessageUserData) [][]byte {
+type cyclicPushItem struct {
+	returnCode readWriteModel.DataTransportErrorCode
+	data       []byte
+}
+
+// extractCyclicPushItems returns the per-item return codes and raw payloads of a cyclic services push.
+func extractCyclicPushItems(message readWriteModel.S7MessageUserData) []cyclicPushItem {
 	payloadUserData, ok := message.GetPayload().(readWriteModel.S7PayloadUserData)
 	if !ok {
 		return nil
 	}
-	toByteSlices := func(values []readWriteModel.AssociatedValueType) [][]byte {
-		result := make([][]byte, len(values))
-		for i, value := range values {
-			result[i] = value.GetData()
-		}
-		return result
-	}
-	toByteSlicesQuery := func(values []readWriteModel.AssociatedQueryValueType) [][]byte {
-		result := make([][]byte, len(values))
-		for i, value := range values {
-			result[i] = value.GetData()
-		}
-		return result
-	}
 	for _, item := range payloadUserData.GetItems() {
 		switch push := item.(type) {
 		case readWriteModel.S7PayloadUserDataItemCyclicServicesPush:
-			return toByteSlices(push.GetItems())
+			values := push.GetItems()
+			result := make([]cyclicPushItem, len(values))
+			for i, value := range values {
+				result[i] = cyclicPushItem{
+					returnCode: value.GetReturnCode(),
+					data:       value.GetData(),
+				}
+			}
+			return result
 		case readWriteModel.S7PayloadUserDataItemCyclicServicesChangeDrivenPush:
-			return toByteSlicesQuery(push.GetItems())
+			values := push.GetItems()
+			result := make([]cyclicPushItem, len(values))
+			for i, value := range values {
+				result[i] = cyclicPushItem{
+					returnCode: value.GetReturnCode(),
+					data:       value.GetData(),
+				}
+			}
+			return result
 		}
 	}
 	return nil

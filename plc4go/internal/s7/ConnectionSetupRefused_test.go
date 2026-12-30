@@ -40,7 +40,6 @@ import (
 // recovered, logged the panic with its stack and was started again, and the connect waited for its
 // timeout.
 func TestConnect_aPlcRefusingTheCotpConnectionCausesNoPanic(t *testing.T) {
-	t.Skip("fails until the fix lands: the cotp setup type-asserts the answer to a connection confirm without checking")
 	var panics atomic.Int32
 	logger := zerolog.New(io.Discard).Hook(zerolog.HookFunc(func(_ *zerolog.Event, _ zerolog.Level, message string) {
 		if message == "panic-ed" || message == "panic-ed while receiving" {

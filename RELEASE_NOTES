@@ -488,6 +488,16 @@ Bug Fixes
 - plc4go Modbus: reads, writes and pings share one per-connection
   16-bit transaction identifier counter, so late responses no
   longer match a later request.
+- plc4go S7: connection setup handles refused COTP responses
+  without panicking, refuses negotiated PDU lengths below
+  min(240, requested), returns promptly when the context is
+  cancelled and closes the transport on any failed setup.
+- plc4go S7: peer close stops the codec and fails pending
+  requests, unsolicited pushes work after a reconnect or
+  concurrent Disconnect, subscription consumers may register or
+  unregister from inside callbacks, cyclic push items report their
+  return code, and per-request callbacks and timers are released
+  when each exchange finishes.
 
 - plc4j Firmata: the driver advertises port 3030 as the default
   port of its tcp transport (defaultPorts), the port it connects

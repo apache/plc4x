@@ -36,7 +36,6 @@ import (
 // one-byte requests. plc4j refuses such a setup answer (S7CotpConnection.doSetupCommunication, the
 // smaller of 240 and the configured PDU size); the connect has to fail here as well.
 func TestConnect_aPduLengthBelowTheMinimumFailsTheConnect(t *testing.T) {
-	t.Skip("fails until the fix lands: the negotiated pdu length is taken without a lower bound")
 	for _, pduLength := range []uint16{0, 13, 16} {
 		t.Run(fmt.Sprintf("pdu length %d", pduLength), func(t *testing.T) {
 			driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))

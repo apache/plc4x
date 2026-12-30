@@ -37,7 +37,6 @@ import (
 // lock of that list: the push that called the consumer never returned, and with it the dispatch of
 // every later push of the connection.
 func TestSubscriber_consumerUnregisteringItselfDoesNotBlockTheDispatch(t *testing.T) {
-	t.Skip("fails until the fix lands: consumers are called under the read lock that Unregister needs as a write lock")
 	subscriber := NewSubscriber(&Connection{}, options.WithCustomLogger(zerolog.Nop()))
 	tag, err := NewTagHandler().ParseTag("%DB1.DBW0:INT")
 	require.NoError(t, err)

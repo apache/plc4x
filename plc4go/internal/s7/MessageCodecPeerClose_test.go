@@ -40,7 +40,6 @@ import (
 // closed socket every 10 ms, the codec running and the connection connected, while the waiting
 // request ran into its full timeout.
 func TestMessageCodec_peerClosingTheConnectionFailsTheWaitingRequest(t *testing.T) {
-	t.Skip("fails until the fix lands: the end of the stream from the plc is taken for not enough data yet")
 	tests := []struct {
 		name      string
 		lastBytes []byte

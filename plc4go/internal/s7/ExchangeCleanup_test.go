@@ -44,7 +44,6 @@ import (
 // read-timeout-ms ran out) per request, for as long as it stayed open. Once an exchange has
 // returned, nothing of it may stay registered on the connection's context.
 func TestExchange_leavesNothingRegisteredOnTheTransactionContext(t *testing.T) {
-	t.Skip("fails until the fix lands: every exchange leaves a callback registered on the transaction manager's context")
 	transactionContext := newCountingContext()
 	executor := &contextReplacingExecutor{Executor: pool.NewFixedSizeExecutor(1, 10), ctx: transactionContext}
 	executor.Start()

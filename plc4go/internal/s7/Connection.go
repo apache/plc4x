@@ -41,6 +41,11 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
+// minPduSize is the smallest PDU length S7 devices negotiate (S7-200, LOGO and S7-300 CPUs offer
+// 240 bytes). A shorter negotiated length is accepted only when the configuration asked for one,
+// matching plc4j's S7CotpConnection.MIN_PDU_SIZE.
+const minPduSize uint16 = 240
+
 type TpduGenerator struct {
 	currentTpduId uint16
 	lock          sync.Mutex
@@ -157,6 +162,9 @@ func (c *Connection) Connect(ctx context.Context) error {
 		c.wg.Go(func() {
 			if err := c.setupConnection(ctx); err != nil {
 				c.log.Error().Err(err).Msg("Error during connection setup")
+				if closeErr := c.Close(); closeErr != nil {
+					c.log.Error().Err(closeErr).Msg("Error closing connection after failed setup")
+				}
 			}
 		})
 		c.log.Warn().Msg("Connection used in an unsafe way. !!!DON'T USE IN PRODUCTION!!!")
@@ -170,6 +178,9 @@ func (c *Connection) Connect(ctx context.Context) error {
 	c.log.Info().Msg("S7 Driver running in ACTIVE mode.")
 
 	if err := c.setupConnection(ctx); err != nil {
+		if closeErr := c.Close(); closeErr != nil {
+			c.log.Error().Err(closeErr).Msg("Error closing connection after failed setup")
+		}
 		return errors.Wrap(err, "Error during connection setup")
 	}
 	return nil
@@ -179,28 +190,64 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 	// The COTP connection and the S7 setup together wait at most twice read-timeout-ms, as in
 	// plc4j, unless ctx brings a deadline of its own. The SZL probe after them is bounded per
 	// request (sendUserData), so it gets the connection's own ctx.
+	setupStart := time.Now()
 	setupCtx, cancelSetup := withReadTimeout(ctx, 2*c.driverContext.ReadTimeout)
 	defer cancelSetup()
+	setupContextErr := func(err error) error {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return utils.NewTimeoutError(time.Since(setupStart))
+		}
+		return err
+	}
 	c.log.Debug().Msg("Sending COTP Connection Request")
 	// Open the session on ISO Transport Protocol first.
 	cotpConnectionResult := make(chan readWriteModel.COTPPacketConnectionResponse, 1)
 	cotpConnectionErrorChan := make(chan error, 1)
 	if err := c.messageCodec.SendRequest(setupCtx, "setup_connection", readWriteModel.NewTPKTPacket(c.createCOTPConnectionRequest()), func(message spi.Message) bool {
-		tpktPacket := message.(readWriteModel.TPKTPacket)
-		if tpktPacket == nil {
+		tpktPacket, ok := message.(readWriteModel.TPKTPacket)
+		if !ok || tpktPacket == nil {
 			return false
 		}
-		cotpPacketConnectionResponse := tpktPacket.GetPayload().(readWriteModel.COTPPacketConnectionResponse)
-		return cotpPacketConnectionResponse != nil
+		switch tpktPacket.GetPayload().(type) {
+		case readWriteModel.COTPPacketConnectionResponse,
+			readWriteModel.COTPPacketDisconnectRequest,
+			readWriteModel.COTPPacketTpduError:
+			return true
+		default:
+			return false
+		}
 	}, func(message spi.Message) error {
-		tpktPacket := message.(readWriteModel.TPKTPacket)
-		cotpPacketConnectionResponse := tpktPacket.GetPayload().(readWriteModel.COTPPacketConnectionResponse)
-		cotpConnectionResult <- cotpPacketConnectionResponse
+		tpktPacket, ok := message.(readWriteModel.TPKTPacket)
+		if !ok || tpktPacket == nil {
+			return errors.Errorf("expected TPKTPacket, got %T", message)
+		}
+		switch payload := tpktPacket.GetPayload().(type) {
+		case readWriteModel.COTPPacketConnectionResponse:
+			select {
+			case cotpConnectionResult <- payload:
+			default:
+			}
+		case readWriteModel.COTPPacketDisconnectRequest:
+			select {
+			case cotpConnectionErrorChan <- errors.New("PLC refused COTP connection with disconnect request"):
+			default:
+			}
+		case readWriteModel.COTPPacketTpduError:
+			select {
+			case cotpConnectionErrorChan <- errors.Errorf("PLC refused COTP connection with TPDU error %v", payload.GetRejectCause()):
+			default:
+			}
+		default:
+			return errors.Errorf("unexpected COTP response %T", payload)
+		}
 		return nil
 	}, func(err error) error {
 		// Runs inside the codec: closing the connection from here would wait for this very
-		// handler (closeAfterSetupTimeout).
-		cotpConnectionErrorChan <- errors.Wrap(err, "got error processing request")
+		// handler, so Connect closes the connection after setupConnection returns.
+		select {
+		case cotpConnectionErrorChan <- errors.Wrap(err, "got error processing request"):
+		default:
+		}
 		return nil
 	}); err != nil {
 		return errors.Wrap(err, "Error during sending of COTP Connection Request")
@@ -215,29 +262,47 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 		s7ConnectionErrorChan := make(chan error, 1)
 		if err := c.messageCodec.SendRequest(setupCtx, "setup_connection_connection_request", c.createS7ConnectionRequest(cotpPacketConnectionResponse), func(message spi.Message) bool {
 			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
-			if !ok {
+			if !ok || tpktPacket == nil {
 				return false
 			}
 			cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
-			if !ok {
+			if !ok || cotpPacketData == nil {
 				return false
 			}
 			messageResponseData, ok := cotpPacketData.GetPayload().(readWriteModel.S7MessageResponseData)
-			if !ok {
+			if !ok || messageResponseData == nil {
 				return false
 			}
-			_, ok = messageResponseData.GetParameter().(readWriteModel.S7ParameterSetupCommunication)
-			return ok
+			setupParam, ok := messageResponseData.GetParameter().(readWriteModel.S7ParameterSetupCommunication)
+			return ok && setupParam != nil
 		}, func(message spi.Message) error {
-			tpktPacket := message.(readWriteModel.TPKTPacket)
-			cotpPacketData := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
-			messageResponseData := cotpPacketData.GetPayload().(readWriteModel.S7MessageResponseData)
-			setupCommunication := messageResponseData.GetParameter().(readWriteModel.S7ParameterSetupCommunication)
-			s7ConnectionResult <- setupCommunication
+			tpktPacket, ok := message.(readWriteModel.TPKTPacket)
+			if !ok || tpktPacket == nil {
+				return errors.Errorf("expected TPKTPacket, got %T", message)
+			}
+			cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
+			if !ok || cotpPacketData == nil {
+				return errors.Errorf("expected COTPPacketData, got %T", tpktPacket.GetPayload())
+			}
+			messageResponseData, ok := cotpPacketData.GetPayload().(readWriteModel.S7MessageResponseData)
+			if !ok || messageResponseData == nil {
+				return errors.Errorf("expected S7MessageResponseData, got %T", cotpPacketData.GetPayload())
+			}
+			setupCommunication, ok := messageResponseData.GetParameter().(readWriteModel.S7ParameterSetupCommunication)
+			if !ok || setupCommunication == nil {
+				return errors.Errorf("expected S7ParameterSetupCommunication, got %T", messageResponseData.GetParameter())
+			}
+			select {
+			case s7ConnectionResult <- setupCommunication:
+			default:
+			}
 			return nil
 		}, func(err error) error {
 			// Runs inside the codec, see the COTP connection request above.
-			s7ConnectionErrorChan <- errors.Wrap(err, "got error processing request")
+			select {
+			case s7ConnectionErrorChan <- errors.Wrap(err, "got error processing request"):
+			default:
+			}
 			return nil
 		}); err != nil {
 			return errors.Wrap(err, "Error during sending of S7 Connection Request")
@@ -245,6 +310,11 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 		select {
 		case setupCommunication := <-s7ConnectionResult:
 			c.log.Debug().Msg("Got S7 Connection Response")
+			minimumPduSize := min(minPduSize, c.driverContext.PduSize)
+			if setupCommunication.GetPduLength() < minimumPduSize {
+				return errors.Errorf("the PLC negotiated a PDU length of %d bytes, less than the %d bytes every S7 device supports",
+					setupCommunication.GetPduLength(), minimumPduSize)
+			}
 			c.log.Debug().Msg("Sending identify remote Request")
 			// Save some data from the response.
 			c.driverContext.MaxAmqCaller = setupCommunication.GetMaxAmqCaller()
@@ -267,26 +337,14 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 			c.SetConnected(true)
 			return nil
 		case err := <-s7ConnectionErrorChan:
-			c.closeAfterSetupTimeout(err)
 			return errors.Wrap(err, "Error receiving S7 Connection Request")
+		case <-setupCtx.Done():
+			return errors.Wrap(setupContextErr(setupCtx.Err()), "Error receiving S7 Connection Request")
 		}
 	case err := <-cotpConnectionErrorChan:
-		c.closeAfterSetupTimeout(err)
 		return errors.Wrap(err, "Error receiving of COTP Connection Request")
-	}
-}
-
-// closeAfterSetupTimeout closes the connection when the PLC did not answer the connection setup in
-// time. It runs outside the codec: the codec's error handlers cannot close it, as closing waits for
-// them to return.
-func (c *Connection) closeAfterSetupTimeout(err error) {
-	var timeoutError utils.TimeoutError
-	if !errors.As(err, &timeoutError) {
-		return
-	}
-	c.log.Warn().Msg("Timeout during Connection establishing, closing channel...")
-	if err := c.Close(); err != nil {
-		c.log.Error().Err(err).Msg("Error during closing of connection")
+	case <-setupCtx.Done():
+		return errors.Wrap(setupContextErr(setupCtx.Err()), "Error receiving of COTP Connection Request")
 	}
 }
 
@@ -356,12 +414,24 @@ func (c *Connection) sendUserData(ctx context.Context, tpduId uint16, request re
 		}
 		return messageUserData.GetTpduReference() == tpduId
 	}, func(message spi.Message) error {
-		tpktPacket := message.(readWriteModel.TPKTPacket)
-		cotpPacketData := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
-		resultChan <- cotpPacketData.GetPayload()
+		tpktPacket, ok := message.(readWriteModel.TPKTPacket)
+		if !ok || tpktPacket == nil {
+			return errors.Errorf("expected TPKTPacket, got %T", message)
+		}
+		cotpPacketData, ok := tpktPacket.GetPayload().(readWriteModel.COTPPacketData)
+		if !ok || cotpPacketData == nil {
+			return errors.Errorf("expected COTPPacketData, got %T", tpktPacket.GetPayload())
+		}
+		select {
+		case resultChan <- cotpPacketData.GetPayload():
+		default:
+		}
 		return nil
 	}, func(err error) error {
-		errChan <- err
+		select {
+		case errChan <- err:
+		default:
+		}
 		return nil
 	}); err != nil {
 		return nil, errors.Wrapf(err, "error sending %s request", interactionInfo)

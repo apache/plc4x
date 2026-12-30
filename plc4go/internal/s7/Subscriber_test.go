@@ -180,8 +180,8 @@ func TestExtractCyclicPushItems(t *testing.T) {
 	)
 	items := extractCyclicPushItems(message)
 	require.Len(t, items, 2)
-	assert.Equal(t, []byte{0x00, 0x04}, items[0])
-	assert.Equal(t, []byte{0xFF}, items[1])
+	assert.Equal(t, cyclicPushItem{returnCode: readWriteModel.DataTransportErrorCode_OK, data: []byte{0x00, 0x04}}, items[0])
+	assert.Equal(t, cyclicPushItem{returnCode: readWriteModel.DataTransportErrorCode_OK, data: []byte{0xFF}}, items[1])
 
 	group, functionType, subfunction, ok := userDataPushKey(message)
 	require.True(t, ok)

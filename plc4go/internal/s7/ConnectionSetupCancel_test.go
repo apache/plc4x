@@ -43,7 +43,6 @@ import (
 // that fails, say) leaves the transport open and the codec's workers running, with nobody holding
 // the connection that could close them. Both halves are checked here.
 func TestConnect_aCancelledConnectEndsSoonAndClosesTheTransport(t *testing.T) {
-	t.Skip("fails until the fix lands: the setup ignores a cancelled context, and only a timeout closes the connection of a failed setup")
 	_options := []options.WithOption{options.WithCustomLogger(zerolog.Nop())}
 	transport := test.NewTransport(_options...)
 	transportInstance := test.NewTransportInstance(transport, _options...)

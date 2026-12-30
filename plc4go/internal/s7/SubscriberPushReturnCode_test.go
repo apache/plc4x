@@ -37,7 +37,6 @@ import (
 // internal error instead of the PLC's code when it carried none. A read of the same tag reports the
 // PLC's code (decodeResponseCode).
 func TestSubscriber_cyclicPushReportsTheReturnCodeOfAnItem(t *testing.T) {
-	t.Skip("fails until the fix lands: the return code of a cyclic push item is not looked at")
 	tests := []struct {
 		name string
 		data []byte

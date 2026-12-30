@@ -43,7 +43,6 @@ import (
 // is reached when two Disconnects run at once: the second returns at once and closes the channel
 // while the first still waits for the receive worker, which may be handing a push on.
 func TestMessageCodec_deliversPushesAfterAReconnect(t *testing.T) {
-	t.Skip("fails until the fix lands: the push channel closed by Disconnect stays closed when the codec connects again")
 	var panics atomic.Int32
 	logger := zerolog.New(io.Discard).Hook(zerolog.HookFunc(func(_ *zerolog.Event, _ zerolog.Level, message string) {
 		if message == "panic-ed" || message == "panic-ed while receiving" {
