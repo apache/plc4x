@@ -352,9 +352,14 @@ func interfaceOf(address net.IP) *net.Interface {
 }
 
 // discoveryItemFromMessage turns a received message into a discovery item. It
-// returns false for anything which isn't a usable SearchResponse. A gateway names
-// the control endpoint to connect to; one behind NAT names 0.0.0.0:0, which means
-// the address the response came from.
+// returns false for anything which isn't a usable SearchResponse.
+//
+// The discovered connection goes to the address the response came from. The control
+// endpoint the response names is used only for its port, and only when it names the
+// source itself with a port other than 0: a gateway behind NAT names 0.0.0.0:0 or its
+// own address on the other side of the NAT (whose port may be translated as well), and
+// any device on the network could name the endpoint of another host. In every other
+// case the connection goes to the address and port the response came from.
 func (d *Discoverer) discoveryItemFromMessage(message spi.Message, source *net.UDPAddr, natMode bool) (apiModel.PlcDiscoveryItem, bool) {
 	if message == nil {
 		return nil, false
@@ -370,19 +375,23 @@ func (d *Discoverer) discoveryItemFromMessage(message spi.Message, source *net.U
 		d.log.Debug().Msg("incomplete search response")
 		return nil, false
 	}
-	addr := controlEndpoint.GetIpAddress().GetAddr()
-	if len(addr) < 4 {
-		d.log.Debug().Int("addrLength", len(addr)).Msg("unexpected address length")
+	if source == nil || source.IP == nil {
+		d.log.Debug().Msg("search response without a source address")
 		return nil, false
 	}
-	host := fmt.Sprintf("%d.%d.%d.%d:%d", addr[0], addr[1], addr[2], addr[3], controlEndpoint.GetIpPort())
-	if net.IP(addr[:4]).IsUnspecified() && controlEndpoint.GetIpPort() == 0 {
-		if source == nil {
-			d.log.Debug().Msg("search response without a control endpoint")
-			return nil, false
+	port := source.Port
+	announced := net.IP(controlEndpoint.GetIpAddress().GetAddr())
+	if len(announced) == net.IPv4len && announced.Equal(source.IP) {
+		if controlEndpoint.GetIpPort() != 0 {
+			port = int(controlEndpoint.GetIpPort())
 		}
-		host = source.String()
+	} else if len(announced) != net.IPv4len || !announced.IsUnspecified() {
+		d.log.Debug().
+			Stringer("source", source).
+			Str("controlEndpoint", fmt.Sprintf("%v:%d", announced, controlEndpoint.GetIpPort())).
+			Msg("search response names another control endpoint; using the source")
 	}
+	host := net.JoinHostPort(source.IP.String(), strconv.Itoa(port))
 	remoteUrl, err := url.Parse("udp://" + host)
 	if err != nil {
 		d.log.Debug().Err(err).Msg("error building discovery url")

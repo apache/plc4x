@@ -25,6 +25,7 @@ import org.apache.plc4x.java.api.messages.PlcDiscoveryResponse;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
 import org.apache.plc4x.java.knxnetip.KnxNetIpDriver;
 import org.apache.plc4x.java.knxnetip.KnxNetIpMessageCodec;
+import org.apache.plc4x.java.knxnetip.readwrite.HPAIControlEndpoint;
 import org.apache.plc4x.java.knxnetip.readwrite.HPAIDiscoveryEndpoint;
 import org.apache.plc4x.java.knxnetip.readwrite.HostProtocolCode;
 import org.apache.plc4x.java.knxnetip.readwrite.IPAddress;
@@ -49,6 +50,7 @@ import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -133,27 +135,7 @@ public class KnxNetIpPlcDiscoverer implements PlcDiscoverer {
             while (!socket.isClosed()) {
                 DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
                 socket.receive(packet);
-                try {
-                    ReadBufferByteBased readBuffer = new ReadBufferByteBased(packet.getData(),
-                        KnxNetIpMessageCodec.BUFFER_OPTIONS);
-                    KnxNetIpMessage message = KnxNetIpMessage.staticParse(readBuffer);
-                    if (!(message instanceof SearchResponse searchResponse)) {
-                        continue;
-                    }
-                    IPAddress ipAddress = searchResponse.getHpaiControlEndpoint().getIpAddress();
-                    int port = searchResponse.getHpaiControlEndpoint().getIpPort();
-                    String name = new String(searchResponse.getDibDeviceInfo().getDeviceFriendlyName()).trim();
-                    String transportUrl = InetAddress.getByAddress(ipAddress.getAddr()).getHostAddress() + ":" + port;
-                    PlcDiscoveryItem item = new DefaultPlcDiscoveryItem(
-                        "knxnet-ip", "udp", transportUrl,
-                        Collections.emptyMap(), name, Collections.emptyMap());
-                    if (handler != null && !values.containsKey(item.getConnectionUrl())) {
-                        handler.handle(item);
-                    }
-                    values.put(item.getConnectionUrl(), item);
-                } catch (BufferException e) {
-                    LOGGER.warn("Failed to parse incoming KNXnet/IP discovery datagram", e);
-                }
+                handleDatagram(packet, values, handler);
             }
         } catch (SocketException e) {
             if (!"Socket closed".equals(e.getMessage())) {
@@ -162,6 +144,71 @@ public class KnxNetIpPlcDiscoverer implements PlcDiscoverer {
         } catch (IOException e) {
             LOGGER.error("Error reading KNXnet/IP discovery response", e);
         }
+    }
+
+    /**
+     * Turns one received datagram into a discovery item, if it is a {@link SearchResponse}.
+     * <p>
+     * The discovered connection goes to the sender of the datagram. The control endpoint the
+     * response names is used only for its port, and only when it names the sender itself with a
+     * port other than 0: a gateway behind NAT names 0.0.0.0:0 or its own address on the other side
+     * of the NAT (whose port may be translated as well), and any device on the network could name
+     * the endpoint of another host. In every other case the connection goes to the address and
+     * port the response came from.
+     */
+    void handleDatagram(DatagramPacket packet,
+                        Map<String, PlcDiscoveryItem> values,
+                        PlcDiscoveryItemHandler handler) {
+        SearchResponse searchResponse;
+        try {
+            ReadBufferByteBased readBuffer = new ReadBufferByteBased(
+                Arrays.copyOfRange(packet.getData(), packet.getOffset(), packet.getOffset() + packet.getLength()),
+                KnxNetIpMessageCodec.BUFFER_OPTIONS);
+            KnxNetIpMessage message = KnxNetIpMessage.staticParse(readBuffer);
+            if (!(message instanceof SearchResponse response)) {
+                return;
+            }
+            searchResponse = response;
+        } catch (BufferException e) {
+            LOGGER.warn("Failed to parse incoming KNXnet/IP discovery datagram", e);
+            return;
+        }
+        InetAddress sender = packet.getAddress();
+        if (sender == null) {
+            LOGGER.debug("Ignoring KNXnet/IP search response without a sender address");
+            return;
+        }
+        HPAIControlEndpoint controlEndpoint = searchResponse.getHpaiControlEndpoint();
+        byte[] announcedAddress = controlEndpoint.getIpAddress().getAddr();
+        int port = packet.getPort();
+        if (Arrays.equals(announcedAddress, sender.getAddress())) {
+            if (controlEndpoint.getIpPort() != 0) {
+                port = controlEndpoint.getIpPort();
+            }
+        } else if (!Arrays.equals(announcedAddress, new byte[4])) {
+            LOGGER.debug("KNXnet/IP search response from {}:{} names control endpoint {}:{}; using the sender",
+                sender.getHostAddress(), packet.getPort(), formatAddress(announcedAddress), controlEndpoint.getIpPort());
+        }
+        String name = new String(searchResponse.getDibDeviceInfo().getDeviceFriendlyName()).trim();
+        String transportUrl = sender.getHostAddress() + ":" + port;
+        PlcDiscoveryItem item = new DefaultPlcDiscoveryItem(
+            "knxnet-ip", "udp", transportUrl,
+            Collections.emptyMap(), name, Collections.emptyMap());
+        if (handler != null && !values.containsKey(item.getConnectionUrl())) {
+            handler.handle(item);
+        }
+        values.put(item.getConnectionUrl(), item);
+    }
+
+    private static String formatAddress(byte[] address) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : address) {
+            if (!sb.isEmpty()) {
+                sb.append('.');
+            }
+            sb.append(b & 0xFF);
+        }
+        return sb.toString();
     }
 
     private void sendSearchRequest(DatagramSocket discoverySocket) {

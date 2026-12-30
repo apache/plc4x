@@ -221,11 +221,15 @@ func buildTestSearchResponse(deviceName string, addr []byte, port uint16) driver
 
 // TestDiscovererDiscoveryItemFromMessage pins the (formerly unchecked) type
 // assertion on messages coming out of the codec: anything which isn't a
-// SearchResponse has to be skipped instead of panicking the scan goroutine.
+// SearchResponse has to be skipped instead of panicking the scan goroutine. The
+// discovered host is always the source of the response; the control endpoint it
+// names only contributes the port.
 func TestDiscovererDiscoveryItemFromMessage(t *testing.T) {
+	source := &net.UDPAddr{IP: net.IPv4(192, 168, 42, 11), Port: 40000}
 	tests := []struct {
 		name           string
 		message        spi.Message
+		source         *net.UDPAddr
 		wantOk         bool
 		wantName       string
 		wantRemoteHost string
@@ -233,6 +237,7 @@ func TestDiscovererDiscoveryItemFromMessage(t *testing.T) {
 		{
 			name:    "nil message",
 			message: nil,
+			source:  source,
 			wantOk:  false,
 		},
 		{
@@ -244,14 +249,63 @@ func TestDiscovererDiscoveryItemFromMessage(t *testing.T) {
 					3671,
 				),
 			),
+			source: source,
 			wantOk: false,
 		},
 		{
-			name:           "search response",
+			name:           "search response naming its source",
 			message:        buildTestSearchResponse("KNX IP Router", []byte{192, 168, 42, 11}, 3671),
+			source:         source,
 			wantOk:         true,
 			wantName:       "KNX IP Router",
 			wantRemoteHost: "192.168.42.11:3671",
+		},
+		{
+			name:           "search response naming another host",
+			message:        buildTestSearchResponse("KNX IP Router", []byte{10, 0, 0, 99}, 3671),
+			source:         &net.UDPAddr{IP: net.IPv4(192, 168, 42, 11), Port: 3671},
+			wantOk:         true,
+			wantName:       "KNX IP Router",
+			wantRemoteHost: "192.168.42.11:3671",
+		},
+		{
+			name:           "search response naming no control endpoint",
+			message:        buildTestSearchResponse("KNX IP Router", []byte{0, 0, 0, 0}, 0),
+			source:         source,
+			wantOk:         true,
+			wantName:       "KNX IP Router",
+			wantRemoteHost: "192.168.42.11:40000",
+		},
+		{
+			name:           "search response naming only a port",
+			message:        buildTestSearchResponse("KNX IP Router", []byte{0, 0, 0, 0}, 3672),
+			source:         source,
+			wantOk:         true,
+			wantName:       "KNX IP Router",
+			wantRemoteHost: "192.168.42.11:40000",
+		},
+		{
+			// A gateway at 10.0.0.99:3671 behind a NAT that maps it to 192.168.42.11:40000.
+			name:           "search response naming its address behind a nat",
+			message:        buildTestSearchResponse("KNX IP Router", []byte{10, 0, 0, 99}, 3671),
+			source:         source,
+			wantOk:         true,
+			wantName:       "KNX IP Router",
+			wantRemoteHost: "192.168.42.11:40000",
+		},
+		{
+			name:           "search response naming its source with another port",
+			message:        buildTestSearchResponse("KNX IP Router", []byte{192, 168, 42, 11}, 3672),
+			source:         source,
+			wantOk:         true,
+			wantName:       "KNX IP Router",
+			wantRemoteHost: "192.168.42.11:3672",
+		},
+		{
+			name:    "search response without a source",
+			message: buildTestSearchResponse("KNX IP Router", []byte{192, 168, 42, 11}, 3671),
+			source:  nil,
+			wantOk:  false,
 		},
 	}
 	for _, tt := range tests {
@@ -260,7 +314,7 @@ func TestDiscovererDiscoveryItemFromMessage(t *testing.T) {
 			t.Cleanup(func() {
 				require.NoError(t, d.Close())
 			})
-			got, ok := d.discoveryItemFromMessage(tt.message, nil, false)
+			got, ok := d.discoveryItemFromMessage(tt.message, tt.source, false)
 			require.Equal(t, tt.wantOk, ok)
 			if !tt.wantOk {
 				assert.Nil(t, got)

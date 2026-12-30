@@ -85,6 +85,14 @@ Bug Fixes
   now built on each fetch's connection; the parsed tags are still
   reused while the tag set is unchanged.
 
+- plc4j, plc4go KNXnet/IP: discovery builds the connection
+  address of a found gateway from the address and port its
+  search response came from. Before, it used the control
+  endpoint named in the response (plc4go: unless that was
+  0.0.0.0:0), which can be an address behind NAT or another
+  host. The named port is still used when the response names
+  the address it came from.
+
 - plc4j, plc4go: an array whose element count or byte length is
   read from the message and exceeds what is left of the message
   now fails with an error before its first element is read
