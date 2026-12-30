@@ -281,9 +281,11 @@ declare" is checked by tests, and the generated code is made the only way in:
   declared for PLC4Net, when a hand-written file of the driver names a declared option, when a connection does not
   parse its own driver's options, and when a driver's default transport, transports and default ports are not the
   declared ones or a transport declared `not-in plc4net` is accepted.
-* *C*: CI regenerates `modbus_options.h`, and the driver's test (`plc4c/drivers/modbus/test/modbus_test.c`) fails
-  when the header's SHA-256 is not that of the specification (CMake computes it when it configures the test) and
-  when the driver's protocol code, default transport and default port are not the declared ones. The C output
+* *C*: the driver's test (`plc4c/drivers/modbus/test/modbus_test.c`) fails when the header's SHA-256 is not that
+  of the specification (CMake computes it when it configures the test) and when the driver's protocol code, default
+  transport and default port are not the declared ones. CI builds C with `update-generated-code`, so there the
+  header is always fresh and the digest check only catches a stale header in a build that does not regenerate;
+  nothing in CI compares the regenerated header with the checked-in one yet (as for Java and Go). The C output
   refuses a specification in which a PLC4C driver would read an option: until PLC4C passes options to its
   drivers, each one is declared `not-in plc4c`.
 * *Docs*: the website tables are still generated from the Java annotations. The Java generator appends an
