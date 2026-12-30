@@ -823,6 +823,20 @@
                   <outputDir>${project.basedir}/protocols</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/s7/.../s7.options -->
+              <execution>
+                <id>generate-driver-s7-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>s7</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/s7</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-simulated</id>
                 <phase>generate-sources</phase>

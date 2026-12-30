@@ -547,6 +547,11 @@ var specifiedDrivers = map[string]specifiedDriver{
 		},
 		goDir: "../../internal/modbus",
 	},
+	"s7": {
+		parse:        s7Parse,
+		declarations: [][]spiOptions.Declaration{s7.S7OptionsDeclarations},
+		goDir:        "../../internal/s7",
+	},
 }
 
 // A driver with an options specification reads exactly what the specification declares for

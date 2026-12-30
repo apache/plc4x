@@ -50,7 +50,7 @@ func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 		log:      customLogger,
 		_options: _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "s7", "Siemens S7 (Basic)", "tcp", NewTagHandler(_options...))
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "s7", "Siemens S7 (Basic)", S7DefaultTransport, NewTagHandler(_options...))
 	return driver
 }
 
@@ -69,8 +69,11 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 			Msg("We couldn't find a transport for scheme")
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
-	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultTcpPort"] = []string{"102"}
+	// Provide the default ports s7.options declares to the transport, which uses them if the
+	// connection string names none.
+	for key, value := range S7DefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,

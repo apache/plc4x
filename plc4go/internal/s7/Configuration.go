@@ -20,8 +20,6 @@
 package s7
 
 import (
-	"strconv"
-
 	"github.com/rs/zerolog"
 
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/s7/readwrite/model"
@@ -40,87 +38,44 @@ type Configuration struct {
 	controllerType readWriteModel.ControllerType
 }
 
+// ParseFromOptions reads the connection options out of a parsed connection string.
+//
+// What the options are called, their types, ranges and defaults is declared in s7.options and read
+// by the generated ParseS7Options (s7_options.go). What is left here is what the specification
+// cannot say: the mapping of the controller type to the protocol's own enum.
+//
+// The rack and slot names carry the "cotp." prefix because that is the spelling PLC4J declares (its
+// cotp transport configuration reads them under the transport's prefix) and the one every s7
+// example in the documentation uses. The unprefixed names are reported as unknown.
 func ParseFromOptions(localLog zerolog.Logger, options map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(localLog, options)
 	defer reader.ReportUnknown("s7")
 
-	// The rack and slot names carry the "cotp." prefix because that is the spelling PLC4J
-	// declares (S7CotpTransportConfiguration, resolved under the COTP transport's prefix) and the
-	// one every s7 example in the documentation uses. This binding read them unprefixed, so the
-	// documented connection string silently did nothing here - the divergence the configuration
-	// parity test exists to catch. The unprefixed names are now reported as unknown.
+	parsed, err := ParseS7Options(reader)
+	if err != nil {
+		return Configuration{}, err
+	}
+	return configurationFrom(parsed)
+}
 
-	configuration := Configuration{
-		localRack:      1,
-		localSlot:      1,
-		remoteRack:     0,
-		remoteSlot:     0,
-		pduSize:        1024,
-		maxAmqCaller:   8,
-		maxAmqCallee:   8,
-		controllerType: readWriteModel.ControllerType_ANY,
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(parsed S7Options) (Configuration, error) {
+	controllerType, ok := readWriteModel.ControllerTypeByName(string(parsed.ControllerType))
+	if !ok {
+		// Unreachable as long as s7.options and the mspec's ControllerType agree, which
+		// TestEveryDeclaredControllerTypeIsKnown checks.
+		return Configuration{}, errors.Errorf("Unknown controller type %s", parsed.ControllerType)
 	}
-	if localRackString := reader.Get("cotp.local-rack"); localRackString != "" {
-		parsedInt, err := strconv.ParseInt(localRackString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.local-rack")
-		}
-		configuration.localRack = int32(parsedInt)
-	}
-	if localSlotString := reader.Get("cotp.local-slot"); localSlotString != "" {
-		parsedInt, err := strconv.ParseInt(localSlotString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.local-slot")
-		}
-		configuration.localSlot = int32(parsedInt)
-	}
-	if remoteRackString := reader.Get("cotp.remote-rack"); remoteRackString != "" {
-		parsedInt, err := strconv.ParseInt(remoteRackString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.remote-rack")
-		}
-		configuration.remoteRack = int32(parsedInt)
-	}
-	if remoteSlotString := reader.Get("cotp.remote-slot"); remoteSlotString != "" {
-		parsedInt, err := strconv.ParseInt(remoteSlotString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrap(err, "Error parsing cotp.remote-slot")
-		}
-		configuration.remoteSlot = int32(parsedInt)
-	}
-	if controllerTypeString := reader.Get("controller-type"); controllerTypeString != "" {
-		controllerType, ok := readWriteModel.ControllerTypeByName(controllerTypeString)
-		if !ok {
-			return Configuration{}, errors.Errorf("Unknown controller type %s", controllerTypeString)
-		}
-		configuration.controllerType = controllerType
-	}
-
-	pduSizeString := reader.Get("pdu-size")
-	if pduSizeString != "" {
-		parsedUint, err := strconv.ParseUint(pduSizeString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing pdu-size %s", pduSizeString)
-		}
-		configuration.pduSize = uint16(parsedUint)
-	}
-
-	if maxAmqCallerString := reader.Get("max-amq-caller"); maxAmqCallerString != "" {
-		parsedUint, err := strconv.ParseUint(maxAmqCallerString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing max-amq-caller %s", maxAmqCallerString)
-		}
-		configuration.maxAmqCaller = uint16(parsedUint)
-	}
-
-	if maxAmqCalleeString := reader.Get("max-amq-callee"); maxAmqCalleeString != "" {
-		parsedUint, err := strconv.ParseUint(maxAmqCalleeString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing max-amq-callee %s", maxAmqCalleeString)
-		}
-		configuration.maxAmqCallee = uint16(parsedUint)
-	}
-	return configuration, nil
+	return Configuration{
+		localRack:      parsed.CotpLocalRack,
+		localSlot:      parsed.CotpLocalSlot,
+		remoteRack:     parsed.CotpRemoteRack,
+		remoteSlot:     parsed.CotpRemoteSlot,
+		pduSize:        parsed.PduSize,
+		maxAmqCaller:   parsed.MaxAmqCaller,
+		maxAmqCallee:   parsed.MaxAmqCallee,
+		controllerType: controllerType,
+	}, nil
 }

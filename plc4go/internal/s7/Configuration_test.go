@@ -73,3 +73,47 @@ func TestNewDriverContext_logoPduSizeOverride(t *testing.T) {
 	assert.LessOrEqual(t, driverContext.PduSize, uint16(496))
 	assert.Equal(t, readWriteModel.ControllerType_LOGO, driverContext.ControllerType)
 }
+
+// ControllerType of s7.options is a string type of the options; the driver maps it to the protocol's
+// ControllerType. Every declared value has to map, and the mspec must have no value the options lack.
+func TestEveryDeclaredControllerTypeIsKnown(t *testing.T) {
+	for _, value := range ControllerTypeValues {
+		_, ok := readWriteModel.ControllerTypeByName(string(value))
+		assert.True(t, ok, "controller-type %s has no ControllerType", value)
+	}
+	assert.Len(t, readWriteModel.ControllerTypeValues, len(ControllerTypeValues))
+}
+
+func TestTheDefaultsAreTheDeclaredOnes(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+	assert.Equal(t, Configuration{
+		localRack: 1, localSlot: 1, remoteRack: 0, remoteSlot: 0,
+		pduSize: 1024, maxAmqCaller: 8, maxAmqCallee: 8,
+		controllerType: readWriteModel.ControllerType_ANY,
+	}, configuration)
+	assert.Equal(t, "tcp", S7DefaultTransport)
+	assert.Equal(t, map[string][]string{"defaultTcpPort": {"102"}}, S7DefaultPortOptions())
+}
+
+func TestParseFromOptions_values(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"cotp.local-rack": {"2"}, "cotp.local-slot": {"3"}, "cotp.remote-rack": {"0"}, "cotp.remote-slot": {"-1"},
+		"pdu-size": {"480"}, "max-amq-caller": {"2"}, "max-amq-callee": {"65535"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), configuration.localRack)
+	assert.Equal(t, int32(3), configuration.localSlot)
+	assert.Equal(t, int32(-1), configuration.remoteSlot)
+	assert.Equal(t, uint16(480), configuration.pduSize)
+	assert.Equal(t, uint16(2), configuration.maxAmqCaller)
+	assert.Equal(t, uint16(65535), configuration.maxAmqCallee)
+
+	for name, value := range map[string]string{
+		"pdu-size": "65536", "max-amq-caller": "-1", "cotp.remote-slot": "x", "cotp.local-rack": "2147483648",
+		"controller-type": "s7_1200",
+	} {
+		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{name: {value}})
+		assert.Error(t, err, "%s=%s", name, value)
+	}
+}
