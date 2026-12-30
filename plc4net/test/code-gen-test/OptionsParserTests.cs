@@ -373,7 +373,7 @@ namespace org.apache.plc4net.test.codegen
         {
             var spec = ParseRepositoryFile("protocols/modbus/src/main/resources/protocols/modbus/modbus.options");
 
-            Assert.Equal(new[] { "plc4j", "plc4go", "plc4py", "plc4net" }, spec.Languages);
+            Assert.Equal(new[] { "plc4j", "plc4go", "plc4py", "plc4net", "plc4c" }, spec.Languages);
             Assert.Equal(new[] { "modbus-tcp", "modbus-rtu", "modbus-ascii" }, spec.Drivers.Select(driver => driver.Code));
             var options = new[]
             {
@@ -404,6 +404,10 @@ namespace org.apache.plc4net.test.codegen
             Assert.Equal("1.1.0", tcp.Options[6].Since);
             Assert.Equal("holding-register:1:INT", tcp.Options[2].DefaultValueIn("plc4net"));
             Assert.Equal("plc4py connections have no ping yet", tcp.Options[2].NotInReason("plc4py"));
+            Assert.All(tcp.Options, option => Assert.Equal(
+                "plc4c passes no connection-string options to its drivers yet", option.NotInReason("plc4c")));
+            Assert.Equal(new[] { "tcp" }, tcp.TransportsIn("plc4c").Select(transport => transport.Code));
+            Assert.Equal("plc4c has no Modbus RTU driver", spec.Driver("modbus-rtu")!.NotInReason("plc4c"));
             Assert.Equal("plc4net has no TLS-PSK transport", tcp.Transports[2].NotInReason("plc4net"));
             Assert.Equal("plc4go has no TLS transport", tcp.Transports[1].NotInReason("plc4go"));
             foreach (var code in new[] { "modbus-rtu", "modbus-ascii" })
