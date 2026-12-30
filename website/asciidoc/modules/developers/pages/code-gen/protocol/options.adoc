@@ -17,8 +17,9 @@
 
 = The options specification
 
-Status: *design, pilot*. The format below is the proposal; the pilot is Modbus (TCP, RTU, ASCII) in Java and Go.
-Nothing is generated from it yet.
+Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java and Go configuration code from
+`modbus.options`; the other protocols and languages still declare their options by hand. Parts of the format
+no protocol uses yet are marked "not supported yet" or "planned" below.
 
 == Why
 
@@ -125,7 +126,8 @@ in a connection string, and checked against the type and range. Without a defaul
 option is unset (Java `null` or `0`, Go the zero value) and the driver decides.
 |`required` |A connection string without it is refused. Excludes `default`.
 |`secret` |The value never reaches a log line, an audit log, an exception message or a `toString()`. Java:
-`@Secret`; Go: the `secret:"true"` tag and the connection-string redaction.
+`@Secret` and `<redacted>` in the generated `toString()`; Go: `Secret` in the generated declaration table.
+Only `string` and `file` options can be secret.
 |`since` |The release that added the option (`'0.13.0'`); shown in the docs.
 |`range` |`'min..max'`, either end may be left open (`'1..'`). A value outside it is refused.
 |`doc` |The description in the docs table. Several strings are joined with line breaks, so a list can be
@@ -142,18 +144,21 @@ The value spelling is the same in every language; the generated parser enforces 
 |Type |Connection-string value |Java field (docs column) |Go field
 
 |`boolean` |`true` or `false`, in any case. Anything else is refused. |`boolean` (BOOLEAN) |`bool`
-|`int` |decimal, 32-bit signed |`int` (INT) |the smallest integer type that holds `range`, else `int32`
-|`long` |decimal, 64-bit signed |`long` (LONG) |`int64`
-|`double` |decimal with optional fraction |`double` (DOUBLE) |`float64`
-|`string` |any text; with `values`, one of them, compared without regard to case |`String` (STRING) |`string`
-|`file` |a path |`File` (FILE) |`string`
-|`duration` |decimal number of *milliseconds*; the name ends in `-ms` |`int` (INT) |`time.Duration`, field name
-without the `Ms`
+|`int` |decimal, 32-bit signed |`int` (INT) |when `range` starts at 0 or above, the smallest of `uint8`,
+`uint16`, `uint32` that holds it; else `int32`
+|`long` |decimal, 64-bit signed |`long` (LONG) |the same rule, with `uint64` and `int64`
+|`double` |decimal with optional fraction |`double` (DOUBLE) |not generated yet
+|`string` |any text; with `values`, one of them, compared without regard to case |`String` (STRING) |`string`;
+with `values` not generated yet
+|`file` |a path |`File` (FILE) |not generated yet
+|`duration` |decimal number of *milliseconds*; the name ends in `-ms` |`int` (INT), field name without the `Ms`
+(`requestTimeout`) |`time.Duration`, field name without the `Ms`
 |`enum T values ...` |one of the values, exactly as written |the enum `T` (STRING) |the type `T`
 |===
 
 The Java field and its docs column are what the drivers and the website have today, so generating them changes
-neither. Two rules close gaps that exist between the languages today:
+neither. "Not generated yet" means the Go generator refuses the file with a message naming the option: the first
+protocol that needs it adds it. Two rules close gaps that exist between the languages today:
 
 * *Booleans.* Java's `ConfigurationFactory` uses `Boolean.parseBoolean`, so `single-coil-write=yes` silently means
   `false`; Go's Modbus driver refuses it and Go's ADS driver (`strconv.ParseBool`) takes it as an error but
@@ -164,11 +169,17 @@ Until `ConfigurationFactory` enforces both (see <<open>>), the Java generator ca
 today, and the gap belongs to the generator, not to any one option, so it is stated here once rather than as a
 deviation on every option. The docs table shows the range in the description, so users can see it either way.
 
-*Enums.* `enum T` names a type. When the protocol's mspec declares an enum `T`, the generated code uses it (S7
-`ControllerType`). Otherwise the options generator generates `T` as a plain enum with the listed values (Java
-`enum`, Go a `string` type with one constant per value and a lookup by name). Code that needs behaviour on top
-(Go's Modbus `ByteOrder`, which knows how to swap bytes) maps the generated value once, and a test proves that
-every value is mapped.
+*Enums.* `enum T` names a type.
+
+* Java: when the protocol's mspec declares an enum `T`, the generated code uses it from the `readwrite` package
+  (S7 `ControllerType`). Otherwise `T` is a hand-written Java enum named in the generator's `externalTypes`
+  option (Modbus: `ModbusByteOrder`), and the generated configuration class carries the values of the option as
+  a list (`DEFAULT_PAYLOAD_BYTE_ORDER_VALUES`), which a driver test compares with the enum's constants.
+* Go: `T` is generated as a `string` type with one constant per value (`ModbusByteOrder_BIG_ENDIAN`) and the
+  list `<T>Values`. An enum the mspec declares is not generated yet for Go.
+
+Code that needs behaviour on top (Go's Modbus `ByteOrder`, which knows how to swap bytes) maps the generated
+value once, and a test proves that every value is mapped and nothing else is.
 
 === `transport` and prefixes
 
@@ -196,6 +207,10 @@ Java generates the group as its own class behind `@ComplexConfigurationParameter
 what OPC UA's `Limits` is today; Go reads `encoding.<name>` into a nested struct. The `defaultOverrides` and
 `requiredOverrides` of `@ComplexConfigurationParameter` have no user and are not part of the format.
 
+Not supported yet: the parser refuses an `option` inside a `transport` block and a `group` with "part of the
+format but not supported yet". The first protocol that needs them (S7 for the first, OPC UA for the second) adds
+them to the parser and the generators.
+
 The options shared by every driver (`allow-unsupported-transport`, the audit log's `log.*`) are declared by the
 SPI, not by a protocol, and stay out of these files.
 
@@ -205,8 +220,10 @@ Every option is *shared*: every listed language reads it, with the same type, va
 Anything else is a declared deviation, and every deviation carries a `reason`. There are three kinds:
 
 `[not-in <languages> reason '...']`:: The option exists, but these languages do not implement it. Their
-generated parser still recognises the name and reports it as "not supported by <language>: <reason>" (a
-warning, as for an unknown option, but one that says why), so a portable connection string does not fail.
+generated parser does not read it, so the driver's unknown-option warning names it and a portable connection
+string does not fail; the generated declaration table (Go) carries the reason, and the Java generator appends
+"Not available in <language>: <reason>" to the description in the docs. Planned: a warning that says the reason
+instead of "not known", added with the first option that needs it (Modbus has none).
 `[only <languages> reason '...']`:: The option exists only in these languages. This is how an option that comes
 from one runtime is declared (Go's `cert-directory`, because PLC4Go generates its certificate into a directory
 where PLC4J takes a key store). The other languages treat it as `not-in` with the same reason.
@@ -237,12 +254,13 @@ The generator cannot see hand-written driver code, so "nothing reads an option t
 declare" is checked by tests, and the generated code is made the only way in:
 
 * *Java*: `ConfigurationFactory` only fills annotated fields, and for a protocol with an `.options` file the
-  annotated classes are generated. `plc4go/tests/configparity` (which already reads the Java sources) also
-  fails when a migrated driver has a `@ConfigurationParameter` under `src/main/java`.
-* *Go*: the generated parser reads through `spi/options.OptionReader`, like the hand-written ones today. The
-  generated code also carries a table of the declared names; `configparity` offers each declared name to the
-  driver's `ParseFromOptions` and checks that exactly the declared names are read (not-in names are reported
-  with their reason), so a hand-written `reader.Get("other")` fails the test.
+  annotated classes are generated. `plc4go/tests/configparity` reads the generated classes as well as the
+  hand-written ones, and fails when a migrated driver has a `@ConfigurationParameter` under `src/main/java`.
+* *Go*: the generated parser reads through `spi/options.OptionReader`, like the hand-written ones did. The
+  generated code also carries a table of the declarations; `configparity` offers each declared name to the
+  driver's `ParseFromOptions` and checks that the names declared for PLC4Go are read and the `not-in` ones are
+  not, and it fails when a hand-written, non-test file of a migrated driver reads an option by name
+  (`.Get("...")`).
 * *Docs*: every deviation reaches the docs table. In the pilot the Java generator appends it to the `doc`
   text ("Not available in PLC4Go: ..."), which needs no change to the website generator; Modbus has no option-level
   deviation that changes availability, so its tables stay as they are.
@@ -267,53 +285,66 @@ checks that the `outputFlavor` is one the language output lists in `supportedOut
   are used to resolve `enum` types the mspec declares.
 * The parser and the model of the format live in `protocol-base-mspec`, beside the mspec parser, so every
   language output has them.
+  The parser (`OptionsParser`, hand-written, no ANTLR) stops at the first syntax error and then checks the
+  declarations, reporting every contradiction at once; each problem is reported as `<file>:<line>:<col>:
+  <message>`, the way the mspec parser reports its errors.
 
 If the plugin ever has to change, the smallest change would be to pass the `Protocol` object (or an input stream
 of the options file) to `generate`; that needs a build-tools release and is not needed for the pilot.
 
 === Generated Java
 
-For each `options` block, in `org.apache.plc4x.java.<protocol>.configuration` (the language output's default
-package for the flavor) under `src/main/generated`:
+The output flavor `configuration` of the Java language output. Each driver's classes go into the package the
+`configurationPackages` option names for its code (default `org.apache.plc4x.java.<protocol>.configuration`);
+Modbus keeps its packages `...modbus.tcp.config`, `...rtu.config` and `...ascii.config`, so no class moves:
 
 * `<Code>Configuration implements Configuration` (`ModbusTcpConfiguration`): one field per option in file
-  order, with the annotations the hand-written classes have today (`@ConfigurationParameter`, `@Description`,
-  the `@...DefaultValue` of the type, `@Required`, `@Secret`, `@Since`), getters (`is...` for booleans),
-  setters and a `toString()` that renders `secret` fields as `<redacted>`. The field name is the option name in
-  lower camel case (`request-timeout-ms` → `requestTimeoutMs`).
-* `<Code><Transport>TransportConfiguration extends <the transport's configuration class>` for each transport, with
-  `getDefaultPort()` from `port` and the options of the `transport` block.
+  order, with the annotations the hand-written classes had (`@ConfigurationParameter`, `@Description` with the
+  `doc` lines joined by line breaks, the `@...DefaultValue` of the type, `@Required`, `@Secret`, `@Since`),
+  getters (`is...` for booleans), setters and a `toString()` that renders `secret` fields as `<redacted>`. The
+  field is the option name in lower camel case, without the `-ms` of a duration (`request-timeout-ms` →
+  `requestTimeout`, `getRequestTimeout()`), so the getters stay what they were. For an `enum` option it also
+  carries the list of values (`DEFAULT_PAYLOAD_BYTE_ORDER_VALUES`).
+* `<Code><Base>` for each transport, where `<Base>` is the simple name of the transport's configuration class
+  (`ModbusTcpPskTlsTransportConfiguration extends PskTlsTransportConfiguration`), with `getDefaultPort()` from
+  `port`.
 * `<Code>Transports`: the default transport code, the supported transport codes (plus `test`, which every Java
   driver accepts for its unit tests), the default ports, and the configuration class per transport code. The
   driver's `getDefaultTransportCode()`, `getSupportedTransportCodes()`, `defaultPorts()` and
   `getTransportConfigurationClass()` delegate to it.
-* the plain enums of `enum` options the mspec does not declare.
 
 Because the annotations stay what they are, `ConfigurationFactory`, the runtime option metadata
 (`DriverBase.extractOptions`), the redaction of secrets, the unknown-option warning and the website table
-generation keep working unchanged, and the generated Modbus tables are the same as today's. What changes in the
-Modbus driver: the hand-written configuration classes, transport configuration classes and `ModbusByteOrder` are
-deleted, imports move to the generated package, `getRequestTimeout()` becomes `getRequestTimeoutMs()`.
+generation keep working unchanged: the regenerated Modbus website partials are byte-identical to the
+hand-written classes' ones. What changed in the Modbus driver: the hand-written configuration and transport
+configuration classes are deleted, and `toString()` says `defaultUnitIdentifier` where it said `unitIdentifier`.
 
 === Generated Go
 
-For each `options` block, written into the driver's package (`plc4go/internal/modbus`, the output directory of
-the `configuration` execution in `plc4go/pom.xml`) as `<code>_options.go`:
+The output flavor `configuration` of the Go language output writes `<protocol>_options.go` into the output
+directory of its execution in `plc4go/pom.xml` (Modbus: `plc4go/internal/modbus/modbus_options.go`). For each
+`options` block:
 
-* a struct `ModbusTcpOptions` with one exported field per option, a `DefaultModbusTcpOptions()` and
+* a struct `ModbusTcpOptions` with one exported field per option PLC4Go reads (comment: the name, the `doc` and
+  the reason of an `in plc4go` deviation), `DefaultModbusTcpOptions()`, and
   `ParseModbusTcpOptions(reader *spiOptions.OptionReader) (ModbusTcpOptions, error)`, which reads every declared
-  name, applies type, range and values, and reports `not-in` names with their reason;
-* the table of declared names, types, defaults and per-language availability, used by `configparity` and
-  available for runtime metadata;
-* the default transport and the default port per transport;
-* the plain enums of `enum` options the mspec does not declare.
+  name through the reader and applies type, range and values with the helpers in `spi/options`
+  (`ParseUnsigned`, `ParseSigned`, `ParseBoolean`, `ParseEnum`);
+* `ModbusTcpOptionsDeclarations`, the table of every declared option (name, type, default, required, secret,
+  and the reason when PLC4Go does not read it), used by `configparity`;
+* `ModbusTcpDefaultTransport` and `ModbusTcpDefaultPortOptions()`, the driver options that give the transports
+  their default ports (`defaultTcpPort`, `defaultUdpPort`);
+* once per file, the enums of `enum` options.
 
-What it replaces in `plc4go/internal/modbus`: the parsing in `Configuration.go` (`ParseFromOptions` and
-`DefaultConfiguration` keep their signatures: they create the reader, call the generated parser and copy the
-result into `Configuration`), the hard-coded `"502"` default port of the three drivers, and `ByteOrderByName` for
-the option (it stays for the tag syntax). Behaviour that is not declarative stays hand-written after the
-generated parse and is declared as an `in` deviation: the clamping of `max-coils-per-request` and
-`max-registers-per-request`, and the validation of `ping-address` as a tag.
+What it replaced in `plc4go/internal/modbus`: the parsing in `Configuration.go` (`ParseFromOptions` keeps its
+signature: it creates the reader, calls `ParseModbusTcpOptions` and turns the result into `Configuration`; the
+three drivers declare the same options, which a test checks), the hard-coded default transports and `"502"` of the
+three drivers. Behaviour that is not declarative stays hand-written after the generated parse: mapping the byte
+order to `ByteOrder`, validating `ping-address` as a tag, and clamping `max-coils-per-request` and
+`max-registers-per-request` (declared as an `in plc4go` deviation).
+
+One edge changed: Go used to accept a `request-timeout-ms` up to 2^32^-1 ms; the declared `int` range ends at
+2^31^-1 ms (about 25 days), as in Java.
 
 == Worked example: `modbus.options`
 
@@ -344,11 +375,11 @@ tables equal today's.
             ' - LITTLE_ENDIAN_BYTE_SWAP'
             ''
     ]
-    [option 'max-coils-per-request' int default '2000' since '0.13.0'
+    [option 'max-coils-per-request' int default '2000' range '0..65535' since '0.13.0'
         doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
         [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
     ]
-    [option 'max-registers-per-request' int default '125' since '0.13.0'
+    [option 'max-registers-per-request' int default '125' range '0..65535' since '0.13.0'
         doc 'Maximum number of registers addressable in one request (Defaults to 125)'
         [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
     ]
@@ -384,10 +415,12 @@ tables equal today's.
 ]
 ----
 
-Two facts in it are fixes rather than copies: PLC4J's RTU and ASCII drivers advertise port 502 for `tcp` and
-`udp` (`defaultPorts()`) but their transport configurations have no default port, and the three Modbus drivers
-test `instanceof org.bouncycastle.tls.UDPTransport`, a class no PLC4X transport is, so their UDP transport
-configuration is never used. The generated code follows the file.
+Three facts in it were fixes rather than copies, each made in its own commit before the generators: PLC4J's RTU
+and ASCII drivers advertised port 502 for `tcp` and `udp` (`defaultPorts()`) but their transport configurations
+had no default port; the three PLC4J Modbus drivers tested `instanceof org.bouncycastle.tls.UDPTransport`, a
+class no PLC4X transport is, so their UDP transport configuration was never used; and the three PLC4Go Modbus
+drivers gave only the TCP transport its default port, not UDP. The `range '0..65535'` of the two per-request
+ceilings is what PLC4Go accepted before clamping.
 
 == Options that differ today
 
@@ -435,25 +468,29 @@ address and port; Go's `serial.connect-timeout-ms`, which Java does not declare)
 specifications, not to these files.
 
 [[open]]
-== Open questions
+== Decisions and follow-ups
 
-Each with the recommendation.
+Decided for the pilot (Modbus, Java and Go):
 
-. *Range and boolean enforcement in Java.* `ConfigurationFactory` has no hook for either. Recommendation: let it
-  call an optional `validate()` of the configuration after filling it, generate `validate()` from `range` and the
-  boolean rule, and ship that as a separate, announced behaviour change (strings Java accepts today would be
-  refused). Then drop the Go clamping of `max-*-per-request` in favour of `range '1..2000'`/`'1..125'` everywhere.
-. *Java package of the generated configuration.* The Modbus classes move from `...modbus.tcp.config`,
-  `...rtu.config` and `...ascii.config` to `...modbus.configuration`. Recommendation: accept it (they are driver
-  internals); a line in `RELEASE_NOTES` names the move.
-. *Custom value types* (ADS `AmsNetId`, Profinet's device and GSD converters). Recommendation: when ADS is
-  migrated, add `custom NAME`, parsed by a hand-written helper per language as `[manual]` fields are in the mspec
-  (`StaticHelper`); not part of the pilot.
-. *Docs availability column.* Recommendation: after the pilot, generate the website tables from the
-  specification (a small generator in `code-generation`) and add a column per language; until then the Java
-  generator writes deviations into the description.
-. *Transport specifications.* Recommendation: the same format, one file per transport
-  (`tcp.options`, `serial.options`), once two protocols are migrated; until then transports keep their Java
-  configuration classes and Go its hand-written parsing.
-. *`configparity` after the migration.* Recommendation: for a migrated protocol compare against the generated
-  name table instead of scraping Java, and keep the Java scraping for the others until none is left.
+. *Range and boolean enforcement in Java: follow-up.* `ConfigurationFactory` has no hook for either, and the
+  pilot keeps the behaviour of both languages as it was. Proposed follow-up: let `ConfigurationFactory` call an
+  optional `validate()` of the configuration after filling it, generate `validate()` from `range` and the boolean
+  rule, and ship that as a separate, announced behaviour change (values Java accepts today would be refused).
+  Then the Go clamping of `max-*-per-request` can give way to `range '1..2000'`/`'1..125'` everywhere.
+. *Java package of the generated configuration: kept.* The generated classes keep the packages and names of the
+  hand-written ones (option `configurationPackages`), so no class moves.
+. *Custom value types (ADS `AmsNetId`, Profinet's device and GSD converters): planned.* A type `custom NAME`,
+  parsed by a hand-written helper per language as `[manual]` fields are in the mspec (`StaticHelper`), added when
+  ADS is migrated.
+
+Later, not part of the pilot:
+
+. *Docs availability column.* Generate the website tables from the specification (a small generator in
+  `code-generation`) and add a column per language; until then the Java generator writes deviations into the
+  description.
+. *Transport specifications.* The same format, one file per transport (`tcp.options`, `serial.options`), once
+  two protocols are migrated; until then transports keep their Java configuration classes and Go its
+  hand-written parsing.
+. *`configparity` after the migration.* For a migrated protocol it already compares Go with the generated
+  declaration table; the Java scraping (which now includes the generated classes) can go once no protocol is
+  left unmigrated.
