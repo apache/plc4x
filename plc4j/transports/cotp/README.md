@@ -127,7 +127,8 @@ Common TSAP values:
 
 Valid sizes: 128, 256, 512, 1024, 2048, 4096, 8192 bytes
 
-Default: 1024 bytes
+Default: 0, not set: the driver chooses (S7 derives it from `pdu-size`), 8192 bytes when it does not.
+The size the remote confirms is `CotpTransportInstance.getNegotiatedTpduSize()`.
 
 ## Protocol Class
 

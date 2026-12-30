@@ -32,8 +32,10 @@ import org.apache.plc4x.java.s7.readwrite.TPKTPacket;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased;
 import org.apache.plc4x.java.spi.buffers.bytebased.WriteBufferByteBased;
+import org.apache.plc4x.java.transport.cotp.CotpTransportInstance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -99,8 +101,31 @@ class S7PduSizeNegotiationTest {
             throws Exception {
         CompletableFuture<Integer> tpduSizeAsked = new CompletableFuture<>();
         CompletableFuture<Integer> pduSizeAsked = new CompletableFuture<>();
-        peerExecutor.submit(() -> answerConnect(tpduSizeAsked, pduSizeAsked));
+        peerExecutor.submit(() -> answerConnect(null, tpduSizeAsked, pduSizeAsked));
 
+        int negotiatedTpduSize = connect(parameters);
+
+        assertEquals(expectedTpduSize, tpduSizeAsked.get(TIMEOUT_MS, TimeUnit.MILLISECONDS), "COTP TPDU size");
+        assertEquals(expectedPduSize, pduSizeAsked.get(TIMEOUT_MS, TimeUnit.MILLISECONDS), "S7 PDU size");
+        assertEquals(expectedTpduSize, negotiatedTpduSize, "confirmed COTP TPDU size");
+    }
+
+    /**
+     * The TPDU size the PLC confirms is kept by the transport; the configuration still says that
+     * cotp.tpdu-size was not given.
+     */
+    @Test
+    void theTpduSizeThePlcConfirmsIsKeptByTheTransport() throws Exception {
+        CompletableFuture<Integer> tpduSizeAsked = new CompletableFuture<>();
+        CompletableFuture<Integer> pduSizeAsked = new CompletableFuture<>();
+        peerExecutor.submit(() -> answerConnect(COTPTpduSize.SIZE_256, tpduSizeAsked, pduSizeAsked));
+
+        assertEquals(256, connect(""));
+        assertEquals(1024, tpduSizeAsked.get(TIMEOUT_MS, TimeUnit.MILLISECONDS));
+    }
+
+    /** Connects with the given parameters and returns the TPDU size the transport negotiated. */
+    private int connect(String parameters) throws Exception {
         // The controller type is pinned so that the connect does not probe the SZL.
         String query = "controller-type=S7_1500";
         if (parameters != null && !parameters.isBlank()) {
@@ -109,17 +134,20 @@ class S7PduSizeNegotiationTest {
         try (PlcConnection connection = new S7Driver().getConnection(
                 "s7://127.0.0.1:" + serverSocket.getLocalPort() + "?" + query)) {
             connection.connect();
+            CotpTransportInstance transport = (CotpTransportInstance) ((S7CotpConnection) connection).getTransportInstance();
+            assertEquals(query.contains("cotp.tpdu-size"), transport.getConfiguration().isTpduSizeGiven(),
+                "only a cotp.tpdu-size of the connection string counts as given, not the size the PLC confirmed");
+            return transport.getNegotiatedTpduSize();
         }
-
-        assertEquals(expectedTpduSize, tpduSizeAsked.get(TIMEOUT_MS, TimeUnit.MILLISECONDS), "COTP TPDU size");
-        assertEquals(expectedPduSize, pduSizeAsked.get(TIMEOUT_MS, TimeUnit.MILLISECONDS), "S7 PDU size");
     }
 
     /**
-     * Plays the PLC: confirms the COTP connection with the TPDU size asked for and answers the
-     * setup communication with the PDU size asked for. Keeps reading until the driver hangs up.
+     * Plays the PLC: confirms the COTP connection with the given TPDU size (null: the one asked for)
+     * and answers the setup communication with the PDU size asked for. Keeps reading until the
+     * driver hangs up.
      */
-    private void answerConnect(CompletableFuture<Integer> tpduSizeAsked, CompletableFuture<Integer> pduSizeAsked) {
+    private void answerConnect(COTPTpduSize confirmedTpduSize, CompletableFuture<Integer> tpduSizeAsked,
+                               CompletableFuture<Integer> pduSizeAsked) {
         try (Socket socket = serverSocket.accept()) {
             socket.setSoTimeout(TIMEOUT_MS);
             DataInputStream in = new DataInputStream(socket.getInputStream());
@@ -131,7 +159,8 @@ class S7PduSizeNegotiationTest {
                 .map(parameter -> ((COTPParameterTpduSize) parameter).getTpduSize())
                 .findFirst().orElseThrow();
             tpduSizeAsked.complete(tpduSize.getSizeInBytes());
-            List<COTPParameter> confirmParameters = List.of(new COTPParameterTpduSize(tpduSize));
+            List<COTPParameter> confirmParameters = List.of(
+                new COTPParameterTpduSize(confirmedTpduSize != null ? confirmedTpduSize : tpduSize));
             write(out, new TPKTPacket(new COTPPacketConnectionResponse(
                 confirmParameters, null, 0x000F, 0x0001, COTPProtocolClass.CLASS_0)));
 
