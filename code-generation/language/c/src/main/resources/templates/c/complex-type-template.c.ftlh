@@ -515,13 +515,17 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_serialize(plc4x_spi_context 
             <#assign elementTypeReference = arrayField.type.elementTypeReference>
 
   // Array field (${arrayField.name})
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
             <#-- When parsing simple types, there is nothing that could require the "lastItem" -->
       ${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}* _value = (${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}*) plc4c_utils_list_get_value(_message-><@fieldName baseType=baseType field=arrayField/>, curItem);
             <#if elementTypeReference.isSimpleTypeReference()>
-      ${helper.getWriteBufferWriteMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "*_value", arrayField)};
+      _res = ${helper.getWriteBufferWriteMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "*_value", arrayField)};
+      if(_res != OK) {
+        return _res;
+      }
             <#else>
       _res = ${helper.getCTypeName(elementTypeReference.asNonSimpleTypeReference().orElseThrow().name)}_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value<#--#if helper.getSerializerTerms(field.params.orElse(null))?has_content>, <#list helper.getSerializerTerms(field.params.orElse(null)) as serializerTerm>${helper.toSerializationExpression(baseType, field, serializerTerm, parserArguments)}<#sep>, </#sep></#list></#if-->);
       if(_res != OK) {
@@ -703,8 +707,8 @@ uint16_t ${helper.getCTypeName(type.name)}_length_in_bits(plc4x_spi_context ctx,
   lengthInBits += ${simpleTypeReference.sizeInBits} * plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
                 <#else>
   if(_message-><@fieldName baseType=baseType field=arrayField/> != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message-><@fieldName baseType=baseType field=arrayField/>);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message-><@fieldName baseType=baseType field=arrayField/>, curItem);
       lengthInBits += ${helper.getLengthInBitsFunctionNameForComplexTypedField(arrayField)}(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (${helper.getLanguageTypeNameForTypeReference(elementTypeReference)}*) curElement);
     }

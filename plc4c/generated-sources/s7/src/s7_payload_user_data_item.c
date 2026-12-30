@@ -1296,9 +1296,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_push_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_push_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_associated_value_type* _value = (plc4c_s7_read_write_associated_value_type*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_push_items, curItem);
       _res = plc4c_s7_read_write_associated_value_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1318,9 +1319,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_associated_query_value_type* _value = (plc4c_s7_read_write_associated_query_value_type*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items, curItem);
       _res = plc4c_s7_read_write_associated_query_value_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1352,9 +1354,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (item)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_cyc_service_item_type* _value = (plc4c_s7_read_write_cyc_service_item_type*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item, curItem);
       _res = plc4c_s7_read_write_cyc_service_item_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1394,9 +1397,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_associated_value_type* _value = (plc4c_s7_read_write_associated_value_type*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items, curItem);
       _res = plc4c_s7_read_write_associated_value_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1424,9 +1428,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_associated_query_value_type* _value = (plc4c_s7_read_write_associated_query_value_type*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items, curItem);
       _res = plc4c_s7_read_write_associated_query_value_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1444,11 +1449,15 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
     case plc4c_s7_read_write_s7_payload_user_data_item_type_plc4c_s7_read_write_s7_payload_user_data_item_cpu_function_list_blocks_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_list_blocks_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_list_blocks_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_list_blocks_response_items, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1467,11 +1476,15 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
     case plc4c_s7_read_write_s7_payload_user_data_item_type_plc4c_s7_read_write_s7_payload_user_data_item_cpu_function_list_blocks_of_type_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_list_blocks_of_type_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_list_blocks_of_type_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_list_blocks_of_type_response_items, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1502,11 +1515,15 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
     case plc4c_s7_read_write_s7_payload_user_data_item_type_plc4c_s7_read_write_s7_payload_user_data_item_cpu_function_get_block_info_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_get_block_info_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_get_block_info_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_get_block_info_response_items, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1651,11 +1668,15 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
     case plc4c_s7_read_write_s7_payload_user_data_item_type_plc4c_s7_read_write_s7_payload_user_data_item_cpu_function_read_szl_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_read_szl_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_read_szl_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_read_szl_response_items, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1765,9 +1786,10 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (messageObjects)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_alarm_message_object_ack_type* _value = (plc4c_s7_read_write_alarm_message_object_ack_type*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects, curItem);
       _res = plc4c_s7_read_write_alarm_message_object_ack_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1797,11 +1819,15 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
   }
 
   // Array field (messageObjects)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_ack_response_message_objects);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_ack_response_message_objects);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       uint8_t* _value = (uint8_t*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_alarm_ack_response_message_objects, curItem);
-      plc4c_spi_write_unsigned_byte(writeBuffer, 8, *_value);
+      _res = plc4c_spi_write_unsigned_byte(writeBuffer, 8, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1856,11 +1882,15 @@ plc4c_return_code plc4c_s7_read_write_s7_payload_user_data_item_serialize(plc4x_
     case plc4c_s7_read_write_s7_payload_user_data_item_type_plc4c_s7_read_write_s7_payload_user_data_item_cpu_function_alarm_query_response: {
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_query_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_query_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_alarm_query_response_items, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1975,8 +2005,8 @@ uint16_t plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_
 
   // Array field
   if(_message->s7_payload_user_data_item_cyclic_services_push_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_push_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_push_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_push_items, curItem);
       lengthInBits += plc4c_s7_read_write_associated_value_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_associated_value_type*) curElement);
     }
@@ -1992,8 +2022,8 @@ uint16_t plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_
 
   // Array field
   if(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_change_driven_push_items, curItem);
       lengthInBits += plc4c_s7_read_write_associated_query_value_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_associated_query_value_type*) curElement);
     }
@@ -2017,8 +2047,8 @@ uint16_t plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_
 
   // Array field
   if(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_subscribe_request_item, curItem);
       lengthInBits += plc4c_s7_read_write_cyc_service_item_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_cyc_service_item_type*) curElement);
     }
@@ -2049,8 +2079,8 @@ uint16_t plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_
 
   // Array field
   if(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_subscribe_response_items, curItem);
       lengthInBits += plc4c_s7_read_write_associated_value_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_associated_value_type*) curElement);
     }
@@ -2074,8 +2104,8 @@ uint16_t plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_
 
   // Array field
   if(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cyclic_services_change_driven_subscribe_response_items, curItem);
       lengthInBits += plc4c_s7_read_write_associated_query_value_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_associated_query_value_type*) curElement);
     }
@@ -2309,8 +2339,8 @@ uint16_t plc4c_s7_read_write_s7_payload_user_data_item_length_in_bits(plc4x_spi_
 
   // Array field
   if(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->s7_payload_user_data_item_cpu_function_alarm_ack_request_message_objects, curItem);
       lengthInBits += plc4c_s7_read_write_alarm_message_object_ack_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_alarm_message_object_ack_type*) curElement);
     }

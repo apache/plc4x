@@ -1456,11 +1456,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_discrete_inputs_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_discrete_inputs_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_discrete_inputs_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1491,11 +1495,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_coils_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_coils_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_coils_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1554,11 +1562,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_coils_request_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_coils_request_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_write_multiple_coils_request_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1605,11 +1617,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_input_registers_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_input_registers_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_input_registers_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1640,11 +1656,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_holding_registers_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_holding_registers_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_holding_registers_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1703,11 +1723,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_holding_registers_request_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_multiple_holding_registers_request_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_write_multiple_holding_registers_request_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1762,11 +1786,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_request_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_request_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_write_multiple_holding_registers_request_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1781,11 +1809,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_write_multiple_holding_registers_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_read_write_multiple_holding_registers_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1860,11 +1892,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (fifoValue)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_fifo_queue_response_fifo_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_fifo_queue_response_fifo_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       uint16_t* _value = (uint16_t*) plc4c_utils_list_get_value(_message->modbus_pdu_read_fifo_queue_response_fifo_value, curItem);
-      plc4c_spi_write_unsigned_short(writeBuffer, 16, *_value);
+      _res = plc4c_spi_write_unsigned_short(writeBuffer, 16, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -1879,9 +1915,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item* _value = (plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item*) plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_request_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1901,9 +1938,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item* _value = (plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item*) plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_response_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1923,9 +1961,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item* _value = (plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item*) plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_request_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -1945,9 +1984,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (items)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item* _value = (plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item*) plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_response_items, curItem);
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -2055,11 +2095,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (events)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_get_com_event_log_response_events);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_get_com_event_log_response_events);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_get_com_event_log_response_events, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -2078,11 +2122,15 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (value)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_report_server_id_response_value);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_report_server_id_response_value);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->modbus_pdu_report_server_id_response_value, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 
@@ -2149,9 +2197,10 @@ plc4c_return_code plc4c_modbus_read_write_modbus_pdu_serialize(plc4x_spi_context
   }
 
   // Array field (objects)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_device_information_object* _value = (plc4c_modbus_read_write_modbus_device_information_object*) plc4c_utils_list_get_value(_message->modbus_pdu_read_device_identification_response_objects, curItem);
       _res = plc4c_modbus_read_write_modbus_device_information_object_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -2479,8 +2528,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_read_file_record_request_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_request_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_request_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item*) curElement);
     }
@@ -2496,8 +2545,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_read_file_record_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_file_record_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_read_file_record_response_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item*) curElement);
     }
@@ -2513,8 +2562,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_write_file_record_request_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_request_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_request_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item*) curElement);
     }
@@ -2530,8 +2579,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_write_file_record_response_items != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_write_file_record_response_items);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_write_file_record_response_items, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item*) curElement);
     }
@@ -2676,8 +2725,8 @@ uint16_t plc4c_modbus_read_write_modbus_pdu_length_in_bits(plc4x_spi_context ctx
 
   // Array field
   if(_message->modbus_pdu_read_device_identification_response_objects != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->modbus_pdu_read_device_identification_response_objects);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->modbus_pdu_read_device_identification_response_objects, curItem);
       lengthInBits += plc4c_modbus_read_write_modbus_device_information_object_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_modbus_read_write_modbus_device_information_object*) curElement);
     }

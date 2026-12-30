@@ -231,11 +231,15 @@ plc4c_return_code plc4c_s7_read_write_cotp_parameter_serialize(plc4x_spi_context
     case plc4c_s7_read_write_cotp_parameter_type_plc4c_s7_read_write_cotp_parameter_disconnect_additional_information: {
 
   // Array field (data)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->cotp_parameter_disconnect_additional_information_data);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->cotp_parameter_disconnect_additional_information_data);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = (char*) plc4c_utils_list_get_value(_message->cotp_parameter_disconnect_additional_information_data, curItem);
-      plc4c_spi_write_char(writeBuffer, *_value);
+      _res = plc4c_spi_write_char(writeBuffer, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 

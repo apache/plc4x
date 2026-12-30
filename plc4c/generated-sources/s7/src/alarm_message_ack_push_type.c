@@ -123,9 +123,10 @@ plc4c_return_code plc4c_s7_read_write_alarm_message_ack_push_type_serialize(plc4
   }
 
   // Array field (messageObjects)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->message_objects);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->message_objects);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_alarm_message_ack_object_push_type* _value = (plc4c_s7_read_write_alarm_message_ack_object_push_type*) plc4c_utils_list_get_value(_message->message_objects, curItem);
       _res = plc4c_s7_read_write_alarm_message_ack_object_push_type_serialize(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), writeBuffer, (void*) _value);
       if(_res != OK) {
@@ -155,8 +156,8 @@ uint16_t plc4c_s7_read_write_alarm_message_ack_push_type_length_in_bits(plc4x_sp
 
   // Array field
   if(_message->message_objects != NULL) {
-   uint8_t itemCount = plc4c_utils_list_size(_message->message_objects);
-   for(int curItem = 0; curItem < itemCount; curItem++) {
+   size_t itemCount = plc4c_utils_list_size(_message->message_objects);
+   for(size_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_list_element* curElement = plc4c_utils_list_get_value(_message->message_objects, curItem);
       lengthInBits += plc4c_s7_read_write_alarm_message_ack_object_push_type_length_in_bits(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), (plc4c_s7_read_write_alarm_message_ack_object_push_type*) curElement);
     }

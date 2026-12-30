@@ -113,11 +113,15 @@ plc4c_return_code plc4c_s7_read_write_alarm_message_ack_response_type_serialize(
   }
 
   // Array field (messageObjects)
+  // The count has the width of the list's size: a byte would write none of a 256-element array.
   {
-    uint8_t itemCount = plc4c_utils_list_size(_message->message_objects);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    size_t itemCount = plc4c_utils_list_size(_message->message_objects);
+    for(size_t curItem = 0; curItem < itemCount; curItem++) {
       uint8_t* _value = (uint8_t*) plc4c_utils_list_get_value(_message->message_objects, curItem);
-      plc4c_spi_write_unsigned_byte(writeBuffer, 8, *_value);
+      _res = plc4c_spi_write_unsigned_byte(writeBuffer, 8, *_value);
+      if(_res != OK) {
+        return _res;
+      }
     }
   }
 

@@ -19,6 +19,7 @@
 #ifndef PLC4C_SPI_EVALUATION_HELPER_H_
 #define PLC4C_SPI_EVALUATION_HELPER_H_
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <plc4c/utils/list.h>
@@ -27,7 +28,8 @@ bool plc4c_spi_evaluation_helper_equals(int a, int b);
 
 double plc4c_spi_evaluation_helper_ceil(double a);
 
-uint8_t plc4c_spi_evaluation_helper_count(plc4c_list* a);
+// The number of elements, as wide as plc4c_utils_list_size gives it (COUNT in an mspec).
+size_t plc4c_spi_evaluation_helper_count(plc4c_list* a);
 
 uint8_t plc4c_spi_evaluation_helper_array_size_in_bytes(plc4c_list* a);
 

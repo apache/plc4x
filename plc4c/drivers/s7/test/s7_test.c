@@ -908,6 +908,59 @@ void a_write_request_sends_strings_in_the_s7_layout(void) {
   plc4c_data_destroy(wide_value);
 }
 
+// A default STRING (254 characters) takes 256 bytes on the wire. The generated serializer counted
+// the elements of an array in a uint8_t, so it wrote none of those 256 bytes (256 is 0 in a
+// byte) and the packet went out with zeros where the string should be.
+void a_write_of_more_than_255_bytes_is_serialized_whole(void) {
+  char text[255];
+  for (int i = 0; i < 254; i++) {
+    text[i] = (char) ('a' + (i % 26));
+  }
+  text[254] = '\0';
+  plc4c_data* value = plc4c_data_create_string_data(254, strdup(text));
+
+  void* item_address = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_encode_address("%DB1:0:STRING", &item_address));
+  plc4c_item item = {.name = NULL, .address = item_address};
+  plc4c_request_value_item value_item = {.item = &item, .value = value};
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  plc4c_connection connection = {0};
+  connection.configuration = configuration;
+  plc4c_write_request request = {.connection = &connection};
+  plc4c_utils_list_create(&request.items);
+  plc4c_utils_list_insert_head_value(request.items, &value_item);
+
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_create_s7_write_request(&request, &packet));
+  uint16_t packet_size = plc4c_s7_read_write_tpkt_packet_length_in_bytes(plc4x_spi_context_background(), packet);
+  plc4c_spi_write_buffer* write_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_buffer_create(packet_size, &write_buffer));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_tpkt_packet_serialize(plc4x_spi_context_background(), write_buffer, packet));
+  TEST_ASSERT_EQUAL_UINT32(packet_size, plc4c_spi_write_get_pos(write_buffer));
+
+  // The packet ends with the item: [max length 254][current length 254][254 characters].
+  uint8_t expected[256];
+  expected[0] = 254;
+  expected[1] = 254;
+  memcpy(expected + 2, text, 254);
+  TEST_ASSERT_TRUE(packet_size > sizeof(expected));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, plc4c_spi_write_get_data(write_buffer) + packet_size - sizeof(expected),
+                               sizeof(expected));
+  // The item's data length counts those 256 bytes.
+  uint8_t* data = plc4c_spi_write_get_data(write_buffer);
+  TEST_ASSERT_EQUAL_UINT16(256, (data[packet_size - 258] << 8) | data[packet_size - 257]);
+
+  free(plc4c_spi_write_get_data(write_buffer));
+  plc4c_spi_write_buffer_destroy(write_buffer);
+  plc4c_driver_s7_destroy_s7_write_request(packet);
+  plc4c_data_destroy(value);
+  plc4c_utils_list_delete_elements(request.items, delete_nothing);
+  free(request.items);
+  free(((plc4c_s7_read_write_s7_var_request_parameter_item*) item_address)->s7_var_request_parameter_item_address_address);
+  free(item_address);
+  free(configuration);
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -964,6 +1017,7 @@ int main(void) {
   RUN_TEST(a_write_request_sends_strings_in_the_s7_layout);
   RUN_TEST(a_write_of_a_value_that_does_not_suit_its_address_is_refused);
   RUN_TEST(a_read_response_gives_an_array_or_an_error_for_one_cut_short);
+  RUN_TEST(a_write_of_more_than_255_bytes_is_serialized_whole);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/

@@ -1400,6 +1400,16 @@ Bug Fixes
   ends the parse with PARSE_ERROR before the first element is
   read.
 
+- plc4c: the generated serializers counted the elements of an
+  array in a uint8_t, and COUNT() in an mspec expression gave a
+  uint8_t too, so an array of 256 elements or more was written
+  with only the count modulo 256 of its elements and a length
+  field to match (an S7 write of a default STRING, 256 bytes,
+  went out without its data and with a data length of 0). Both
+  are now as wide as the list's size, and an element that cannot
+  be written ends the serialization with its error instead of
+  being skipped. Modbus, PLC4X (proxy) and S7 are regenerated.
+
 - plc4c SPI: a read of more than one byte that did not start at
   a byte border and ended at one (a 10-bit field after 6 bits)
   read the byte after the value, which is past the end of the
