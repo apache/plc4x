@@ -822,6 +822,42 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
+        public void A_validation_field_ends_the_parse_in_a_parse_exception()
+        {
+            var model = MspecModelBuilder.Build(@"
+[type T
+    [simple uint 8 count]
+    [validation 'count > 0' ""count must be positive""]
+    [array uint 8 items count 'count']
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
+
+            Assert.Contains("if (!((count > 0)))", code);
+            Assert.Contains("throw new ParseException(\"count must be positive\");", code);
+            Assert.True(code.IndexOf("throw new ParseException", System.StringComparison.Ordinal)
+                        < code.IndexOf("var items", System.StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void A_validation_field_that_should_not_fail_is_rejected_before_source_is_emitted()
+        {
+            // shouldFail=false asks an enclosing optional field to rewind, which the generated
+            // parsers cannot do.
+            var model = MspecModelBuilder.Build(@"
+[type T
+    [simple uint 8 count]
+    [validation 'count > 0' ""count must be positive"" shouldFail=false]
+]
+");
+
+            var ex = Assert.Throws<System.NotSupportedException>(
+                () => new CSharpGenerator(model, "demo", "demo.readwrite").Generate());
+
+            Assert.Contains("validation", ex.Message);
+        }
+
+        [Fact]
         public void An_unknown_mspec_field_is_rejected_before_source_is_emitted()
         {
             var model = MspecModelBuilder.Build(@"

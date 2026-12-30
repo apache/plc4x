@@ -261,6 +261,14 @@ namespace org.apache.plc4net.tools.codegen
                     TimesPadding = ParseExpression(pf.timesPadding)!,
                 },
                 _ when f.typeSwitchField() is { } ts => BuildTypeSwitch(ts, owner.Name, _protocol.Types),
+                // The validation expression is mandatory in the grammar, the
+                // description and shouldFail (default true) are not.
+                _ when f.validationField() is { } v && v.shouldFail?.Text != "false" => new ValidationField
+                {
+                    Name = "validation",
+                    ValidationExpression = ParseExpression(v.validationExpression)!,
+                    Description = v.description != null ? v.description.Text.Trim('"') : "Validation failed",
+                },
                 // The field context always has at least the keyword token as
                 // its first child.
                 _ => new UnsupportedField

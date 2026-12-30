@@ -539,6 +539,14 @@ namespace org.apache.plc4net.tools.codegen.output
                     c.Line($"var {Camel(vf.Name)} = {WithType(r.Render(vf.ValueExpression), vf.Type)};");
                     break;
 
+                case ValidationField vl:
+                    c.Line($"if (!({r.Render(vl.ValidationExpression)}))");
+                    c.Indent();
+                    var message = vl.Description.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    c.Line($"throw new ParseException(\"{message}\");");
+                    c.Outdent();
+                    break;
+
                 case UnsupportedField uf:
                     c.Line($"// TODO unsupported mspec field '{uf.MspecKeyword}': {uf.RawText}");
                     break;
@@ -2131,6 +2139,7 @@ namespace org.apache.plc4net.tools.codegen.output
                 case ConstField c2: yield return c2.ReferenceValue; break;
                 case ReservedField r: yield return r.ReferenceValue; break;
                 case OptionalField o when o.Condition != null: yield return o.Condition; break;
+                case ValidationField vl: yield return vl.ValidationExpression; break;
                 case ManualField m:
                     yield return m.ParseExpression;
                     yield return m.SerializeExpression;

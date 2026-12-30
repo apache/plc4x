@@ -67,6 +67,22 @@ namespace org.apache.plc4net.tools.codegen.model.fields
         public required Term ReferenceValue { get; set; }
     }
 
+    /// <summary>
+    /// <c>[validation 'count > 0' "message"]</c> - nothing on the wire, a
+    /// condition checked while parsing; when it is false the parse ends in a
+    /// <c>ParseException</c> with the message. Only the failing kind is
+    /// modelled: <c>shouldFail=false</c> asks an enclosing optional field to
+    /// rewind and skip, which the generated parsers cannot do, so that form
+    /// stays an <see cref="UnsupportedField"/>.
+    /// </summary>
+    public sealed class ValidationField : Field
+    {
+        public required Term ValidationExpression { get; set; }
+
+        /// <summary>The message, without the mspec quotes.</summary>
+        public required string Description { get; set; }
+    }
+
     /// <summary><c>[virtual uint 16 foo 'a + b']</c> - never on the wire, a
     /// computed accessor.</summary>
     public sealed class VirtualField : Field
