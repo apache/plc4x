@@ -121,9 +121,11 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 	}
 
 	if loadTables != "" {
-		load, err := strconv.ParseBool(loadTables)
+		// true or false in any case, as plc4j reads it: strconv.ParseBool also took 1, t, 0 and f,
+		// and plc4j reads a "1" as false.
+		load, err := spiOptions.ParseBoolean("load-symbol-and-data-type-tables", loadTables)
 		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "error parsing load-symbol-and-data-type-tables %q", loadTables)
+			return Configuration{}, err
 		}
 		configuration.SkipSymbolAndDataTypeTables = !load
 	}

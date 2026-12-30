@@ -103,6 +103,25 @@ func TestParseFromOptions_loadSymbolAndDataTypeTablesMustBeABoolean(t *testing.T
 	assert.Error(t, err)
 }
 
+// true or false, in any case, as plc4j reads it. strconv.ParseBool also took 1, t, 0 and f, and
+// plc4j reads a 1 as false: load-symbol-and-data-type-tables=0 skipped the tables here and loaded
+// them there.
+func TestParseFromOptions_loadSymbolAndDataTypeTablesTakesOnlyTrueOrFalse(t *testing.T) {
+	for value, skip := range map[string]bool{"TRUE": false, "False": true, "fAlSe": true} {
+		options := requiredOptions()
+		options["load-symbol-and-data-type-tables"] = []string{value}
+		configuration, err := ParseFromOptions(testutils.ProduceTestingLogger(t), options)
+		require.NoError(t, err, value)
+		assert.Equal(t, skip, configuration.SkipSymbolAndDataTypeTables, value)
+	}
+	for _, value := range []string{"1", "0", "t", "f", "yes"} {
+		options := requiredOptions()
+		options["load-symbol-and-data-type-tables"] = []string{value}
+		_, err := ParseFromOptions(testutils.ProduceTestingLogger(t), options)
+		assert.Error(t, err, value)
+	}
+}
+
 // parseLogging parses the options and returns what was logged as well, which is where an
 // option nothing read is reported.
 func parseLogging(t *testing.T, options map[string][]string) (Configuration, string, error) {
