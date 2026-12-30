@@ -34,7 +34,7 @@ public class Iec608705014Configuration implements Configuration {
 
   @ConfigurationParameter("ack-threshold")
   @IntDefaultValue(8)
-  @Description("Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767.")
+  @Description("Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767; keep it below the station's k (12 by default), the number of frames it sends before it waits for an acknowledgement.")
   private int ackThreshold = 8;
 
   public int getRequestTimeout() {

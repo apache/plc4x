@@ -34,7 +34,7 @@
     // 'w' in the standard, which recommends 8 (two thirds of the default k of 12). The receive sequence number
     // is 15 bits wide, so the window ends at 32767.
     [option 'ack-threshold' int default '8' range '1..32767'
-        doc 'Acknowledgement window (''w'' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767.'
+        doc 'Acknowledgement window (''w'' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767; keep it below the station''s k (12 by default), the number of frames it sends before it waits for an acknowledgement.'
     ]
 
     // IEC 60870-5-104 is registered with IANA on TCP/2404 (defaultPort in iec-60870-5-104.mspec).

@@ -35,7 +35,7 @@ type Iec608705104Options struct {
 	RequestTimeout time.Duration
 
 	// AckThreshold is ack-threshold.
-	// Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767.
+	// Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767; keep it below the station's k (12 by default), the number of frames it sends before it waits for an acknowledgement.
 	AckThreshold uint16
 }
 

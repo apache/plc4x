@@ -81,7 +81,7 @@
     ]
     // ApplicationAddress1 and ApplicationAddress2: the application filter.
     [option 'monitored-application-1' int default '255' range '0..255'
-        doc 'First application (application address 1) whose SAL messages the PCI passes on, as a decimal number (56 for lighting, 0x38); 255 passes every application.'
+        doc 'First application (application address 1) whose SAL messages the PCI passes on, as a decimal number (56 for lighting); 255 passes every application.'
         [not-in plc4j reason 'plc4j does not set the PCI up when it connects']
     ]
     [option 'monitored-application-2' int default '255' range '0..255'

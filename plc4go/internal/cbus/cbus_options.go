@@ -70,7 +70,7 @@ type CBusOptions struct {
 	Connect bool
 
 	// MonitoredApplication1 is monitored-application-1.
-	// First application (application address 1) whose SAL messages the PCI passes on, as a decimal number (56 for lighting, 0x38); 255 passes every application.
+	// First application (application address 1) whose SAL messages the PCI passes on, as a decimal number (56 for lighting); 255 passes every application.
 	MonitoredApplication1 uint8
 
 	// MonitoredApplication2 is monitored-application-2.

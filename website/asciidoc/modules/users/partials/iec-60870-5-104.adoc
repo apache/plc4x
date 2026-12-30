@@ -37,7 +37,7 @@
  - `tcp`
 5+|Config options:
 |`request-timeout-ms` |INT |4000| |Maximum time (in milliseconds) to wait for the test-frame and start-data-transfer handshake replies during connection setup.
-|`ack-threshold` |INT |8| |Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767.
+|`ack-threshold` |INT |8| |Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767; keep it below the station's k (12 by default), the number of frames it sends before it waits for an acknowledgement.
 5+|Transport config options:
 5+|
 +++
