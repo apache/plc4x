@@ -68,7 +68,10 @@ Possible values are between others `jks`, `pkcs11`, `dks`, `jceks`.
 |`tls.trust-store-password` |STRING | | |Password used to open trust store.
 |`allow-insecure-credentials` |BOOLEAN |false| |Allows a username and password to be sent over a channel that neither signs nor encrypts. +
 Without this, a connection configured with credentials over an unprotected channel fails rather +
-than putting the password on the wire where anything on the path can read it. Setting it warns.
+than putting the password on the wire where anything on the path can read it. On a channel with +
+security policy `NONE` it also allows a password to be encrypted to, or a user certificate token +
+to be signed over, a server certificate that is not trusted (`tls.trust-store`, +
+`server-certificate-file`): that certificate is unauthenticated there. Setting it warns.
 |`browse-max-references-per-node` |INT |65536| |Largest number of references the driver will collect for a single node while browsing. +
 A Browse is answered in batches, each batch handing back a continuation point for the next, and +
 the driver follows them until the server stops. A server that never stops would otherwise grow +

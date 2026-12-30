@@ -105,6 +105,13 @@ public class SecureChannel {
      */
     private boolean shortLifetimeWarned;
 
+    /**
+     * The certificate chain of the CreateSession response, server certificate first, or null when
+     * the server sent none. On a channel with the security policy None it is adopted unchecked, and
+     * checked only once a user token is about to be encrypted to it or signed over it.
+     */
+    private List<X509Certificate> serverCertificateChain;
+
     public SecureChannel(Conversation conversation, OpcuaDriverContext driverContext, OpcuaConfiguration configuration, PlcAuthentication authentication) {
         this.conversation = conversation;
         this.configuration = configuration;
@@ -340,12 +347,16 @@ public class SecureChannel {
             // is a user token whose own policy encrypts or signs: encryptPassword and
             // createUserTokenSignature refuse for want of a certificate, so nothing goes out
             // unprotected that would have been protected.
+            serverCertificateChain = null;
             conversation.setRemoteCertificate(null);
         } else {
             // Adopted whatever the channel policy says, because a user token can be encrypted to
             // this even when the channel itself is not - the token carries a security policy of
-            // its own.
+            // its own. On a channel with policy None it is checked only if a user token is about
+            // to use it (checkServerCertificateForUserToken), so anonymous access needs no trust
+            // anchor there.
             List<X509Certificate> serverChain = getX509CertificateChain(serverCertificate);
+            serverCertificateChain = serverChain;
             if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
                 // Judged before it is adopted, since this becomes what we encrypt to and check
                 // signatures against. The issuers the server sent with it go into the check too:
@@ -764,6 +775,11 @@ public class SecureChannel {
             LOGGER.warn("allow-insecure-credentials is set: sending the username and password over "
                 + "a channel that neither signs nor encrypts");
         }
+        if (conversation.getSecurityPolicy() == SecurityPolicy.NONE
+            && tokenSecurityPolicy != SecurityPolicy.NONE
+            && tokenType != UserTokenType.userTokenTypeAnonymous) {
+            checkServerCertificateForUserToken();
+        }
         ExtensionObject userIdentityToken = getIdentityToken(tokenType, policyId.getStringValue(), tokenSecurityPolicy);
         RequestHeader requestHeader = conversation.createRequestHeader();
 
@@ -784,6 +800,44 @@ public class SecureChannel {
             userIdentityToken,
             userTokenSignature(tokenType, tokenSecurityPolicy, clientSignature)
         );
+    }
+
+    /**
+     * On a channel with the security policy None, the certificate of the CreateSession response
+     * arrived unauthenticated: anything on the path can have put its own there. Encrypting a
+     * password to it, or signing a user certificate token over it, is only worth something once it
+     * has passed the same trust check a secured channel applies (trust store, pinned certificate,
+     * or {@code tls.verify=false}). Otherwise the credentials are not sent - unless the operator
+     * set {@code allow-insecure-credentials}, which already allows a password to travel with no
+     * protection at all; encrypted to an unchecked certificate it is no worse off than that.
+     * <p>
+     * A channel with any other policy checked this certificate before adopting it. Without a
+     * certificate there is nothing to check here: encryptPassword and createUserTokenSignature
+     * refuse for want of one.
+     */
+    private void checkServerCertificateForUserToken() {
+        X509Certificate remoteCertificate = conversation.getRemoteCertificate();
+        if (remoteCertificate == null) {
+            return;
+        }
+        // The issuers the server sent along go into the check too, as on a secured channel.
+        List<X509Certificate> chain = serverCertificateChain != null
+            ? serverCertificateChain : List.of(remoteCertificate);
+        try {
+            driverContext.getCertificateVerifier().checkCertificateChainTrusted(chain);
+        } catch (CertificateException e) {
+            if (!configuration.isAllowInsecureCredentials()) {
+                throw new PlcRuntimeException("Refusing to send the user credentials: the channel has"
+                    + " security policy None, so the server certificate they would be encrypted to (or"
+                    + " signed over) is unauthenticated, and it is not trusted (" + e.getMessage() + ")."
+                    + " Make it trusted with 'tls.trust-store' or 'server-certificate-file', use a"
+                    + " security-policy other than NONE, or set allow-insecure-credentials=true to send"
+                    + " them anyway.", e);
+            }
+            LOGGER.warn("allow-insecure-credentials is set: sending the user credentials protected only"
+                + " by a server certificate that is not trusted, over a channel that neither signs nor"
+                + " encrypts ({})", e.getMessage());
+        }
     }
 
     /**

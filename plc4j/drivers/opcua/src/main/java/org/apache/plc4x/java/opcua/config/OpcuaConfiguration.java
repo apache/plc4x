@@ -129,7 +129,10 @@ public class OpcuaConfiguration implements Configuration {
     @Description("""
         Allows a username and password to be sent over a channel that neither signs nor encrypts.
         Without this, a connection configured with credentials over an unprotected channel fails rather
-        than putting the password on the wire where anything on the path can read it. Setting it warns.""")
+        than putting the password on the wire where anything on the path can read it. On a channel with
+        security policy `NONE` it also allows a password to be encrypted to, or a user certificate token
+        to be signed over, a server certificate that is not trusted (`tls.trust-store`,
+        `server-certificate-file`): that certificate is unauthenticated there. Setting it warns.""")
     private boolean allowInsecureCredentials;
 
     @ConfigurationParameter("browse-max-references-per-node")

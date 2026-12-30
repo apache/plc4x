@@ -149,6 +149,12 @@ Bug Fixes
   The client's limits now always apply; 0 only lifts a limit the
   operator also set to 0. A server announcing a receive buffer
   too small for any message body is refused with an error.
+- plc4j OPC UA: with security-policy=NONE, a password (or user
+  certificate signature) is only encrypted to (signed over) a
+  server certificate that passes the trust check, as on a
+  secured channel. Such logins without tls.trust-store or
+  server-certificate-file now fail; allow-insecure-credentials=
+  true sends them anyway. Anonymous access is unchanged.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is

@@ -23,6 +23,7 @@ import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.opcua.TestCertificateGenerator;
 import org.apache.plc4x.java.opcua.config.OpcuaConfiguration;
 import org.apache.plc4x.java.opcua.readwrite.*;
+import org.apache.plc4x.java.opcua.security.PinnedCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.SecurityPolicy;
 import org.apache.plc4x.java.spi.buffers.bytebased.WriteBufferByteBased;
 import org.junit.jupiter.api.BeforeAll;
@@ -71,7 +72,7 @@ class SecureChannelUsernameTokenTest {
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         conversation = mock(Conversation.class);
         when(conversation.getSecurityPolicy()).thenReturn(SecurityPolicy.NONE);
         when(conversation.getRemoteNonce()).thenReturn(NONCE);
@@ -80,6 +81,9 @@ class SecureChannelUsernameTokenTest {
             new NodeId(new NodeIdTwoByte((short) 0)), 0L, 0L, 0L, NULL_STRING, 0L, null));
         driverContext = mock(OpcuaDriverContext.class);
         when(driverContext.getEndpoint()).thenReturn("opc.tcp://localhost:4840");
+        // The server certificate is trusted here; what happens when it is not is in
+        // SecureChannelServerCertificateTest.
+        when(driverContext.getCertificateVerifier()).thenReturn(new PinnedCertificateVerifier(server.getValue()));
         configuration = spy(new OpcuaConfiguration());
     }
 

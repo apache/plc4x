@@ -55,6 +55,7 @@ import org.apache.plc4x.java.opcua.readwrite.SignatureData;
 import org.apache.plc4x.java.opcua.readwrite.UserTokenPolicy;
 import org.apache.plc4x.java.opcua.readwrite.UserTokenType;
 import org.apache.plc4x.java.opcua.readwrite.X509IdentityToken;
+import org.apache.plc4x.java.opcua.security.PinnedCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.SecurityPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -96,6 +97,9 @@ class SecureChannelUserIdentityTest {
 
         driverContext = Mockito.mock(OpcuaDriverContext.class);
         when(driverContext.getEndpoint()).thenReturn("opc.tcp://localhost:4840");
+        // The server certificate is trusted here; what happens when it is not is in
+        // SecureChannelServerCertificateTest.
+        when(driverContext.getCertificateVerifier()).thenReturn(new PinnedCertificateVerifier(server.getValue()));
         configuration = new OpcuaConfiguration();
     }
 

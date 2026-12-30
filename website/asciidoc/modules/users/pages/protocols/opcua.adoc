@@ -269,6 +269,13 @@ PlcConnection connection = driverManager.getConnection(
     new PlcUsernamePasswordAuthentication("admin", "password"));
 ----
 
+The password is encrypted as the server's user token policy says. With `security-policy=NONE`
+the server certificate it is encrypted to arrives unauthenticated, so the driver first checks it
+against the configured trust anchor (`tls.trust-store` or `server-certificate-file`, see
+<<Certificate verification>>) and does not send the password when it is not trusted - the same
+holds for the signature of a user certificate. `allow-insecure-credentials=true` sends them
+anyway, with a warning; anonymous access needs no trust anchor.
+
 ==== User certificate
 
 To authenticate as a user with a X509 certificate, pass a `PlcCertificateAuthentication` carrying

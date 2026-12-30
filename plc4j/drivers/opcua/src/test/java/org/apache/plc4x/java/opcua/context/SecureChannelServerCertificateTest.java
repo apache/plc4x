@@ -31,6 +31,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
@@ -39,6 +42,7 @@ import java.util.List;
 import java.util.Map.Entry;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.crypto.Cipher;
 import org.apache.plc4x.java.api.authentication.PlcAuthentication;
 import org.apache.plc4x.java.api.authentication.PlcCertificateAuthentication;
 import org.apache.plc4x.java.api.authentication.PlcUsernamePasswordAuthentication;
@@ -61,6 +65,9 @@ import org.apache.plc4x.java.opcua.readwrite.RequestHeader;
 import org.apache.plc4x.java.opcua.readwrite.UserNameIdentityToken;
 import org.apache.plc4x.java.opcua.readwrite.UserTokenPolicy;
 import org.apache.plc4x.java.opcua.readwrite.UserTokenType;
+import org.apache.plc4x.java.opcua.security.CertificateVerifier;
+import org.apache.plc4x.java.opcua.security.PinnedCertificateVerifier;
+import org.apache.plc4x.java.opcua.security.RejectingCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.SecurityPolicy;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -253,6 +260,155 @@ class SecureChannelServerCertificateTest {
                 new PascalByteString(3, new byte[]{1, 2, 3}),
                 tokenPolicy(UserTokenType.userTokenTypeAnonymous, SecurityPolicy.NONE))));
         assertNothingSent();
+    }
+
+    /**
+     * On an unprotected channel the certificate of the CreateSession response is unauthenticated:
+     * anything on the path can replace it with its own. A password encrypted to a certificate
+     * nobody vouched for would be readable by whoever holds its key, so it is not sent.
+     */
+    @Test
+    void refusesToEncryptAPasswordToACertificateWithoutTrustAnchorOnAnUnprotectedChannel() throws Exception {
+        when(driverContext.getCertificateVerifier()).thenReturn(new RejectingCertificateVerifier());
+        X509Certificate server = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        PlcRuntimeException thrown = assertThrows(PlcRuntimeException.class, () ->
+            channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server),
+                tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256))));
+
+        assertTrue(thrown.getMessage().contains("not trusted"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("allow-insecure-credentials"), thrown.getMessage());
+        verify(conversation, never()).encryptPassword(any(), any());
+        assertNothingSent();
+    }
+
+    /** The same with a trust anchor that names a different certificate: the substituted one. */
+    @Test
+    void refusesToEncryptAPasswordToACertificateOtherThanTheTrustedOne() throws Exception {
+        X509Certificate trusted = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        X509Certificate substitute = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        when(driverContext.getCertificateVerifier()).thenReturn(new PinnedCertificateVerifier(trusted));
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        assertThrows(PlcRuntimeException.class, () ->
+            channel.onConnectActivateSessionRequest(createSessionResponse(encoded(substitute),
+                tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256))));
+
+        verify(conversation, never()).encryptPassword(any(), any());
+        assertNothingSent();
+    }
+
+    /** A certificate that passes the trust check gets the password, encrypted to its key. */
+    @Test
+    void encryptsThePasswordToATrustedCertificateOnAnUnprotectedChannel() throws Exception {
+        Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generate(2048, "CN=server", 3600);
+        when(driverContext.getCertificateVerifier()).thenReturn(new PinnedCertificateVerifier(server.getValue()));
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server.getValue()),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
+
+        assertEquals("secret", decryptedPassword(sentUsernameToken(), server.getKey()));
+    }
+
+    /**
+     * allow-insecure-credentials already lets a password travel with no protection at all; sent
+     * encrypted to a certificate that is not trusted, it is no worse off, so the opt-in covers it.
+     */
+    @Test
+    void encryptsThePasswordToAnUntrustedCertificateWhenInsecureCredentialsAreAllowed() throws Exception {
+        configuration.setAllowInsecureCredentials(true);
+        Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generate(2048, "CN=server", 3600);
+        when(driverContext.getCertificateVerifier()).thenReturn(new RejectingCertificateVerifier());
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server.getValue()),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
+
+        assertEquals("secret", decryptedPassword(sentUsernameToken(), server.getKey()));
+    }
+
+    /** The user token signature covers the server certificate; an unchecked one is refused too. */
+    @Test
+    void refusesToSignACertificateTokenOverAnUntrustedCertificateOnAnUnprotectedChannel() throws Exception {
+        when(driverContext.getCertificateVerifier()).thenReturn(new RejectingCertificateVerifier());
+        X509Certificate server = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        Entry<PrivateKey, X509Certificate> user = TestCertificateGenerator.generate(2048, "CN=operator", 3600);
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            certificateAuthentication(user));
+
+        PlcRuntimeException thrown = assertThrows(PlcRuntimeException.class, () ->
+            channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server),
+                tokenPolicy(UserTokenType.userTokenTypeCertificate, SecurityPolicy.Basic256Sha256))));
+
+        assertTrue(thrown.getMessage().contains("not trusted"), thrown.getMessage());
+        verify(conversation, never()).createUserTokenSignature(any(), any());
+        assertNothingSent();
+    }
+
+    /** Anonymous access uses no certificate, so none is checked, trust anchor or not. */
+    @Test
+    void anonymousAccessChecksNoCertificateOnAnUnprotectedChannel() throws Exception {
+        CertificateVerifier verifier = Mockito.mock(CertificateVerifier.class);
+        when(driverContext.getCertificateVerifier()).thenReturn(verifier);
+        X509Certificate server = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server),
+            tokenPolicy(UserTokenType.userTokenTypeAnonymous, SecurityPolicy.Basic256Sha256)));
+
+        assertInstanceOf(AnonymousIdentityToken.class,
+            ((BinaryExtensionObjectWithMask) sentActivateSessionRequest().getUserIdentityToken()).getBody());
+        Mockito.verifyNoInteractions(verifier);
+    }
+
+    /** A protected channel checks the certificate once, before adopting it, as it did before. */
+    @Test
+    void aProtectedChannelChecksTheCertificateOnceAsBefore() throws Exception {
+        when(conversation.getSecurityPolicy()).thenReturn(SecurityPolicy.Basic256Sha256);
+        CertificateKeyPair keyPair = Mockito.mock(CertificateKeyPair.class);
+        when(keyPair.getEncodedCertificateChain()).thenReturn(new byte[]{1, 2, 3});
+        when(driverContext.getCertificateKeyPair()).thenReturn(keyPair);
+        when(driverContext.getThumbprint()).thenReturn(new PascalByteString(0, new byte[0]));
+        CertificateVerifier verifier = Mockito.mock(CertificateVerifier.class);
+        when(driverContext.getCertificateVerifier()).thenReturn(verifier);
+        X509Certificate server = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
+
+        verify(verifier, Mockito.times(1)).checkCertificateChainTrusted(List.of(server));
+        sentActivateSessionRequest();
+    }
+
+    private UserNameIdentityToken sentUsernameToken() {
+        return (UserNameIdentityToken) ((BinaryExtensionObjectWithMask) sentActivateSessionRequest()
+            .getUserIdentityToken()).getBody();
+    }
+
+    /** Decrypts the password block (length, password, server nonce) with the server's key. */
+    private static String decryptedPassword(UserNameIdentityToken token, PrivateKey serverKey) throws Exception {
+        assertEquals(SecurityPolicy.Basic256Sha256.getAsymmetricEncryptionAlgorithm().getUri(),
+            token.getEncryptionAlgorithm().getStringValue());
+        Cipher cipher = SecurityPolicy.Basic256Sha256.getAsymmetricEncryptionAlgorithm().getCipher();
+        cipher.init(Cipher.DECRYPT_MODE, serverKey);
+        ByteBuffer plain = ByteBuffer.wrap(cipher.doFinal(token.getPassword().getStringValue()))
+            .order(ByteOrder.LITTLE_ENDIAN);
+        byte[] password = new byte[plain.getInt() - SERVER_NONCE.length];
+        plain.get(password);
+        return new String(password, StandardCharsets.UTF_8);
+    }
+
+    private static PascalByteString encoded(X509Certificate certificate) throws Exception {
+        byte[] bytes = certificate.getEncoded();
+        return new PascalByteString(bytes.length, bytes);
     }
 
     private ActivateSessionRequest sentActivateSessionRequest() {
