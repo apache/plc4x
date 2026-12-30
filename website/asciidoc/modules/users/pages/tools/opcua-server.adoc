@@ -49,7 +49,11 @@ is being used.
 - *dir:* This is the directory to the security directory. This is where all configuration is stored including certificates.
 Be sure to secure this directory with the correct permissions.
 - *name:* This is the name of the OPC UA server. It can be anything but shouldn't contain spaces.
-- *disableInsecureEndpoint:* This is used to disable the remote insecure OPC UA endpoint.
+- *disableInsecureEndpoint:* Defaults to `true`: sessions are only accepted on the signed and encrypted
+(Basic256Sha256) endpoints. Set it to `false` to also offer an endpoint with security policy None, whose messages
+are neither signed nor encrypted. Passwords still have to be sent encrypted over it.
+- *disableAnonymousAccess:* Defaults to `true`: every session authenticates with a username and password or with a
+trusted user certificate. Set it to `false` to accept anonymous sessions, which can read and write every configured tag.
 - *tcpPort:* this can be used to change the opc.tcp port.
 - *httpPort:* this can be used to change the http.tcp port.
 - *devices:* is a list of PLC's or devices that the server should communicate with. Each device should include a
@@ -74,6 +78,7 @@ version: "0.8"
 dir: {path-to-security-dir}
 name: "Plc4xOPCUAServer"
 disableInsecureEndpoint: true
+disableAnonymousAccess: true
 devices:
     - name: "ModbusDevice"
       connectionString: "modbus-tcp://127.0.0.1:502"
@@ -132,6 +137,11 @@ opc.tcp://{ip.address}:12687/plc4x
 ----
 Replacing the {ip.address} with the servers IP address.
 
-If you want to use an encrypted connection be sure to move the client certificate created in
-*\{path-to-security-dir}/security/pki/rejected* to the trusted directory. Otherwise the client will receive a security error
-when trying to connect.
+Connections are signed and encrypted by default, so be sure to move the client certificate created in
+*\{path-to-security-dir}/pki/rejected* to the trusted directory (*\{path-to-security-dir}/pki/trusted/certs*). Otherwise
+the client will receive a security error when trying to connect.
+
+A client that logs in with a user certificate (X.509 identity token) is only accepted when that certificate, or the CA
+that issued it, is in *\{path-to-security-dir}/user-pki/trusted/certs* (intermediate CAs go into
+*user-pki/issuers/certs*, CRLs into *user-pki/trusted/crl* and *user-pki/issuers/crl*). A user certificate that was
+refused is copied to *\{path-to-security-dir}/user-pki/rejected*.
