@@ -81,4 +81,36 @@
     </xml>
   </testcase>
 
+  <testcase>
+    <!-- An exception response to Read Discrete Inputs (0x02): the function code comes back with
+         the error flag set (0x82). The CRC covers that wire byte, so the function code that failed
+         has to survive parsing for the checksum to be computed over the same bytes. -->
+    <name>Read Discrete Inputs Exception Response</name>
+    <raw>0182018160</raw>
+    <root-type>ModbusADU</root-type>
+    <parser-arguments>
+      <driverType>MODBUS_RTU</driverType>
+      <response>true</response>
+    </parser-arguments>
+    <xml>
+      <ModbusADU>
+        <ModbusRtuADU>
+          <address dataType="uint" bitLength="8">1</address>
+          <pdu>
+            <ModbusPDU>
+              <errorFlag dataType="bit" bitLength="1">true</errorFlag>
+              <functionFlag dataType="uint" bitLength="7">2</functionFlag>
+              <ModbusPDUError>
+                <exceptionCode>
+                  <ModbusErrorCode dataType="uint" bitLength="8" stringRepresentation="ILLEGAL_FUNCTION">1</ModbusErrorCode>
+                </exceptionCode>
+              </ModbusPDUError>
+            </ModbusPDU>
+          </pdu>
+          <crc dataType="uint" bitLength="16">33120</crc>
+        </ModbusRtuADU>
+      </ModbusADU>
+    </xml>
+  </testcase>
+
 </test:testsuite>
