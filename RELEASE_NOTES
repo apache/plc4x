@@ -200,6 +200,13 @@ Bug Fixes
   certificate names the host the client connected to (DNS name or IP
   address in its subject alternative names), and server-certificate-file
   remains enforced on every channel also when tls.trust-store is set.
+- plc4net: a connection string's options are read as plc4go and
+  plc4j read them. An option name matches only in its own case
+  (Remote-Slot is not remote-slot), a bare name (?pdu-size) or an
+  empty value (?pdu-size=) means the default where it was read as
+  "true" or failed as no number, and of an option given twice the
+  first value counts, not the last. This holds for every plc4net
+  driver (Modbus, S7, SLMP).
 
 - plc4j OPC UA: with two or more subscriptions on one connection,
   the values of one subscription reached the consumers of

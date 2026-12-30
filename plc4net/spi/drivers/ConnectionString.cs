@@ -20,6 +20,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
 using org.apache.plc4net.exceptions;
@@ -48,18 +49,24 @@ namespace org.apache.plc4net.spi.drivers
             @"([?&][^=&]*(?:password|passwd|secret|token)[^=&]*=)[^&]*",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // The names a driver asked for, so the ones nobody read can be reported (DriverBase). Shared with
+        // every OptionReader made from this connection string.
+        private readonly HashSet<string> _read = new(StringComparer.Ordinal);
+
         private ConnectionString(
             string protocolCode,
             string? transportCode,
             string transportConfig,
             string paramString,
-            IReadOnlyDictionary<string, string> parameters)
+            IReadOnlyDictionary<string, string> parameters,
+            IReadOnlyCollection<string> repeatedParameters)
         {
             ProtocolCode = protocolCode;
             TransportCode = transportCode;
             TransportConfig = transportConfig;
             ParamString = paramString;
             Parameters = parameters;
+            RepeatedParameters = repeatedParameters;
         }
 
         /// <summary>e.g. "s7", "modbus-tcp".</summary>
@@ -74,8 +81,39 @@ namespace org.apache.plc4net.spi.drivers
         /// <summary>The raw query string, without the leading '?'. Empty when absent.</summary>
         public string ParamString { get; }
 
-        /// <summary>Query parameters, parsed. Keys are case-insensitive.</summary>
+        /// <summary>
+        /// Query parameters, parsed. Names are matched exactly, in their case, and a name given more than once
+        /// keeps its first value, as in plc4go (<c>url.Values.Get</c>) and plc4j (<c>ConfigurationFactory</c>).
+        /// A bare name (<c>?verbose</c>) has the empty value, which every reader takes as "not set".
+        /// </summary>
         public IReadOnlyDictionary<string, string> Parameters { get; }
+
+        /// <summary>The names the connection string gives more than once, in the order they first appear.</summary>
+        public IReadOnlyCollection<string> RepeatedParameters { get; }
+
+        /// <summary>
+        /// Marks an option as read by the driver, whether or not the connection string sets it, so it is not
+        /// reported as unknown. <see cref="GetParameter"/> and an <c>OptionReader</c> do this themselves.
+        /// </summary>
+        public void MarkRead(string name)
+        {
+            lock (_read)
+            {
+                _read.Add(name);
+            }
+        }
+
+        /// <summary>The names a driver asked for so far.</summary>
+        public IReadOnlyCollection<string> ReadParameters
+        {
+            get
+            {
+                lock (_read)
+                {
+                    return _read.ToArray();
+                }
+            }
+        }
 
         public static ConnectionString Parse(string? connectionString)
         {
@@ -107,20 +145,27 @@ namespace org.apache.plc4net.spi.drivers
                 ? match.Groups["paramString"].Value
                 : string.Empty;
 
+            var (parameters, repeated) = ParseParameters(paramString);
             return new ConnectionString(
                 protocolCode,
                 transportCode,
                 match.Groups["transportConfig"].Value,
                 paramString,
-                ParseParameters(paramString));
+                parameters,
+                repeated);
         }
 
-        private static IReadOnlyDictionary<string, string> ParseParameters(string paramString)
+        // The rules of plc4go's url.ParseQuery and url.Values.Get, which plc4j's ConfigurationFactory shares:
+        // a name matches only in its own case, a bare name ("?verbose") has the empty value, and of a repeated
+        // name the first value counts.
+        private static (IReadOnlyDictionary<string, string>, IReadOnlyCollection<string>) ParseParameters(
+            string paramString)
         {
-            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            var repeated = new List<string>();
             if (string.IsNullOrEmpty(paramString))
             {
-                return result;
+                return (result, repeated);
             }
 
             foreach (var pair in paramString.Split('&'))
@@ -130,17 +175,14 @@ namespace org.apache.plc4net.spi.drivers
                     continue;
                 }
                 var separator = pair.IndexOf('=');
-                if (separator < 0)
+                var key = Decode(separator < 0 ? pair : pair.Substring(0, separator));
+                var value = separator < 0 ? string.Empty : Decode(pair.Substring(separator + 1));
+                if (!result.TryAdd(key, value) && !repeated.Contains(key))
                 {
-                    // A bare flag, e.g. "?verbose" — treat as present-and-true.
-                    result[Decode(pair)] = "true";
-                    continue;
+                    repeated.Add(key);
                 }
-                var key = Decode(pair.Substring(0, separator));
-                var value = Decode(pair.Substring(separator + 1));
-                result[key] = value;
             }
-            return result;
+            return (result, repeated);
         }
 
         /// <summary>
@@ -159,11 +201,13 @@ namespace org.apache.plc4net.spi.drivers
         }
 
         /// <summary>
-        /// Looks up a parameter, returning <paramref name="defaultValue"/> when absent.
+        /// Looks up a parameter, returning <paramref name="defaultValue"/> when it is absent or empty (plc4go's
+        /// drivers take an empty value as not set). Marks the name as read.
         /// </summary>
         public string? GetParameter(string name, string? defaultValue = null)
         {
-            return Parameters.TryGetValue(name, out var value) ? value : defaultValue;
+            MarkRead(name);
+            return Parameters.TryGetValue(name, out var value) && value.Length > 0 ? value : defaultValue;
         }
 
         public int GetIntParameter(string name, int defaultValue)

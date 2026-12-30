@@ -19,6 +19,7 @@
 
 using System;
 using System.Globalization;
+using System.Linq;
 using org.apache.plc4net.exceptions;
 using org.apache.plc4net.spi.drivers;
 using Xunit;
@@ -88,20 +89,48 @@ namespace org.apache.plc4net.spi.test.drivers
         }
 
         [Fact]
-        public void Parameters_are_case_insensitive()
+        public void Parameter_names_match_only_in_their_own_case()
         {
+            // plc4go (url.Values) and plc4j (ConfigurationFactory) look option names up exactly.
             var cs = ConnectionString.Parse("x://h?Key=val");
 
-            Assert.Equal("val", cs.GetParameter("KEY"));
-            Assert.Equal("val", cs.GetParameter("key"));
+            Assert.Null(cs.GetParameter("key"));
+            Assert.Null(cs.GetParameter("KEY"));
+            Assert.Equal("val", cs.GetParameter("Key"));
         }
 
         [Fact]
-        public void Bare_flags_are_read_as_true()
+        public void A_bare_name_is_empty_and_reads_as_not_set()
         {
-            var cs = ConnectionString.Parse("s7://h?verbose");
+            // plc4go reads "?verbose" as the empty value, and its drivers take that as not set.
+            var cs = ConnectionString.Parse("s7://h?verbose&pdu-size=");
 
-            Assert.Equal("true", cs.GetParameter("verbose"));
+            Assert.Equal(string.Empty, cs.Parameters["verbose"]);
+            Assert.Null(cs.GetParameter("verbose"));
+            Assert.Equal("dflt", cs.GetParameter("pdu-size", "dflt"));
+            Assert.True(cs.GetBoolParameter("verbose", true));
+            Assert.False(cs.GetBoolParameter("verbose", false));
+        }
+
+        [Fact]
+        public void The_first_of_a_repeated_name_counts()
+        {
+            var cs = ConnectionString.Parse("s7://h?pdu-size=480&other=1&pdu-size=960&pdu-size=240");
+
+            Assert.Equal("480", cs.GetParameter("pdu-size"));
+            Assert.Equal(new[] { "pdu-size" }, cs.RepeatedParameters);
+        }
+
+        [Fact]
+        public void Reading_a_parameter_marks_it_as_read()
+        {
+            var cs = ConnectionString.Parse("s7://h?a=1&b=2");
+
+            cs.GetParameter("a");
+            cs.GetParameter("absent");
+            cs.MarkRead("other");
+
+            Assert.Equal(new[] { "a", "absent", "other" }, cs.ReadParameters.OrderBy(name => name));
         }
 
         [Fact]

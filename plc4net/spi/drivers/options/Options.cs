@@ -57,16 +57,22 @@ namespace org.apache.plc4net.spi.drivers.options
     public sealed class OptionReader
     {
         private readonly IReadOnlyDictionary<string, string> _parameters;
-        private readonly HashSet<string> _read = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConnectionString? _connectionString;
+        private readonly HashSet<string> _read = new(StringComparer.Ordinal);
 
         public OptionReader(IReadOnlyDictionary<string, string> parameters)
         {
             _parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
         }
 
+        /// <summary>
+        /// Reads the options of a connection string and records what was read in it too, so the driver can
+        /// report the options nothing read.
+        /// </summary>
         public OptionReader(ConnectionString connectionString)
             : this((connectionString ?? throw new ArgumentNullException(nameof(connectionString))).Parameters)
         {
+            _connectionString = connectionString;
         }
 
         /// <summary>
@@ -76,6 +82,7 @@ namespace org.apache.plc4net.spi.drivers.options
         public string? Get(string name)
         {
             _read.Add(name);
+            _connectionString?.MarkRead(name);
             return _parameters.TryGetValue(name, out var value) && value.Length > 0 ? value : null;
         }
 
