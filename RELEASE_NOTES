@@ -72,8 +72,31 @@ New Features
   that is set. channel-lifetime-ms and min-channel-lifetime-ms
   are read as in plc4j.
 
+- plc4py Modbus: reads the connection options of plc4j and plc4go,
+  with their names, defaults and accepted values, through code
+  generated from modbus.options: default-unit-identifier,
+  default-payload-byte-order, request-timeout-ms and
+  single-coil-write (see Incompatible changes for what this means
+  for existing connection strings). An option the driver does not
+  know is reported with a warning. ping-address,
+  max-coils-per-request and max-registers-per-request are not
+  read yet (plc4py has no ping and no read optimizer).
+
 Incompatible changes
 --------------------
+
+- plc4py Modbus: the options unit_identifier and byte_order are
+  deprecated; they still work, with a warning, and the plc4j and
+  plc4go names default-unit-identifier and
+  default-payload-byte-order win when both are given. Values are
+  checked as plc4j and plc4go check them: a unit identifier
+  outside 0..255 or that is no number is refused when the
+  connection string is read (before, it failed when the first
+  request was sent).
+- plc4py Modbus: a read or write waits for the device's answer for
+  request-timeout-ms, by default 5 seconds as in plc4j and plc4go;
+  it was a fixed 10 seconds for reads and 15 seconds for writes.
+  Set request-timeout-ms for a device that answers more slowly.
 
 - plc4j no longer depends on Jackson (or Woodstox). The audit
   log, the event pump and the PROFINET drivers use JDK-only
@@ -171,6 +194,12 @@ Bug Fixes
 - plc4py Modbus: a connection string that names a transport other
   than tcp (modbus:udp://...) is refused; before, it connected
   over TCP regardless.
+
+- plc4py Modbus: an answer that arrives after its request timed
+  out is dropped; before, it raised an error in the protocol
+  handler. A connection string with a transport code that
+  contains a '-' (modbus:tls-psk://...) is refused with a message
+  that says why; before, it failed with an AttributeError.
 
 - plc4py UMAS: a connection string that names a transport other
   than tcp (umas:udp://...) is refused; before, it connected over

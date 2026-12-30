@@ -66,6 +66,13 @@ class DefaultPlcWriter(PlcWriter):
         self._transport = None
         self._device = None
 
+    def _write_timeout_s(self) -> float:
+        """
+        How long a write request may take, in seconds. A driver with a request timeout option
+        returns it.
+        """
+        return 15
+
     async def _write(self, request: PlcWriteRequest) -> PlcWriteResponse:
         """
         Executes a PlcWriteRequest
@@ -86,7 +93,7 @@ class DefaultPlcWriter(PlcWriter):
             # Send the write request to the device and wait for a response
             logging.debug("Sending write request to Device")
             response = await asyncio.wait_for(
-                self._device.write(request, self._transport), 15
+                self._device.write(request, self._transport), self._write_timeout_s()
             )
             # Return the response
             return response

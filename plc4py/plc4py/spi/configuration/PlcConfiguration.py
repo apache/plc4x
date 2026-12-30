@@ -35,8 +35,8 @@ class PlcConfiguration:
 
     def _parse_configuration(self, url):
         regex = (
-            r"^(?P<protocol>[\w]*)"
-            + r"(:(?P<transport>[\w]*))?"
+            r"^(?P<protocol>[\w-]*)"
+            + r"(:(?P<transport>[\w-]*))?"
             + r":\/\/(?P<host>[\w+.]*)"
             + r"(:(?P<port>\d+))?"
             + r"/?(?P<parameters>(([^&=]*={1}[^&=]*){1}&*)*)"

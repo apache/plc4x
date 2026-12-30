@@ -16,14 +16,41 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-from plc4py.spi.configuration.PlcConfiguration import PlcConfiguration
+import logging
+from typing import Dict
 
+from plc4py.protocols.modbus.ModbusOptions import (
+    MODBUS_TCP_DEFAULT_PORTS,
+    MODBUS_TCP_DEFAULT_TRANSPORT,
+    ModbusByteOrder,
+    ModbusTcpOptions,
+)
+from plc4py.spi.configuration.Options import OptionReader
+from plc4py.spi.configuration.PlcConfiguration import PlcConfiguration
 from plc4py.utils.GenericTypes import ByteOrder
+
+logger = logging.getLogger(__name__)
+
+# The byte order the register codec uses for each value of default-payload-byte-order.
+BYTE_ORDERS: Dict[ModbusByteOrder, ByteOrder] = {
+    ModbusByteOrder.BIG_ENDIAN: ByteOrder.BIG_ENDIAN,
+    ModbusByteOrder.LITTLE_ENDIAN: ByteOrder.LITTLE_ENDIAN,
+    ModbusByteOrder.BIG_ENDIAN_BYTE_SWAP: ByteOrder.BIG_ENDIAN_BYTE_SWAP,
+    ModbusByteOrder.LITTLE_ENDIAN_BYTE_SWAP: ByteOrder.LITTLE_ENDIAN_BYTE_SWAP,
+}
+
+# Option names plc4py read before it read the names of modbus.options, which plc4j and plc4go
+# read: still accepted, with a warning, so existing connection strings keep working.
+LEGACY_OPTION_NAMES: Dict[str, str] = {
+    "unit_identifier": "default-unit-identifier",
+    "byte_order": "default-payload-byte-order",
+}
 
 
 class ModbusConfiguration(PlcConfiguration):
     """
-    Specific Modbus Configuration
+    Specific Modbus Configuration: the options of modbus.options, parsed by the code generated
+    from it (plc4py.protocols.modbus.ModbusOptions).
     """
 
     def __init__(self, url):
@@ -32,14 +59,49 @@ class ModbusConfiguration(PlcConfiguration):
 
         Args:
             url (str): The URL of the Modbus device.
+
+        Raises:
+            ValueError: when an option has a value it does not accept.
         """
         super().__init__(url)
 
-        # Set the transport to TCP if not specified
-        self.transport = self.transport or "tcp"
-        # Set the port to 502 if not specified
-        self.port = self.port or 502
-        # Get the unit identifier from the parameters, default to 1
-        self.unit_identifier = self.parameters.get("unit_identifier", 1)
+        # The default transport and its port, when the connection string names none
+        self.transport = self.transport or MODBUS_TCP_DEFAULT_TRANSPORT
+        self.port = self.port or MODBUS_TCP_DEFAULT_PORTS.get(self.transport.lower())
+
+        reader = OptionReader(self.parameters)
+        self.options: ModbusTcpOptions = ModbusTcpOptions.parse(reader)
+        self._apply_legacy_options(reader)
+        reader.report_unknown("modbus-tcp")
+
+        # The unit identifier (slave id) of the device
+        self.unit_identifier: int = self.options.default_unit_identifier
         # Specifies the byte/word order of the payload
-        self.byte_order = ByteOrder[self.parameters.get("byte_order", "BIG_ENDIAN")]
+        self.byte_order: ByteOrder = BYTE_ORDERS[
+            self.options.default_payload_byte_order
+        ]
+
+    def _apply_legacy_options(self, reader: OptionReader) -> None:
+        for legacy_name, name in LEGACY_OPTION_NAMES.items():
+            value = reader.get(legacy_name)
+            if value is None:
+                continue
+            if self.parameters.get(name):
+                logger.warning(
+                    "Connection string option '%s' is ignored: '%s' is set as well",
+                    legacy_name,
+                    name,
+                )
+                continue
+            logger.warning(
+                "Connection string option '%s' is deprecated, use '%s'",
+                legacy_name,
+                name,
+            )
+            # Parsed by the generated code under its current name, so it accepts what that accepts.
+            try:
+                legacy = ModbusTcpOptions.parse(OptionReader({name: value}))
+            except ValueError as e:
+                raise ValueError(f"{legacy_name} (now {name}): {e}") from e
+            attribute = name.replace("-", "_")
+            setattr(self.options, attribute, getattr(legacy, attribute))

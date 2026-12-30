@@ -49,7 +49,8 @@ public class ModbusTcpConfiguration implements Configuration {
 
   @ConfigurationParameter("ping-address")
   @StringDefaultValue("4x00001:BOOL")
-  @Description("Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).")
+  @Description("Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).\n"
+          + "Not available in plc4py: plc4py connections have no ping yet")
   private String pingAddress;
 
   @ConfigurationParameter("default-payload-byte-order")
@@ -65,13 +66,15 @@ public class ModbusTcpConfiguration implements Configuration {
 
   @ConfigurationParameter("max-coils-per-request")
   @IntDefaultValue(2000)
-  @Description("Maximum number of coils addressable in one request (Defaults to 2000)")
+  @Description("Maximum number of coils addressable in one request (Defaults to 2000)\n"
+          + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds")
   @Since("0.13.0")
   private int maxCoilsPerRequest;
 
   @ConfigurationParameter("max-registers-per-request")
   @IntDefaultValue(125)
-  @Description("Maximum number of registers addressable in one request (Defaults to 125)")
+  @Description("Maximum number of registers addressable in one request (Defaults to 125)\n"
+          + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds")
   @Since("0.13.0")
   private int maxRegistersPerRequest;
 

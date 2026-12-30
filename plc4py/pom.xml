@@ -303,6 +303,20 @@
                   <outputDir>${project.basedir}/plc4py/protocols</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/modbus/.../modbus.options -->
+              <execution>
+                <id>generate-modbus-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>modbus</protocolName>
+                  <languageName>python</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/plc4py/protocols</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-simulated-driver</id>
                 <phase>generate-sources</phase>

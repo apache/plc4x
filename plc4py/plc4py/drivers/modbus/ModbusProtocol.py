@@ -87,8 +87,10 @@ class ModbusProtocol(Plc4xBaseProtocol):
             # set the PDU (data) as a result of the associated Future object.
             if adu.transaction_identifier in self.messages:
                 logging.debug(f"Found transaction ID {adu.transaction_identifier}")
-                self.messages[adu.transaction_identifier].set_result(adu.pdu)
-                self.messages.pop(adu.transaction_identifier)
+                message_future = self.messages.pop(adu.transaction_identifier)
+                # A request that timed out was cancelled; its late answer is dropped.
+                if not message_future.done():
+                    message_future.set_result(adu.pdu)
             # If the ADU transaction identifier is not found, log an error
             # message and close the connection.
             else:

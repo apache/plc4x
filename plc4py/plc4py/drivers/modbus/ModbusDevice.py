@@ -62,6 +62,9 @@ from plc4py.utils.GenericTypes import AtomicInteger, ByteOrder
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleCoilsRequest import (
     ModbusPDUWriteMultipleCoilsRequest,
 )
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleCoilRequest import (
+    ModbusPDUWriteSingleCoilRequest,
+)
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleHoldingRegistersRequest import (
     ModbusPDUWriteMultipleHoldingRegistersRequestBuilder,
 )
@@ -213,7 +216,13 @@ class ModbusDevice:
         loop = asyncio.get_running_loop()
         message_future = loop.create_future()
         values = request.values[request.tag_names[0]]
-        if isinstance(tag, ModbusTagCoil):
+        if isinstance(tag, ModbusTagCoil) and self._is_single_coil_write(tag, values):
+            # single-coil-write: function code 0x05, for devices without 0x0F
+            single = values.value[0] if isinstance(values, PlcList) else values
+            pdu = ModbusPDUWriteSingleCoilRequest(
+                tag.address, 0xFF00 if single.get_bool() else 0x0000
+            )
+        elif isinstance(tag, ModbusTagCoil):
             values = self._serialize_data_items(tag, values)
             pdu = ModbusPDUWriteMultipleCoilsRequest(tag.address, tag.quantity, values)
         elif isinstance(tag, ModbusTagDiscreteInput):
@@ -262,6 +271,15 @@ class ModbusDevice:
             PlcResponseCode.OK, {request.tag_names[0]: response_item}
         )
         return write_response
+
+    def _is_single_coil_write(self, tag: ModbusTagCoil, values: PlcValue) -> bool:
+        """
+        A write of one coil uses write single coil (0x05) when single-coil-write is set, as in
+        plc4j and plc4go; a write of several coils still uses write multiple coils (0x0F).
+        """
+        if not self._configuration.options.single_coil_write or tag.quantity != 1:
+            return False
+        return not isinstance(values, PlcList) or len(values.value) == 1
 
     def _serialize_data_items(self, tag: ModbusTag, values: PlcValue) -> List[int]:
         if (

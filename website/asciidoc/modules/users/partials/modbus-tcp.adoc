@@ -41,7 +41,8 @@
 5+|Config options:
 |`request-timeout-ms` |INT |5000| |Default timeout for all types of requests.
 |`default-unit-identifier` |INT |1| |Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.
-|`ping-address` |STRING |4x00001:BOOL| |Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).
+|`ping-address` |STRING |4x00001:BOOL| |Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1). +
+Not available in plc4py: plc4py connections have no ping yet
 |`default-payload-byte-order` |STRING |BIG_ENDIAN| |Default encoding used for transporting register values (Defaults to BIG_ENDIAN). +
 Allowed values are:  +
  - BIG_ENDIAN +
@@ -51,8 +52,10 @@ Allowed values are:  +
  +
 *Since: 0.13.0*
 |`max-coils-per-request` |INT |2000| |Maximum number of coils addressable in one request (Defaults to 2000) +
+Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds +
 *Since: 0.13.0*
 |`max-registers-per-request` |INT |125| |Maximum number of registers addressable in one request (Defaults to 125) +
+Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds +
 *Since: 0.13.0*
 |`single-coil-write` |BOOLEAN |false| |Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false). +
 *Since: 1.1.0*

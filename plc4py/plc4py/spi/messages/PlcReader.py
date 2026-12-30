@@ -65,6 +65,13 @@ class DefaultPlcReader(PlcReader):
         self._transport = None
         self._device = None
 
+    def _read_timeout_s(self) -> float:
+        """
+        How long a read request may take, in seconds. A driver with a request timeout option
+        returns it.
+        """
+        return 10
+
     async def _read(self, request: PlcReadRequest) -> PlcReadResponse:
         """
         Executes a PlcReadRequest
@@ -84,7 +91,7 @@ class DefaultPlcReader(PlcReader):
         try:
             logging.debug("Sending read request to Device")
             response = await asyncio.wait_for(
-                self._device.read(request, self._transport), 10
+                self._device.read(request, self._transport), self._read_timeout_s()
             )
             return response
         except Exception as e:
