@@ -78,7 +78,8 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("s7://192.168.0.1?cotp.remote-rack=2&cotp.remote-slot=3", 0x01, 0x23)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OTHERS", 0x03, 0x01)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OS", 0x02, 0x01)]
-        [InlineData("s7://192.168.0.1?cotp.remote-rack=3&cotp.remote-slot=4&cotp.remote-tsap=0x0300", 0x03, 0x00)] // wins over rack and slot
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=3&cotp.remote-slot=4&cotp.remote-tsap=768", 0x03, 0x00)] // wins over rack and slot
+        [InlineData("s7://192.168.0.1?cotp.remote-tsap=0300", 0x01, 0x2C)] // decimal 300, as plc4j reads it
         // A rack or slot beyond four bits is encoded as plc4j's S7TsapIdEncoder and plc4go's encodeS7TsapId encode
         // it, not refused: rack 16 reaches the device group's byte, a negative rack fills it, slot 20 keeps 4.
         [InlineData("s7://192.168.0.1?cotp.remote-rack=16&cotp.remote-slot=1", 0x01, 0x01)]
@@ -102,7 +103,7 @@ namespace org.apache.plc4net.drivers.s7.test
         {
             var transport = Ready();
 
-            Connect(transport, "s7://192.168.0.1?cotp.local-tsap=0x4D57");
+            Connect(transport, "s7://192.168.0.1?cotp.local-tsap=19799"); // 0x4D57
 
             var cr = Frames(transport.GetAllWrittenData())[0];
             Assert.Equal(0xC1, cr[14]);
@@ -222,7 +223,10 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("cotp.remote-rack=2147483648")]
         [InlineData("cotp.local-slot=1a")]
         [InlineData("cotp.remote-tsap=zz")]
-        [InlineData("cotp.remote-tsap=0x10000")]
+        [InlineData("cotp.remote-tsap=65536")]
+        // plc4j reads a TSAP as a decimal int (Integer.parseInt): 0x0300 is no number there, 0300 is 300.
+        [InlineData("cotp.remote-tsap=0x0300")]
+        [InlineData("cotp.local-tsap=4D57")]
         [InlineData("cotp.local-tsap=-5")]
         [InlineData("cotp.remote-device-group=BANANA")]
         [InlineData("cotp.local-device-group=256")]
@@ -255,7 +259,7 @@ namespace org.apache.plc4net.drivers.s7.test
         [Theory]
         [InlineData("cotp.remote-rack=15&cotp.remote-slot=15")]
         [InlineData("cotp.remote-device-group=PG_OR_PC&cotp.local-device-group=OTHERS")]
-        [InlineData("cotp.remote-tsap=0x0100&cotp.local-tsap=0x0200")]
+        [InlineData("cotp.remote-tsap=256&cotp.local-tsap=512")]
         [InlineData("pdu-size=480&max-amq-caller=4&max-amq-callee=4&read-timeout-ms=2000")]
         [InlineData("controller-type=ANY")]
         [InlineData("controller-type=S7_200")]

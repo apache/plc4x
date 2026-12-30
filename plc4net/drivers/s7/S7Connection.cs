@@ -62,7 +62,7 @@ namespace org.apache.plc4net.drivers.s7
     /// <c>cotp.remote-slot</c> (0 and 0), <c>cotp.local-rack</c> and <c>cotp.local-slot</c> (1 and 1),
     /// <c>cotp.remote-device-group</c> and <c>cotp.local-device-group</c> (<c>PG_OR_PC</c>, <c>OS</c> or
     /// <c>OTHERS</c>; <c>PG_OR_PC</c> and <c>OTHERS</c>; plc4j only), <c>cotp.remote-tsap</c> and
-    /// <c>cotp.local-tsap</c> (hexadecimal, replacing what the rack, slot and device group give; plc4j only),
+    /// <c>cotp.local-tsap</c> (a decimal number, replacing what the rack, slot and device group give; plc4j only),
     /// <c>pdu-size</c> (1024), <c>max-amq-caller</c> and <c>max-amq-callee</c> (8), <c>read-timeout-ms</c>
     /// (10000, plc4j only), and, read only by plc4net, <c>subscription-polling-interval-ms</c> (1000) and
     /// <c>ping-address</c> (%M0:BYTE).
@@ -275,21 +275,14 @@ namespace org.apache.plc4net.drivers.s7
             }
         }
 
-        /// <summary>A TSAP, written in hexadecimal (<c>0x0300</c>); 0 when the parameter is absent.</summary>
+        /// <summary>
+        /// A TSAP, written as plc4j's COTP transport reads it: a decimal number (<c>768</c> for 0x0300), here from 0
+        /// to 65535; 0 when the parameter is absent, which means the rack, slot and device group give it.
+        /// </summary>
         private static int TsapParameter(ConnectionString connectionString, string name)
         {
             var raw = connectionString.GetParameter(name);
-            if (raw == null)
-            {
-                return 0;
-            }
-            var hex = raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? raw.Substring(2) : raw;
-            if (!int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)
-                || value < 0 || value > 0xFFFF)
-            {
-                throw new PlcConnectionException($"{name} must be a hexadecimal TSAP such as 0x0300, but was '{raw}'.");
-            }
-            return value;
+            return raw == null ? 0 : (int)OptionParsers.ParseUnsigned(name, raw, 0, ushort.MaxValue);
         }
 
         /// <summary>

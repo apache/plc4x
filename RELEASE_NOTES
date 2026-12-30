@@ -415,6 +415,12 @@ Bug Fixes
   answers, a message of up to 240 bytes is accepted also when
   pdu-size is smaller.
 
+- plc4net S7: cotp.local-tsap and cotp.remote-tsap are decimal
+  numbers from 0 to 65535, as plc4j reads them and the S7 page
+  documents them (cotp.remote-tsap=512 for 0x0200). plc4net read
+  them as hexadecimal, so 512 meant 0x0512 and 0300 meant 0x0300
+  where plc4j takes 300; 0x0200 is refused now.
+
 - plc4net transports: their options have the names, prefix,
   values and defaults of plc4go and plc4j. An option is written
   with the code of the transport in use as its prefix and is not
