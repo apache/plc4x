@@ -788,6 +788,15 @@ Bug Fixes
   reading it worked. It is written from the same list of lists a
   read returns.
 
+- plc4go ADS: a subscription to an element or a range of an array
+  by symbolic address (MAIN.arr[1], .CURRENTPASSWORDS[1..2])
+  watched the whole array from its start and delivered all of it.
+  A subscription resolves its tags as a read does now: it watches
+  and delivers the element or range the address names. A direct
+  address with a selection (0x4040/0x80[0..3]:INT) watched and
+  delivered its first element only; it is delivered as the list of
+  its elements, as a read returns it.
+
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.

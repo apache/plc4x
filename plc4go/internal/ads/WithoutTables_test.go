@@ -163,8 +163,8 @@ func TestWithoutTables_aSymbolicAddressIsRefusedWithAClearError(t *testing.T) {
 	assert.Equal(t, []string{"ReadDeviceInfo"}, device.seen())
 }
 
-// Subscriptions and values resolve symbolic addresses through the driver context; they are
-// refused the same way.
+// Values to write resolve symbolic addresses through the driver context; they are refused the
+// same way.
 func TestWithoutTables_symbolicResolutionInTheDriverContextIsRefused(t *testing.T) {
 	driverContext := &DriverContext{skipSymbolAndDataTypeTables: true}
 

@@ -65,22 +65,13 @@ func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel
 	subResults := map[string]apiModel.PlcSubscriptionRequestResult{}
 	// Iterate over all requests and add the result-channels to the list
 	for _, tagName := range subscriptionRequest.GetTagNames() {
-		tag := subscriptionRequest.GetTag(tagName)
-		var directTag dirverModel.DirectPlcTag
-		switch tag.(type) {
-		case dirverModel.DirectPlcTag:
-			directTag = tag.(dirverModel.DirectPlcTag)
-		case dirverModel.SymbolicPlcTag:
-			symbolicTag := tag.(dirverModel.SymbolicPlcTag)
-			directTagPtr, err := m.driverContext.getDirectTagForSymbolTag(symbolicTag)
-			if err != nil {
-				m.log.Warn().Err(err).Str("tagName", tagName).Msg("error resolving symbolic tag for subscription")
-				subResults[tagName] = spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.Wrap(err, "error resolving symbolic tag"))
-				continue
-			}
-			directTag = *directTagPtr
-		default:
-			subResults[tagName] = spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.New("invalid tag type"))
+		// A tag is resolved as a read of it is: a symbolic address to the element, range or member
+		// it names, a direct address with its selection. The notification then watches exactly what
+		// that read would read.
+		directTag, err := m.directTagFor(ctx, subscriptionRequest.GetTag(tagName))
+		if err != nil {
+			m.log.Warn().Err(err).Str("tagName", tagName).Msg("error resolving tag for subscription")
+			subResults[tagName] = spiModel.NewDefaultPlcSubscriptionRequestResult(subscriptionRequest, nil, errors.Wrapf(err, "error resolving tag %s", tagName))
 			continue
 		}
 
@@ -90,7 +81,7 @@ func (m *Connection) Subscribe(ctx context.Context, subscriptionRequest apiModel
 		subSubscriptionRequests[tagName] = spiModel.NewDefaultPlcSubscriptionRequest(
 			m,
 			[]string{tagName},
-			map[string]apiModel.PlcSubscriptionTag{tagName: directTag},
+			map[string]apiModel.PlcSubscriptionTag{tagName: *directTag},
 			map[string]apiModel.PlcSubscriptionType{tagName: subscriptionType},
 			map[string]time.Duration{tagName: interval},
 			map[string][]apiModel.PlcSubscriptionEventConsumer{tagName: preRegisteredConsumers},
@@ -199,7 +190,7 @@ func (m *Connection) subscribe(ctx context.Context, subscriptionRequest apiModel
 		if subscriptionRequest.(*spiModel.DefaultPlcSubscriptionRequest).GetType(tagName) == apiModel.SubscriptionCyclic {
 			transmissionMode = model.AdsTransMode_CYCLIC
 		}
-		response, err := m.ExecuteAdsAddDeviceNotificationRequest(ctx, directTag.IndexGroup, directTag.IndexOffset, directTag.DataType.GetSize(), transmissionMode, 0, cycleTime)
+		response, err := m.ExecuteAdsAddDeviceNotificationRequest(ctx, directTag.IndexGroup, directTag.IndexOffset, directTag.TransferSizeInBytes(), transmissionMode, 0, cycleTime)
 		if err != nil {
 			utils.DeliverResult(m.log, responseChan, spiModel.NewDefaultPlcSubscriptionRequestResult(
 				subscriptionRequest,
@@ -318,9 +309,10 @@ func (m *Connection) handleIncomingDeviceNotificationRequest(deviceNotificationR
 			// is not: without the byte order every multi-byte value would be read reversed.
 			readBuffer := utils.NewReadBufferByteBased(sample.GetData(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 
-			// Parse the data according to theÏ type data stored in the tag
+			// Decode the data as a read of the same tag decodes it: the element or range the
+			// address selected, out of the bytes the notification watches.
 			directTag := adsSubscriptionHandler.GetDirectTag()
-			plcValue, err := m.parsePlcValue(directTag.DataType, directTag.DataType.GetArrayInfo(), readBuffer)
+			plcValue, err := m.parsePlcValueOfSize(directTag.DataType, directTag.DecodeArrayInfo(), readBuffer, uint64(directTag.TransferSizeInBytes()))
 			if err != nil {
 				continue
 			}
