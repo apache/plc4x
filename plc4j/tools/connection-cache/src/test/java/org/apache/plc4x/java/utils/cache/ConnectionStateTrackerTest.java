@@ -24,6 +24,7 @@ import org.apache.plc4x.java.api.listener.ConnectionStateListener;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionEvent;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionRequest;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionResponse;
+import org.apache.plc4x.java.api.messages.PlcUnsubscriptionRequest;
 import org.apache.plc4x.java.api.model.PlcSubscriptionHandle;
 import org.apache.plc4x.java.api.model.PlcSubscriptionTag;
 import org.apache.plc4x.java.api.model.PlcTag;
@@ -332,6 +333,60 @@ class ConnectionStateTrackerTest {
         assertEquals(1, tracker.getSubscriptionCount());
         // ...and a client still holding the ORIGINAL handle now resolves to the NEW handle.
         assertSame(newHandle, tracker.getCurrentHandle(mockHandle));
+    }
+
+    @Test
+    void testRestoreState_undoesASubscriptionRemovedWhileItWasRestored() {
+        LinkedHashSet<String> tagNames = new LinkedHashSet<>();
+        tagNames.add("tag1");
+        when(mockResponse.getTagNames()).thenReturn(tagNames);
+        when(mockResponse.getSubscriptionHandle("tag1")).thenReturn(mockHandle);
+        tracker.recordSubscription(mockRequest, mockConsumer, mockResponse);
+
+        PlcSubscriptionTag subTag = mock(PlcSubscriptionTag.class);
+        PlcTag innerTag = mock(PlcTag.class);
+        when(mockRequest.getTagNames()).thenReturn(tagNames);
+        when(mockRequest.getTag("tag1")).thenReturn(subTag);
+        when(subTag.getPlcSubscriptionType()).thenReturn(PlcSubscriptionType.CHANGE_OF_STATE);
+        when(subTag.getTag()).thenReturn(innerTag);
+        when(subTag.getDuration()).thenReturn(Optional.empty());
+
+        PlcSubscriptionHandle newHandle = mock(PlcSubscriptionHandle.class);
+        PlcSubscriptionResponse newResponse = mock(PlcSubscriptionResponse.class);
+        when(newResponse.getTagNames()).thenReturn(tagNames);
+        when(newResponse.getSubscriptionHandle("tag1")).thenReturn(newHandle);
+        when(newResponse.getSubscriptionHandles()).thenReturn(List.of(newHandle));
+
+        // The client unsubscribes (through its lease) while the subscription is being made again.
+        PlcSubscriptionRequest rebuilt = mock(PlcSubscriptionRequest.class);
+        doAnswer(inv -> {
+            tracker.removeSubscription(List.of(mockHandle));
+            return CompletableFuture.completedFuture(newResponse);
+        }).when(rebuilt).execute();
+        PlcSubscriptionRequest.Builder builder = mock(PlcSubscriptionRequest.Builder.class, RETURNS_SELF);
+        when(builder.build()).thenReturn(rebuilt);
+
+        PlcUnsubscriptionRequest undo = mock(PlcUnsubscriptionRequest.class);
+        when(undo.execute()).thenReturn(CompletableFuture.completedFuture(null));
+        PlcUnsubscriptionRequest.Builder unsubscriptionBuilder = mock(PlcUnsubscriptionRequest.Builder.class, RETURNS_SELF);
+        when(unsubscriptionBuilder.build()).thenReturn(undo);
+
+        PlcConnection newConnection = mock(PlcConnection.class);
+        when(newConnection.subscriptionRequestBuilder()).thenReturn(builder);
+        when(newConnection.unsubscriptionRequestBuilder()).thenReturn(unsubscriptionBuilder);
+
+        tracker.restoreState(newConnection);
+
+        // The subscription made on the new connection is taken back, and nothing is left recorded.
+        verify(unsubscriptionBuilder).addHandles(List.of(newHandle));
+        verify(undo).execute();
+        assertEquals(0, tracker.getSubscriptionCount());
+
+        // If taking it back fails, that is only logged.
+        when(undo.execute()).thenReturn(CompletableFuture.failedFuture(new RuntimeException("gone")));
+        tracker.recordSubscription(mockRequest, mockConsumer, mockResponse);
+        assertDoesNotThrow(() -> tracker.restoreState(newConnection));
+        assertEquals(0, tracker.getSubscriptionCount());
     }
 
     @Test

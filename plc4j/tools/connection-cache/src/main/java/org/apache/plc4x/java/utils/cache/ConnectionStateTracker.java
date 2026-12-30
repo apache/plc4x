@@ -248,6 +248,13 @@ public class ConnectionStateTracker {
             try {
                 PlcSubscriptionResponse newResponse = resubscribe(connection, record);
                 record.updateAfterReconnection(newResponse);
+                if (!subscriptions.containsKey(entry.getKey())) {
+                    // The client unsubscribed while this subscription was being made again (a reported
+                    // connection loss restores while a lease may be in use): undo it on the new connection,
+                    // or it would deliver events nobody can stop.
+                    unsubscribeQuietly(connection, entry.getKey(), newResponse);
+                    continue;
+                }
                 restored++;
                 LOGGER.debug("[{}] Restored subscription {} ({} tags) on the new connection",
                     connectionString, entry.getKey(), newResponse.getTagNames().size());
@@ -320,6 +327,27 @@ public class ConnectionStateTracker {
         }
 
         return builder.build().execute().get(RESUBSCRIBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Unsubscribes the handles of {@code response} on {@code connection}, bounded by
+     * {@link #RESUBSCRIBE_TIMEOUT_MS}; a failure is only logged.
+     */
+    private void unsubscribeQuietly(PlcConnection connection, String subscriptionId, PlcSubscriptionResponse response) {
+        try {
+            connection.unsubscriptionRequestBuilder()
+                .addHandles(new ArrayList<>(response.getSubscriptionHandles()))
+                .build()
+                .execute()
+                .get(RESUBSCRIBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            LOGGER.debug("[{}] Subscription {} was removed while it was restored, unsubscribed it again",
+                connectionString, subscriptionId);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            LOGGER.warn("[{}] Subscription {} was removed while it was restored, unsubscribing it failed: {}",
+                connectionString, subscriptionId, e.getMessage());
+        }
     }
 
     /**

@@ -18,8 +18,11 @@
  */
 package org.apache.plc4x.java.utils.cache;
 
+import org.apache.plc4x.java.api.EventPlcConnection;
 import org.apache.plc4x.java.api.PlcConnection;
 import org.apache.plc4x.java.api.exceptions.PlcConnectionException;
+import org.apache.plc4x.java.api.listener.ConnectionStateListener;
+import org.apache.plc4x.java.api.types.ConnectionStateChangeType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,6 +30,7 @@ import java.util.LinkedList;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -53,6 +57,13 @@ import java.util.concurrent.locks.ReentrantLock;
  * own lock (lease -&gt; container), which is why {@link #close()} closes an outstanding lease before
  * taking the container lock rather than while holding it.
  * Timer tasks are canceled before attempting to close connections to prevent deadlocks.
+ * <p>
+ * Connection loss: on a connection that supports events the container registers a
+ * {@link ConnectionStateListener}. A {@link ConnectionStateChangeType#CONNECTION_LOST} only hands
+ * {@link #onConnectionLost(PlcConnection)} to its own daemon thread, so the driver's thread that reports it
+ * never waits for the container lock or for the reconnect, and a reconnect (which may take up to
+ * {@code maxWaitTimeMs} plus the re-subscriptions) never occupies a thread of the timeout scheduler, whose
+ * wait timeouts must fire on time.
  * Every blocking I/O performed under the lock is time-bounded — connect (see {@link #connectBounded()},
  * bounded by {@code maxWaitTimeMs}), ping ({@code pingTimeoutMs}) and close ({@code closeTimeoutMs}) — so
  * a hung driver can never hold the lock indefinitely and starve other callers of the same connection.
@@ -64,6 +75,8 @@ class ConnectionContainer {
     private final String connectionString;
     private final ThrowingSupplier<PlcConnection> connectionFactory;
     private final ScheduledExecutorService scheduler;
+    // Runs the handling of a connection loss (see onConnectionLost).
+    private final Executor lossExecutor;
     private final long maxIdleTimeMs;
     private final long maxLeaseTimeMs;
     private final long maxWaitTimeMs;
@@ -77,6 +90,9 @@ class ConnectionContainer {
     private final ConnectionStateTracker stateTracker;
 
     private PlcConnection connection;
+    // The listener watching `connection` for a loss, or null when it does not support events. Guarded by
+    // the lock; removed from the connection before the container closes or replaces it.
+    private ConnectionStateListener lossListener;
     // When true, the next lease MUST validate (ping) the connection regardless of how recently it
     // was used. Set when a lease is force-returned (e.g. by a max-lease timeout) because the
     // connection may be dead. In all other cases validation is decided purely from idle time at
@@ -116,7 +132,25 @@ class ConnectionContainer {
                                ScheduledExecutorService scheduler,
                                long maxIdleTimeMs, long maxLeaseTimeMs, long maxWaitTimeMs,
                                long pingTimeoutMs, long idlePingThresholdMs, long closeTimeoutMs) {
+        this(connectionString, connectionFactory, scheduler, maxIdleTimeMs, maxLeaseTimeMs, maxWaitTimeMs,
+            pingTimeoutMs, idlePingThresholdMs, closeTimeoutMs, null);
+    }
+
+    /**
+     * @param lossExecutor runs the handling of a reported connection loss; {@code null} starts a daemon
+     *                     thread per report (tests pass a single-threaded executor to wait for it)
+     */
+    ConnectionContainer(String connectionString, ThrowingSupplier<PlcConnection> connectionFactory,
+                        ScheduledExecutorService scheduler,
+                        long maxIdleTimeMs, long maxLeaseTimeMs, long maxWaitTimeMs,
+                        long pingTimeoutMs, long idlePingThresholdMs, long closeTimeoutMs,
+                        Executor lossExecutor) {
         this.connectionString = connectionString;
+        this.lossExecutor = lossExecutor != null ? lossExecutor : task -> {
+            Thread thread = new Thread(task, "cache-reconnect-" + connectionString);
+            thread.setDaemon(true);
+            thread.start();
+        };
         this.connectionFactory = connectionFactory;
         this.scheduler = scheduler;
         this.maxIdleTimeMs = maxIdleTimeMs;
@@ -181,6 +215,7 @@ class ConnectionContainer {
                     if (!validate()) {
                         LOGGER.debug("Connection failed validation, closing and getting new connection");
                         PlcConnection failed = connection;
+                        unwatch(failed);
                         connection = null;
                         closeBounded(failed);
                         try {
@@ -232,7 +267,7 @@ class ConnectionContainer {
         long leaseId = currentLeaseId;
         return new LeasedPlcConnection(connectionString, connection, stateTracker, (conn, invalidated, lid) -> {
             if(invalidated) {
-                invalidateLease(lid);
+                invalidateLease(lid, conn);
             } else {
                 returnLease(lid, false);
             }
@@ -338,14 +373,24 @@ class ConnectionContainer {
      * If the leaseId doesn't match the current active lease, the invalidation is silently ignored.
      * This prevents stale callbacks from old leases from destroying active connections.
      *
+     * If the connection the lease failed on is no longer the one the container holds (a reported loss
+     * replaced it while the lease was being given back), the replacement is kept and the return is a normal
+     * one.
+     *
      * @param leaseId The lease identity of the invalidating connection
+     * @param failed  The connection the lease used and saw fail
      */
-    private void invalidateLease(long leaseId) {
+    private void invalidateLease(long leaseId, PlcConnection failed) {
         lock.lock();
         try {
             // Verify this callback is from the current active lease — ignore stale invalidations
             if (leaseId != currentLeaseId) {
                 LOGGER.debug("Ignoring stale invalidation from lease {}, current is {}: {}", leaseId, currentLeaseId, connectionString);
+                return;
+            }
+            if (failed != connection) {
+                LOGGER.debug("Lease failed on a connection already replaced, keeping the new one: {}", connectionString);
+                returnLease(leaseId, false);
                 return;
             }
 
@@ -537,8 +582,97 @@ class ConnectionContainer {
         // Drop the reference FIRST so the next lease reconnects even if the close hangs and gets
         // abandoned by the close timeout below.
         PlcConnection toClose = connection;
+        unwatch(toClose);
         connection = null;
         closeBounded(toClose);
+    }
+
+    /**
+     * Replaces a connection whose driver reported {@link ConnectionStateChangeType#CONNECTION_LOST}: closes
+     * it, establishes a new one (which restores the recorded subscriptions and event listeners, see
+     * {@link #establish()}) and, if a lease is out, lets that lease go on with the new connection.
+     * <p>
+     * Runs on its own thread (see {@code lossExecutor}) under the container lock, like the validation in
+     * {@link #lease()}, so it never runs at the same time as a lease, a return or an invalidation of this
+     * container. A report for a connection the container no longer holds (it was replaced or closed
+     * meanwhile, or the driver reported the loss twice) is ignored, so one loss causes one reconnect. If the
+     * connection is idle and nothing is recorded to restore, it is only dropped; the next lease connects. If
+     * the reconnect fails, the container is left without a connection and the next {@link #lease()} connects
+     * and restores, as after an invalidated lease; there is no retry in the background.
+     */
+    private void onConnectionLost(PlcConnection lost) {
+        lock.lock();
+        try {
+            if (lost != connection) {
+                LOGGER.debug("Ignoring a loss report for a connection no longer in use: {}", connectionString);
+                return;
+            }
+            unwatch(lost);
+            connection = null;
+            closeBounded(lost);
+            if (leasedConnection == null && !stateTracker.hasStateToRestore()) {
+                LOGGER.info("Idle connection reported lost, dropped it: {}", connectionString);
+                return;
+            }
+            LOGGER.warn("Connection reported lost, reconnecting: {}", connectionString);
+            PlcConnection replacement;
+            try {
+                replacement = establish();
+            } catch (PlcConnectionException e) {
+                LOGGER.warn("Reconnecting after a connection loss failed, the next lease tries again: {}: {}",
+                    connectionString, e.getMessage());
+                return;
+            }
+            connection = replacement;
+            LeasedPlcConnection lease = leasedConnection;
+            if (lease != null) {
+                // No-op if the lease was given back meanwhile (its delegate is null then).
+                lease.replaceDelegate(lost, replacement);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Watches {@code conn} for a {@link ConnectionStateChangeType#CONNECTION_LOST}. A connection that does not
+     * support events is not watched; such a connection is still replaced when an operation on it fails or it
+     * fails the validation ping. Must be called with the lock held.
+     */
+    private void watch(PlcConnection conn) {
+        if (!(conn instanceof EventPlcConnection eventConnection)) {
+            return;
+        }
+        ConnectionStateListener listener = event -> {
+            if (event == null || event.getChangeType() != ConnectionStateChangeType.CONNECTION_LOST) {
+                return;
+            }
+            try {
+                lossExecutor.execute(() -> onConnectionLost(conn));
+            } catch (RejectedExecutionException e) {
+                LOGGER.debug("Cannot handle a connection loss, executor shut down: {}", connectionString);
+            }
+        };
+        try {
+            eventConnection.addEventListener(listener);
+            lossListener = listener;
+        } catch (Exception e) {
+            // Not being told about a loss only means the connection is replaced on its next failure.
+            LOGGER.debug("Cannot watch {} for a connection loss: {}", connectionString, e.getMessage());
+        }
+    }
+
+    /** Stops watching {@code conn} (see {@link #watch(PlcConnection)}). Must be called with the lock held. */
+    private void unwatch(PlcConnection conn) {
+        ConnectionStateListener listener = lossListener;
+        lossListener = null;
+        if (listener != null && conn instanceof EventPlcConnection eventConnection) {
+            try {
+                eventConnection.removeEventListener(listener);
+            } catch (Exception e) {
+                LOGGER.debug("Error removing the connection loss listener of {}: {}", connectionString, e.getMessage());
+            }
+        }
     }
 
     /**
@@ -553,6 +687,9 @@ class ConnectionContainer {
      */
     private PlcConnection establish() throws PlcConnectionException {
         PlcConnection established = connectBounded();
+        // Watch before restoring, so a loss while the subscriptions are made again is not missed. The loss
+        // handler waits for the lock, so it runs only after the caller has stored the connection.
+        watch(established);
         if (stateTracker.hasStateToRestore()) {
             stateTracker.restoreState(established);
         }

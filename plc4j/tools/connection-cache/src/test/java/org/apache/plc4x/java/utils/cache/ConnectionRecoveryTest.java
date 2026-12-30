@@ -77,7 +77,8 @@ class ConnectionRecoveryTest {
             10_000, // maxWaitTimeMs
             5_000,  // pingTimeoutMs
             60_000, // idlePingThresholdMs
-            0);     // closeTimeoutMs: close synchronously
+            0,      // closeTimeoutMs: close synchronously
+            scheduler); // handle a loss on the single scheduler thread, so drainScheduler() waits for it
     }
 
     @AfterEach
@@ -135,6 +136,323 @@ class ConnectionRecoveryTest {
         }
     }
 
+    @Test
+    void lossDuringALeaseResubscribesOnANewConnectionTheLeaseThenUses() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+
+        // The client holds its lease and only waits for subscription events.
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+
+        assertEquals(1, second.subscriptions.get(), "the subscription must be made again on the new connection");
+        verify(first.connection).close();
+        assertTrue(first.listeners.isEmpty(), "the cache's listener must be removed from the lost connection");
+        assertSame(second.connection, container.getConnection());
+        assertSame(second.connection, lease.getDelegate().get(), "the lease must go on with the new connection");
+        assertEquals(2, connectCount.get());
+
+        // Giving the lease back is a normal return: the new connection stays.
+        lease.close();
+        assertFalse(container.isClosed());
+        LeasedPlcConnection next = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        assertSame(second.connection, next.getDelegate().get());
+        assertEquals(2, connectCount.get());
+        next.close();
+    }
+
+    @Test
+    void lossWhileIdleResubscribesOnANewConnection() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+
+        // Subscribe and give the lease back: the subscription goes on delivering without a lease.
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+        lease.close();
+
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+
+        assertEquals(1, second.subscriptions.get());
+        assertSame(second.connection, container.getConnection());
+        verify(first.connection).close();
+        assertEquals(1, second.listeners.size(), "the new connection is watched for a loss as well");
+    }
+
+    @Test
+    void onlyALossOfTheCurrentConnectionReconnects() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+
+        // A graceful disconnect or another state change is not a loss.
+        first.fire(ConnectionStateChangeType.DISCONNECTED);
+        first.fire(ConnectionStateChangeType.MODE_STOP);
+        drainScheduler();
+        assertEquals(1, connectCount.get());
+        assertSame(first.connection, container.getConnection());
+
+        // A driver that reports the same loss twice gets one reconnect: the second report names a
+        // connection the container no longer holds.
+        List<EventListener> watching = List.copyOf(first.listeners);
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        for (EventListener listener : watching) {
+            ((ConnectionStateListener) listener).onConnectionStateChanged(
+                new PlcConnectionStateChangedEvent(ConnectionStateChangeType.CONNECTION_LOST, "again"));
+        }
+        drainScheduler();
+        assertEquals(2, connectCount.get());
+        assertEquals(1, second.subscriptions.get());
+        lease.close();
+    }
+
+    @Test
+    void aFailedReconnectIsRetriedByTheNextLease() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection third = new FakeConnection();
+        connects.add(first);
+        connects.add(new PlcConnectionException("device unreachable"));
+        connects.add(third);
+
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+        lease.close();
+
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+        assertTrue(container.isClosed(), "a failed reconnect leaves the container without a connection");
+        assertEquals(2, connectCount.get());
+
+        LeasedPlcConnection next = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        assertSame(third.connection, next.getDelegate().get());
+        assertEquals(1, third.subscriptions.get());
+        next.close();
+    }
+
+    @Test
+    void aFailureOfTheLostConnectionDoesNotInvalidateItsReplacement() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+
+        // One request on the old connection fails before the loss is handled, one after.
+        doReturn(CompletableFuture.failedFuture(new RuntimeException("broken pipe"))).when(first.connection).ping();
+        assertThrows(Exception.class, () -> lease.ping().get(5, TimeUnit.SECONDS));
+        CompletableFuture<PlcPingResponse> pending = new CompletableFuture<>();
+        doReturn(pending).when(first.connection).ping();
+        CompletableFuture<? extends PlcPingResponse> late = lease.ping();
+
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+        pending.completeExceptionally(new RuntimeException("connection lost"));
+        assertTrue(late.isCompletedExceptionally());
+
+        // Neither failure concerns the connection the lease now uses: giving it back is a normal return.
+        lease.close();
+        assertSame(second.connection, container.getConnection());
+        verify(second.connection, never()).close();
+        assertEquals(2, connectCount.get());
+    }
+
+    @Test
+    void aFailureOfTheReplacementStillInvalidatesIt() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+        second.failPings();
+        assertThrows(Exception.class, () -> lease.ping().get(5, TimeUnit.SECONDS));
+
+        lease.close();
+        assertTrue(container.isClosed());
+        verify(second.connection).close();
+        assertTrue(second.listeners.isEmpty());
+    }
+
+    @Test
+    void aLossAfterTheContainerWasClosedIsIgnored() throws Exception {
+        FakeConnection first = new FakeConnection();
+        connects.add(first);
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+        List<EventListener> watching = List.copyOf(first.listeners);
+        assertEquals(1, watching.size());
+
+        container.close();
+        assertTrue(first.listeners.isEmpty(), "closing the container stops watching its connection");
+        ((ConnectionStateListener) watching.get(0)).onConnectionStateChanged(
+            new PlcConnectionStateChangedEvent(ConnectionStateChangeType.CONNECTION_LOST, "late"));
+        drainScheduler();
+        assertEquals(1, connectCount.get());
+
+        // Once the scheduler is gone a loss report is dropped without an error.
+        scheduler.shutdownNow();
+        ((ConnectionStateListener) watching.get(0)).onConnectionStateChanged(
+            new PlcConnectionStateChangedEvent(ConnectionStateChangeType.CONNECTION_LOST, "after shutdown"));
+        assertEquals(1, connectCount.get());
+    }
+
+    @Test
+    void aConnectionWithoutEventsIsNotWatched() throws Exception {
+        PlcConnection plain = mock(PlcConnection.class);
+        when(plain.isConnected()).thenReturn(true);
+        ConnectionContainer plainContainer = new ConnectionContainer("test:tcp://localhost", () -> plain,
+            scheduler, 60_000, 0, 10_000, 5_000, 60_000, 0);
+        try {
+            PlcConnection lease = plainContainer.lease().get(5, TimeUnit.SECONDS);
+            lease.close();
+            assertSame(plain, plainContainer.getConnection());
+        } finally {
+            plainContainer.close();
+        }
+        verify(plain).close();
+    }
+
+    @Test
+    void aConnectionThatRefusesTheListenerIsStillHandedOut() throws Exception {
+        FakeConnection refusing = new FakeConnection();
+        doThrow(new IllegalStateException("no listeners")).when(refusing.connection).addEventListener(any());
+        connects.add(refusing);
+
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        assertSame(refusing.connection, lease.getDelegate().get());
+        lease.close();
+        container.close();
+        verify(refusing.connection, never()).removeEventListener(any());
+    }
+
+    @Test
+    void aLeaseGivenBackInvalidDuringTheReconnectKeepsTheReplacement() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        java.util.concurrent.CountDownLatch connecting = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseConnect = new java.util.concurrent.CountDownLatch(1);
+        ConnectionContainer blocking = new ConnectionContainer("test:tcp://localhost", () -> {
+            if (connectCount.incrementAndGet() == 1) {
+                return first.connection;
+            }
+            connecting.countDown();
+            try {
+                releaseConnect.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return second.connection;
+        }, scheduler, 60_000, 0, 10_000, 5_000, 60_000, 0, scheduler);
+        try {
+            LeasedPlcConnection lease = (LeasedPlcConnection) blocking.lease().get(5, TimeUnit.SECONDS);
+            subscribe(lease);
+            // An operation fails on the connection, then the driver reports the loss.
+            first.failPings();
+            assertThrows(Exception.class, () -> lease.ping().get(5, TimeUnit.SECONDS));
+            first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+            // The reconnect holds the container lock and waits in connect; the lessee gives the lease back.
+            assertTrue(connecting.await(10, TimeUnit.SECONDS));
+            Thread closer = new Thread(lease::close);
+            closer.start();
+            org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS).until(lease::isReturned);
+            releaseConnect.countDown();
+            closer.join(10_000);
+            drainScheduler();
+
+            // The lease failed on the lost connection, not on its replacement: the replacement stays.
+            assertFalse(closer.isAlive());
+            assertSame(second.connection, blocking.getConnection());
+            verify(second.connection, never()).close();
+            assertEquals(1, second.subscriptions.get());
+            assertEquals(2, connectCount.get());
+        } finally {
+            releaseConnect.countDown();
+            blocking.close();
+        }
+    }
+
+    @Test
+    void anIdleConnectionWithNothingToRestoreIsOnlyDropped() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        container.lease().get(5, TimeUnit.SECONDS).close();
+
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+        assertTrue(container.isClosed());
+        verify(first.connection).close();
+        assertTrue(first.listeners.isEmpty());
+        assertEquals(1, connectCount.get());
+
+        LeasedPlcConnection next = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        assertSame(second.connection, next.getDelegate().get());
+        next.close();
+    }
+
+    @Test
+    void aConnectionReplacedAfterAFailedValidationIsNoLongerWatched() throws Exception {
+        ConnectionContainer alwaysValidate = new ConnectionContainer("test:tcp://localhost", () -> {
+            connectCount.incrementAndGet();
+            return ((FakeConnection) connects.poll()).connection;
+        }, scheduler, 60_000, 0, 10_000, 5_000, 0, 0, scheduler);
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        try {
+            alwaysValidate.lease().get(5, TimeUnit.SECONDS).close();
+            assertEquals(1, first.listeners.size());
+            first.failPings();
+            LeasedPlcConnection next = (LeasedPlcConnection) alwaysValidate.lease().get(5, TimeUnit.SECONDS);
+            assertSame(second.connection, next.getDelegate().get());
+            assertTrue(first.listeners.isEmpty());
+            assertEquals(1, second.listeners.size());
+            next.close();
+        } finally {
+            alwaysValidate.close();
+        }
+    }
+
+    @Test
+    void theCacheHandlesALossOnItsOwnThreadNotOnTheTimeoutScheduler() throws Exception {
+        ConnectionContainer defaults = new ConnectionContainer("test:tcp://localhost", () -> {
+            connectCount.incrementAndGet();
+            return ((FakeConnection) connects.poll()).connection;
+        }, scheduler, 60_000, 0, 10_000, 5_000, 60_000, 0);
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        try {
+            LeasedPlcConnection lease = (LeasedPlcConnection) defaults.lease().get(5, TimeUnit.SECONDS);
+            subscribe(lease);
+            first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+            org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS)
+                .until(() -> lease.getDelegate().get() == second.connection);
+            assertEquals(List.of("cache-reconnect-test:tcp://localhost"), second.subscribingThreads);
+            lease.close();
+        } finally {
+            defaults.close();
+        }
+    }
+
     // ----------------------------------------------------------------------------------------------
 
     /** Subscribes one change-of-state tag through the lease, the way an application does. */
@@ -160,6 +478,7 @@ class ConnectionRecoveryTest {
         final EventConnection connection = mock(EventConnection.class);
         final List<EventListener> listeners = new CopyOnWriteArrayList<>();
         final AtomicInteger subscriptions = new AtomicInteger();
+        final List<String> subscribingThreads = new CopyOnWriteArrayList<>();
 
         FakeConnection() {
             when(connection.isConnected()).thenReturn(true);
@@ -200,6 +519,7 @@ class ConnectionRecoveryTest {
             when(request.getTag("tag1")).thenReturn(tag);
             doAnswer(inv -> {
                 subscriptions.incrementAndGet();
+                subscribingThreads.add(Thread.currentThread().getName());
                 return CompletableFuture.completedFuture(response);
             }).when(request).execute();
 

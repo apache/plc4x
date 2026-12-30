@@ -62,7 +62,11 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
     private final long leaseId;
     private final ReentrantLock lock;
 
-    private boolean invalidate;
+    // The connection an operation of this lease failed on, if it is the one the lease uses. Guarded by
+    // `lock`. Kept as the connection rather than a flag because the container may replace the delegate
+    // after a connection loss (see replaceDelegate): a failure of the replaced connection must not
+    // invalidate its replacement when the lease is given back.
+    private PlcConnection failedConnection;
 
     /**
      * Creates a new leased connection with state tracking and lease identity support.
@@ -85,7 +89,6 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         this.leaseTime = System.currentTimeMillis();
         this.leaseId = leaseId;
         this.lock = new ReentrantLock();
-        this.invalidate = false;
     }
 
     /**
@@ -161,7 +164,7 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
             // Pass the leaseId so the container can verify this callback comes from
             // the current active lease and ignore stale callbacks from old leases.
             try {
-                returnConnectionCallback.accept(connection, invalidate, leaseId);
+                returnConnectionCallback.accept(connection, failedConnection == connection, leaseId);
             } catch (Exception e) {
                 LOGGER.warn("Exception in return connection callback for {}: {}", connectionName, e.getMessage());
             }
@@ -171,27 +174,46 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
     }
 
     /**
-     * Handle an exception that occurred while using this connection.
-     * Invalidates the connection and removes it from the cache.
+     * Handle an exception that occurred while using {@code connection} through this lease: marks it to be
+     * invalidated (closed and dropped by the cache) when the lease is given back. A failure of a connection
+     * the lease no longer uses (the cache replaced it after a connection loss, or the lease was given back)
+     * is ignored.
      *
+     * @param connection The connection the operation ran on
      * @param operation The operation that failed (for logging)
      * @param exception The exception that occurred
      */
-    private void handleException(String operation, Throwable exception) {
+    private void handleException(PlcConnection connection, String operation, Throwable exception) {
         lock.lock();
         try {
+            if (connection != delegate.get()) {
+                LOGGER.debug("Ignoring an error during {} on a connection '{}' no longer uses", operation, connectionName);
+                return;
+            }
             // Only invalidate once
-            if (!invalidate) {
+            if (failedConnection != connection) {
                 if (LOGGER.isTraceEnabled()) {
                     LOGGER.warn("Connection error during {}, marking connection for invalidation '{}'", operation, connectionName, exception);
                 } else {
                     LOGGER.warn("Connection error during {}, marking connection for invalidation '{}': {}", operation, connectionName, exception.getMessage());
                 }
-                invalidate = true;
+                failedConnection = connection;
             }
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Lets this lease go on with {@code replacement}, which the cache established after {@code lost} was
+     * reported lost. Does nothing if the lease no longer uses {@code lost} (it was given back meanwhile).
+     * Called by the container under its own lock; it does not take this lease's lock (the lock order is
+     * lease, then container), the compare-and-set on the delegate is enough.
+     *
+     * @return true if the lease now uses {@code replacement}
+     */
+    boolean replaceDelegate(PlcConnection lost, PlcConnection replacement) {
+        return delegate.compareAndSet(lost, replacement);
     }
 
     @Override
@@ -242,11 +264,11 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
             // Wrap the future to catch exceptions during execution
             return future.whenComplete((result, throwable) -> {
                 if (throwable != null) {
-                    handleException("ping", throwable);
+                    handleException(plcConnection, "ping", throwable);
                 }
             });
         } catch (Exception e) {
-            handleException("ping", e);
+            handleException(plcConnection, "ping", e);
             throw e;
         }
     }
@@ -260,9 +282,9 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         try {
             PlcBrowseRequest.Builder builder = plcConnection.browseRequestBuilder();
             // Wrap the builder to intercept execute() calls
-            return new WrappedBrowseRequestBuilder(builder, this::handleException);
+            return new WrappedBrowseRequestBuilder(builder, (operation, exception) -> handleException(plcConnection, operation, exception));
         } catch (Exception e) {
-            handleException("browseRequestBuilder", e);
+            handleException(plcConnection, "browseRequestBuilder", e);
             throw e;
         }
     }
@@ -276,9 +298,9 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         try {
             PlcReadRequest.Builder builder = plcConnection.readRequestBuilder();
             // Wrap the builder to intercept execute() calls
-            return new WrappedReadRequestBuilder(builder, this::handleException);
+            return new WrappedReadRequestBuilder(builder, (operation, exception) -> handleException(plcConnection, operation, exception));
         } catch (Exception e) {
-            handleException("readRequestBuilder", e);
+            handleException(plcConnection, "readRequestBuilder", e);
             throw e;
         }
     }
@@ -292,9 +314,9 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         try {
             PlcWriteRequest.Builder builder = plcConnection.writeRequestBuilder();
             // Wrap the builder to intercept execute() calls
-            return new WrappedWriteRequestBuilder(builder, this::handleException);
+            return new WrappedWriteRequestBuilder(builder, (operation, exception) -> handleException(plcConnection, operation, exception));
         } catch (Exception e) {
-            handleException("writeRequestBuilder", e);
+            handleException(plcConnection, "writeRequestBuilder", e);
             throw e;
         }
     }
@@ -308,9 +330,9 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         try {
             PlcSubscriptionRequest.Builder builder = plcConnection.subscriptionRequestBuilder();
             // Wrap the builder to intercept execute() calls and track subscriptions
-            return new WrappedPlcSubscriptionRequestBuilder(builder, this::handleException, stateTracker);
+            return new WrappedPlcSubscriptionRequestBuilder(builder, (operation, exception) -> handleException(plcConnection, operation, exception), stateTracker);
         } catch (Exception e) {
-            handleException("subscriptionRequestBuilder", e);
+            handleException(plcConnection, "subscriptionRequestBuilder", e);
             throw e;
         }
     }
@@ -324,9 +346,9 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         try {
             PlcUnsubscriptionRequest.Builder builder = plcConnection.unsubscriptionRequestBuilder();
             // Wrap the builder to intercept execute() calls and track unsubscriptions
-            return new WrappedPlcUnsubscriptionRequestBuilder(builder, this::handleException, stateTracker);
+            return new WrappedPlcUnsubscriptionRequestBuilder(builder, (operation, exception) -> handleException(plcConnection, operation, exception), stateTracker);
         } catch (Exception e) {
-            handleException("unsubscriptionRequestBuilder", e);
+            handleException(plcConnection, "unsubscriptionRequestBuilder", e);
             throw e;
         }
     }

@@ -871,6 +871,15 @@ Bug Fixes
   dropped because an operation on it failed, or by the idle
   timeout, came back without them; now every new connection
   gets them.
+- plc4j connection cache: when a driver reports CONNECTION_LOST
+  (S7, EIP, UMAS, KNXnet/IP, Modbus, SLMP, AB-ETH, Firmata,
+  ADS, IEC 60870-5-104, OPC UA), the cache reconnects and makes
+  the recorded subscriptions again at once, also while the
+  connection is leased; the lease goes on with the new
+  connection. Before, a client that held a lease and only
+  waited for subscription events got none after the connection
+  dropped. If the reconnect fails, the next getConnection()
+  tries again.
 
 ==============================================================
 Apache PLC4X 1.0.0
