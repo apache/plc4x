@@ -135,6 +135,11 @@ Bug Fixes
   default port (Modbus/TCP 502, S7 102, PLC4X proxy 59837), as
   the other languages do; before, the connection failed.
 
+- plc4c: connecting with the simulated driver, or over the dummy or
+  serial transport, and destroying a read or write request of the
+  simulated driver no longer crash; before, they called a function
+  pointer the driver or transport never set.
+
 - plc4j: a byte array whose size is given as a length in the
   protocol definition read that many bits instead of bytes
   (BACnet enumerated, octet string and unknown payloads, among

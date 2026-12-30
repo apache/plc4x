@@ -30,3 +30,16 @@ target_include_directories(
         "../../spi/include")
 
 target_link_libraries(plc4c-driver-simulated plc4c-spi ${CMAKE_DL_LIBS})
+if (BUILD_PHASE STREQUAL test-compile)
+    add_executable(plc4c-driver-simulated-test
+            test/simulated_test.c
+            )
+
+    target_link_libraries(plc4c-driver-simulated-test
+            plc4c-driver-simulated
+            plc4c-transport-dummy
+            plc4c-transport-serial
+            unity
+            )
+    add_test(NAME plc4c-driver-simulated-test COMMAND plc4c-driver-simulated-test)
+endif ()

@@ -23,9 +23,11 @@
 
 plc4c_transport *plc4c_transport_dummy_create() {
   plc4c_transport *transport =
-      (plc4c_transport *)malloc(sizeof(plc4c_transport));
+      (plc4c_transport *)calloc(1, sizeof(plc4c_transport));
   transport->transport_code = "dummy";
   transport->transport_name = "Dummy driver not actually doing any IO";
+  // The dummy transport has no configuration.
+  transport->configure = NULL;
   transport->open = NULL;
   transport->close = NULL;
   transport->send_message = NULL;

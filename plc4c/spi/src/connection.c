@@ -27,6 +27,10 @@ void plc4c_connection_initialize(plc4c_connection *new_connection) {
   new_connection->disconnect = false;
   new_connection->num_running_system_tasks = 0;
 
+  // Stay NULL when the driver or the transport has no configuration.
+  new_connection->configuration = NULL;
+  new_connection->transport_configuration = NULL;
+
   new_connection->system = NULL;
   new_connection->driver = NULL;
   new_connection->transport = NULL;

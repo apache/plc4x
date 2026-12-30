@@ -376,6 +376,46 @@ plc4c_return_code plc4c_driver_simulated_write_function(
   return OK;
 }
 
+static void plc4c_driver_simulated_free_item(plc4c_item *item) {
+  plc4c_driver_simulated_item *simulated_item =
+      (plc4c_driver_simulated_item *)item->address;
+  if (simulated_item != NULL) {
+    free(simulated_item->name);
+    free(simulated_item);
+  }
+  free(item);
+}
+
+static void plc4c_driver_simulated_free_read_request_item(
+    plc4c_list_element *read_item_element) {
+  plc4c_driver_simulated_free_item((plc4c_item *)read_item_element->value);
+}
+
+static void plc4c_driver_simulated_free_read_request(plc4c_read_request *request) {
+  plc4c_utils_list_delete_elements(request->items,
+                                   &plc4c_driver_simulated_free_read_request_item);
+  free(request->items);
+  request->items = NULL;
+  // actual request free'd by caller
+}
+
+static void plc4c_driver_simulated_free_write_request_item(
+    plc4c_list_element *write_item_element) {
+  plc4c_request_value_item *value_item =
+      (plc4c_request_value_item *)write_item_element->value;
+  plc4c_driver_simulated_free_item(value_item->item);
+  plc4c_data_destroy(value_item->value);
+  free(value_item);
+}
+
+static void plc4c_driver_simulated_free_write_request(plc4c_write_request *request) {
+  plc4c_utils_list_delete_elements(request->items,
+                                   &plc4c_driver_simulated_free_write_request_item);
+  free(request->items);
+  request->items = NULL;
+  // actual request free'd by caller
+}
+
 void plc4c_driver_simulated_free_read_response_item(
     plc4c_list_element *read_item_element) {
   plc4c_response_value_item *value_item =
@@ -409,11 +449,13 @@ void plc4c_driver_simulated_free_write_response(
 }
 
 plc4c_driver *plc4c_driver_simulated_create() {
-  plc4c_driver *driver = (plc4c_driver *)malloc(sizeof(plc4c_driver));
+  plc4c_driver *driver = (plc4c_driver *)calloc(1, sizeof(plc4c_driver));
   driver->protocol_code = "simulated";
   driver->protocol_name = "Simulated PLC4X Datasource";
   driver->default_transport_code = "dummy";
   driver->default_port = 0;
+  // The simulated driver has no configuration.
+  driver->configure_function = NULL;
   driver->parse_address_function = &plc4c_driver_simulated_encode_address;
   driver->connect_function = &plc4c_driver_simulated_connect_function;
   driver->disconnect_function = &plc4c_driver_simulated_disconnect_function;
@@ -423,6 +465,8 @@ plc4c_driver *plc4c_driver_simulated_create() {
   driver->subscribe_function = NULL;
   // TODO: Implement ...
   driver->unsubscribe_function = NULL;
+  driver->free_read_request_function = &plc4c_driver_simulated_free_read_request;
+  driver->free_write_request_function = &plc4c_driver_simulated_free_write_request;
   driver->free_read_response_function =
       &plc4c_driver_simulated_free_read_response;
   driver->free_write_response_function =
