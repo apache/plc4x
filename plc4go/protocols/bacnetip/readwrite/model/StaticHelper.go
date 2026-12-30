@@ -748,6 +748,11 @@ func WriteProprietaryObjectType(ctx context.Context, writeBuffer utils.WriteBuff
 
 // Deprecated: use generic above
 func MapBACnetObjectType(ctx context.Context, rawObjectType BACnetContextTagEnumerated) BACnetObjectType {
+	if rawObjectType == nil {
+		// The object specifier names the object by its identifier only (isObjectType is false): there is no
+		// type to map, and the zero value stands for the absent enum as everywhere in the generated code.
+		return 0
+	}
 	if baCnetObjectType, ok := BACnetObjectTypeByValue(uint16(rawObjectType.GetActualValue())); !ok {
 		return BACnetObjectType_VENDOR_PROPRIETARY_VALUE
 	} else {

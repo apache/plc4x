@@ -1798,6 +1798,10 @@ Bug Fixes
   an array index, for one) failed to parse with a nesting-depth error.
   A failed parse inside an optional field now closes what it opened.
 
+- plc4go BACnet/IP: a CreateObject request that names the new object
+  by its identifier only (no object type) made the parser panic. It
+  is parsed now.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

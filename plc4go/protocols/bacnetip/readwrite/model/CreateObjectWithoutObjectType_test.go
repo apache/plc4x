@@ -30,7 +30,6 @@ import (
 // its identifier (context tag 1). Given the identifier only, rawObjectType is nil and the virtual field objectType
 // calls MapBACnetObjectType (StaticHelper.go) with it, which calls GetActualValue on the nil interface.
 func TestBACnetConfirmedServiceRequestCreateObjectObjectSpecifier_anIdentifierWithoutTypeDoesNotPanic(t *testing.T) {
-	t.Skip("fails until the fix lands: MapBACnetObjectType dereferences the absent object type")
 	// opening tag 0, context tag 1 (object identifier, 4 bytes: analog-value 1), closing tag 0
 	frame := []byte{0x0E, 0x1C, 0x00, 0x80, 0x00, 0x01, 0x0F}
 	require.NotPanics(t, func() {
