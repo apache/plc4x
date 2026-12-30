@@ -19,7 +19,14 @@
 
 package org.apache.plc4x.java.modbus.rtu.config;
 
+import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.apache.plc4x.java.transport.tcp.config.TcpTransportConfiguration;
 
 public class ModbusRtuTcpTransportConfiguration extends TcpTransportConfiguration {
+
+    @Override
+    public int getDefaultPort() {
+        return Constants.MODBUSTCPDEFAULTPORT;
+    }
+
 }

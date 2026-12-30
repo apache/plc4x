@@ -18,6 +18,7 @@
  */
 package org.apache.plc4x.java.modbus.rtu.config;
 
+import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,5 +29,11 @@ class ModbusRtuUdpTransportConfigurationTest {
     void testInstantiation() {
         ModbusRtuUdpTransportConfiguration config = new ModbusRtuUdpTransportConfiguration();
         assertNotNull(config);
+    }
+
+    @Test
+    void testDefaultPort() {
+        // A connection string without a port uses the modbus port, as defaultPorts() advertises.
+        assertEquals(Constants.MODBUSUDPDEFAULTPORT, new ModbusRtuUdpTransportConfiguration().getDefaultPort());
     }
 }

@@ -18,6 +18,7 @@
  */
 package org.apache.plc4x.java.modbus.ascii.config;
 
+import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,5 +29,11 @@ class ModbusAsciiUdpTransportConfigurationTest {
     void testInstantiation() {
         ModbusAsciiUdpTransportConfiguration config = new ModbusAsciiUdpTransportConfiguration();
         assertNotNull(config);
+    }
+
+    @Test
+    void testDefaultPort() {
+        // A connection string without a port uses the modbus port, as defaultPorts() advertises.
+        assertEquals(Constants.MODBUSUDPDEFAULTPORT, new ModbusAsciiUdpTransportConfiguration().getDefaultPort());
     }
 }

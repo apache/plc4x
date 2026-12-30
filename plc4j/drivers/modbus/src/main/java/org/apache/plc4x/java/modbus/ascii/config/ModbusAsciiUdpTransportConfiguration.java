@@ -19,7 +19,14 @@
 
 package org.apache.plc4x.java.modbus.ascii.config;
 
+import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.apache.plc4x.java.transport.udp.config.UdpTransportConfiguration;
 
 public class ModbusAsciiUdpTransportConfiguration extends UdpTransportConfiguration {
+
+    @Override
+    public int getDefaultPort() {
+        return Constants.MODBUSUDPDEFAULTPORT;
+    }
+
 }
