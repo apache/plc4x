@@ -180,6 +180,16 @@ func (m *Connection) multiWrite(ctx context.Context, writeRequest apiModel.PlcWr
 	utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, spiModel.NewDefaultPlcWriteResponse(writeRequest, responseCodes), nil))
 }
 
+// fitsInAFrame fails when what was encoded so far, and more bytes after it, would not fit in one
+// AMS/TCP frame. The sizes and offsets the encoder pads by come from the device's data type table;
+// checking them against the frame keeps what is encoded to the size of a value that can be sent.
+func fitsInAFrame(wb utils.WriteBufferByteBased, more uint64) error {
+	if uint64(wb.GetPos())+more > maxAmsTCPFrameSize {
+		return errors.Errorf("the value takes more than the %d bytes a frame holds", maxAmsTCPFrameSize)
+	}
+	return nil
+}
+
 func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntry, arrayInfo []apiModel.ArrayInfo, plcValue apiValues.PlcValue, wb utils.WriteBufferByteBased) error {
 	ctx := context.TODO()
 	if len(arrayInfo) == 0 {
@@ -211,6 +221,9 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 			if err != nil {
 				return errors.Wrap(err, "error encoding list item")
 			}
+			if err := fitsInAFrame(wb, 0); err != nil {
+				return err
+			}
 		}
 		return nil
 	} else if len(dataType.GetChildren()) > 0 {
@@ -219,9 +232,17 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 			return fmt.Errorf("expecting a plc value of type struct")
 		}
 		plcValues := plcValue.GetStruct()
-		if len(plcValues) != len(dataType.GetChildren()) {
+		// A member that has no place in the struct's memory, such as a property, is not written,
+		// as it is not read.
+		storedMembers := 0
+		for _, child := range dataType.GetChildren() {
+			if child.GetOffset() != notStoredInTheStruct {
+				storedMembers++
+			}
+		}
+		if len(plcValues) != storedMembers {
 			return fmt.Errorf("expecting exactly %d children in struct, but got %d",
-				len(plcValues), len(dataType.GetChildren()))
+				storedMembers, len(plcValues))
 		}
 
 		// This is a Struct type.
@@ -229,14 +250,29 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 		curPos := uint32(0)
 		for _, child := range dataType.GetChildren() {
 			childName := child.GetMainName()
+			if child.GetOffset() == notStoredInTheStruct {
+				continue
+			}
+			// The member has to lie within the struct; its offset is what the padding before it
+			// is counted from. A BIT member's offset is counted in bits.
+			if child.GetFlagBitValues() {
+				if child.GetOffset()/8 >= dataType.GetSize() {
+					return errors.Errorf("member %s lies outside the %d bytes of %s", childName, dataType.GetSize(), dataType.GetMainName())
+				}
+			} else if uint64(child.GetOffset())+uint64(child.GetSize()) > uint64(dataType.GetSize()) {
+				return errors.Errorf("member %s lies outside the %d bytes of %s", childName, dataType.GetSize(), dataType.GetMainName())
+			}
 			childDataType, ok := m.driverContext.lookupDataType(child.GetSecondaryName())
 			if !ok {
 				return fmt.Errorf("couldn't find data type named %s for property %s of type %s", child.GetSecondaryName(), childName, dataType.GetSecondaryName())
 			}
 			if child.GetOffset() > curPos {
-				skipBytes := child.GetOffset() - curPos
-				for range skipBytes {
-					_ = wb.WriteByte("", 0x00)
+				padding := uint64(child.GetOffset() - curPos)
+				if err := fitsInAFrame(wb, padding); err != nil {
+					return err
+				}
+				if err := wb.WriteByteArray("padding", make([]byte, padding)); err != nil {
+					return errors.Wrapf(err, "error padding to member %s of %s", childName, dataType.GetMainName())
 				}
 			}
 			var childArrayInfo []apiModel.ArrayInfo
@@ -250,6 +286,9 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 			if err != nil {
 				return errors.Wrap(err, fmt.Sprintf("error parsing propery %s of type %s", childName, dataType.GetSecondaryName()))
 			}
+			if err := fitsInAFrame(wb, 0); err != nil {
+				return err
+			}
 			curPos = uint32(wb.GetPos()) - startPos
 		}
 		return nil
@@ -262,6 +301,18 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 		adsValueType, ok := apiValues.PlcValueTypeByName(valueType.String())
 		if !ok {
 			return errors.New(fmt.Sprintf("error converting plc4x plc-value type %s into ads plc-value type", valueType.String()))
+		}
+		// A string is padded to its declared length, terminator included, which is checked
+		// before the padding is written.
+		switch valueType {
+		case apiValues.STRING:
+			if err := fitsInAFrame(wb, uint64(stringLength)+1); err != nil {
+				return err
+			}
+		case apiValues.WSTRING:
+			if err := fitsInAFrame(wb, 2*(uint64(stringLength)+1)); err != nil {
+				return err
+			}
 		}
 		return driverModel.DataItemSerializeWithWriteBuffer(ctx, wb, plcValue, adsValueType, stringLength)
 	}

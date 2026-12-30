@@ -72,6 +72,16 @@ Bug Fixes
   was not recognised, because upper-casing it gave a dotted
   capital I. Type names are now folded independent of the
   locale.
+- plc4go ADS: writing a struct padded each member to the offset
+  the data type table gives it, unchecked, so an offset near
+  4 GiB allocated that much; a STRING(n) with n near 2^31 made
+  the length in bits overflow and the write pad half a
+  gigabyte. A member that lies outside its struct is now an
+  error, a value is written only while it fits in one AMS/TCP
+  frame (16 MiB), and STRING(n) and WSTRING(n) take at most
+  8388607 characters. A struct member that is not stored in the
+  struct, such as a property, is no longer expected in the
+  value and is skipped, as reading does.
 - plc4go ADS: browsing a data type table in which each type
   holds several members of the next one listed every path
   through it, a number that grows exponentially with the depth,

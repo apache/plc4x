@@ -20,7 +20,6 @@
 package ads
 
 import (
-	"math"
 	"strconv"
 	"strings"
 
@@ -136,6 +135,12 @@ func unsignedOfSize(size uint32) (apiValues.PlcValueType, int32) {
 	return apiValues.NULL, -1
 }
 
+// maxStringLength is the longest STRING(n) or WSTRING(n) a type name or a type's size may declare.
+// A value is read and written whole, within one AMS/TCP frame, so a longer string can be neither;
+// a WSTRING of this length fills a frame. Its length in bits, which the generated code computes as
+// an int32, stays far below the overflow.
+const maxStringLength = maxAmsTCPFrameSize/2 - 1
+
 // primitiveValueType is the value type a primitive type name stands for, with the length of a
 // STRING(n) or WSTRING(n). TwinCAT 2 spells some of them differently ("INT16", "DT"), which
 // primitiveInfo translates. Names plc4x uses for its own containers are not primitives.
@@ -143,7 +148,7 @@ func primitiveValueType(name string) (apiValues.PlcValueType, int32, bool) {
 	for _, prefix := range []string{"STRING(", "WSTRING("} {
 		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ")") {
 			length, err := strconv.ParseInt(name[len(prefix):len(name)-1], 10, 32)
-			if err != nil || length < 0 {
+			if err != nil || length < 0 || length > maxStringLength {
 				return apiValues.NULL, -1, false
 			}
 			if prefix == "STRING(" {
@@ -196,12 +201,12 @@ func valueTypeForAdsTypeId(entry driverModel.AdsDataTypeTableEntry) (apiValues.P
 		return apiValues.LREAL, -1, true
 	case driverModel.AdsDatatypeId_ADST_STRING:
 		// The size holds the terminating zero.
-		if entry.GetSize() == 0 || entry.GetSize()-1 > math.MaxInt32 {
+		if entry.GetSize() == 0 || entry.GetSize()-1 > maxStringLength {
 			return apiValues.NULL, -1, false
 		}
 		return apiValues.STRING, int32(entry.GetSize() - 1), true
 	case driverModel.AdsDatatypeId_ADST_WSTRING:
-		if entry.GetSize() < 2 || entry.GetSize()/2-1 > math.MaxInt32 {
+		if entry.GetSize() < 2 || entry.GetSize()/2-1 > maxStringLength {
 			return apiValues.NULL, -1, false
 		}
 		return apiValues.WSTRING, int32(entry.GetSize()/2 - 1), true

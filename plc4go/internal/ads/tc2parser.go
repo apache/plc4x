@@ -26,7 +26,6 @@
 package ads
 
 import (
-	"math"
 	"strconv"
 	"strings"
 
@@ -127,17 +126,13 @@ func SynthesizePrimitiveType(name string) readWriteModel.AdsDataTypeTableEntry {
 }
 
 // stringSize returns the size in bytes of a STRING(n) or WSTRING(n), terminator included, for the
-// n a device declared. The name comes off the wire, so n is not trusted: a length that is negative,
-// does not fit in 31 bits (the bound the value parser applies to the same name) or makes the size
-// overflow 32 bits is rejected, and the type is then not synthesized at all.
+// n a device declared. The name comes off the wire, so n is not trusted: a length that is negative
+// or longer than maxStringLength (the bound the value parser applies to the same name) is rejected,
+// and the type is then not synthesized at all.
 func stringSize(length string, bytesPerChar uint64) (uint32, bool) {
 	n, err := strconv.ParseUint(length, 10, 31)
-	if err != nil {
+	if err != nil || n > maxStringLength {
 		return 0, false
 	}
-	size := (n + 1) * bytesPerChar
-	if size > math.MaxUint32 {
-		return 0, false
-	}
-	return uint32(size), true
+	return uint32((n + 1) * bytesPerChar), true
 }
