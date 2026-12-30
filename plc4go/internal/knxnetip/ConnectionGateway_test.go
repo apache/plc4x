@@ -638,8 +638,15 @@ func Test_Connection_natMode_trueSendsZeroHPAIAndWorksThroughSNAT(t *testing.T) 
 		defer cancel()
 		err := connection.Connect(ctx)
 		require.Error(t, err, "non-NAT client behind SNAT must not receive replies routed to its private HPAI")
-		assert.ErrorIs(t, err, context.DeadlineExceeded)
-		search, _, _, _, _ := gateway.RecordedHPAIs()
+		// The search request's expectation expires at the deadline of ctx, so the request fails
+		// with whichever of the two timeouts is seen first (utils.IsTimeoutError).
+		assert.True(t, utils.IsTimeoutError(err), "want a timeout, got %v", err)
+		// Nothing orders the gateway's recording of the SEARCH_REQUEST before Connect returns.
+		var search []recordedHPAI
+		require.Eventually(t, func() bool {
+			search, _, _, _, _ = gateway.RecordedHPAIs()
+			return len(search) > 0
+		}, 5*time.Second, 10*time.Millisecond, "SEARCH_REQUEST must have reached the gateway through SNAT")
 		require.Len(t, search, 1, "SEARCH_REQUEST must have reached the gateway through SNAT")
 		assert.False(t, search[0].isZero(), "non-NAT client must have sent a non-zero local HPAI")
 		_ = connection.Close()
