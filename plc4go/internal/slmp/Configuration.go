@@ -48,9 +48,8 @@ func DefaultConfiguration() Configuration {
 //
 // What the options are called, their types, ranges and defaults is declared in slmp.options and read
 // by the generated ParseSlmpOptions (slmp_options.go): monitoring-timer is refused outside 0..65535
-// (the unsigned 16-bit field of the 3E frame) and request-timeout-ms below 1 ms. plc4j defers both
-// checks to SlmpConnection.validateConfiguration, as its generated configuration does not enforce
-// ranges yet.
+// (the unsigned 16-bit field of the 3E frame) and request-timeout-ms below 1 ms, as plc4j refuses
+// them when it reads the connection string (the @Specified range of its generated SlmpConfiguration).
 func ParseFromOptions(localLog zerolog.Logger, connectionOptions map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
