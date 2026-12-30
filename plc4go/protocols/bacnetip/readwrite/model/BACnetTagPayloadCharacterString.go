@@ -49,8 +49,7 @@ type BACnetTagPayloadCharacterString interface {
 	// TODO: call to string on encoding or add type conversion so we can use the enum above
 	GetValue() string
 	// GetActualLengthInBit returns ActualLengthInBit (virtual field)
-	// TODO: The reader expects int but uint32 gets mapped to long so even uint32 would easily overflow...
-	GetActualLengthInBit() uint16
+	GetActualLengthInBit() int32
 	// IsBACnetTagPayloadCharacterString is a marker method to prevent unintentional type checks (interfaces of same signature)
 	IsBACnetTagPayloadCharacterString()
 	// CreateBuilder creates a BACnetTagPayloadCharacterStringBuilder
@@ -187,10 +186,10 @@ func (m *_BACnetTagPayloadCharacterString) GetValue() string {
 /////////////////////// Accessors for virtual fields.
 ///////////////////////
 
-func (m *_BACnetTagPayloadCharacterString) GetActualLengthInBit() uint16 {
+func (m *_BACnetTagPayloadCharacterString) GetActualLengthInBit() int32 {
 	ctx := context.Background()
 	_ = ctx
-	return uint16(uint16(uint16(m.GetActualLength())*uint16(uint16(8))) - uint16(uint16(8)))
+	return int32(int32((int32(m.GetActualLength()) - int32(int32(1)))) * int32(int32(8)))
 }
 
 ///////////////////////
@@ -259,13 +258,23 @@ func (m *_BACnetTagPayloadCharacterString) parse(ctx context.Context, readBuffer
 	_ = currentPos
 	m.ActualLength = actualLength
 
+	// Validation
+	if !(bool((actualLength) > (0))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a character string carries at least its encoding byte"})
+	}
+
+	// Validation
+	if !(bool((actualLength) <= (268435456))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a character string longer than 268435455 characters can not be read"})
+	}
+
 	encoding, err := ReadEnumField[BACnetCharacterEncoding](ctx, "encoding", "BACnetCharacterEncoding", ReadEnum(BACnetCharacterEncodingByValue, ReadByte(readBuffer, 8)))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'encoding' field"))
 	}
 	m.Encoding = encoding
 
-	actualLengthInBit, err := ReadVirtualField[uint16](ctx, "actualLengthInBit", (*uint16)(nil), uint16(uint16(actualLength)*uint16(uint16(8)))-uint16(uint16(8)))
+	actualLengthInBit, err := ReadVirtualField[int32](ctx, "actualLengthInBit", (*int32)(nil), int32((int32(actualLength)-int32(int32(1))))*int32(int32(8)))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'actualLengthInBit' field"))
 	}

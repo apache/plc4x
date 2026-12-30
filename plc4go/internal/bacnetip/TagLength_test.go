@@ -33,7 +33,6 @@ import (
 // response. Its length in bits does not fit the 16 bits it is computed in; the tag must not come
 // out as an empty string that leaves its characters to be read as the tags after it.
 func TestCharacterStringTag_aLengthAbove8192IsNotReadAsEmpty(t *testing.T) {
-	t.Skip("fails until the fix lands: BACnetTagPayloadCharacterString computes actualLength*8-8 in uint16, which wraps for a length above 8192")
 	text := bytes.Repeat([]byte{'A'}, 8192)
 	// Application tag 7 (CharacterString), extended length 0x2001 = 8193, encoding UTF-8 (0).
 	data := append([]byte{0x75, 0xFE, 0x20, 0x01, 0x00}, text...)
@@ -51,7 +50,6 @@ func TestCharacterStringTag_aLengthAbove8192IsNotReadAsEmpty(t *testing.T) {
 // A CharacterString tag of length 0 has not even its encoding byte. It must be an error, not a
 // string read out of the bytes after it.
 func TestCharacterStringTag_aLengthOf0IsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: BACnetTagPayloadCharacterString computes 0*8-8 in uint16, which wraps to 65528 bits read past the tag")
 	// Application tag 7 (CharacterString) of length 0, followed by 8191 bytes of other tags.
 	data := append([]byte{0x70, 0x00}, bytes.Repeat([]byte{0x21}, 8191)...)
 

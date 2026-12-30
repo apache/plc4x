@@ -10162,4 +10162,14 @@
     <root-type>BVLC</root-type>
   </rejected-testcase>
 
+  <rejected-testcase>
+    <name>character string of length 0</name>
+    <description>
+      The value of object-name (0x4d) is an application tagged character string (0x70) of length 0.
+      A character string carries at least its encoding byte.
+    </description>
+    <raw>810a0013010030010c0c02000001194d3e703f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
 </test:testsuite>

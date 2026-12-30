@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -69,7 +70,7 @@ public class BACnetTagPayloadCharacterString implements Message {
    * Virtual field actualLengthInBit
    */
   public int getActualLengthInBit() {
-    return (int) (((actualLength) * (8)) - (8));
+    return (int) ((((actualLength) - (1))) * (8));
   }
 
   public static BACnetTagPayloadCharacterString staticParse(ReadBuffer readBuffer,
@@ -77,11 +78,21 @@ public class BACnetTagPayloadCharacterString implements Message {
     readBuffer.pushContext(WithOption.WithName("BACnetTagPayloadCharacterString"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((actualLength) > (0))) {
+      throw new ParseValidationException("a character string carries at least its encoding byte");
+    }
+
+    // Validation Field
+    if(!((actualLength) <= (268435456))) {
+      throw new ParseValidationException("a character string longer than 268435455 characters can not be read");
+    }
+
     // Simple Field (enum): encoding
     BACnetCharacterEncoding encoding = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(BACnetCharacterEncoding::enumForValue, DataReaderFactory.readByte(readBuffer, 8)), WithOption.WithName("encoding"));
 
     // Virtual Field: actualLengthInBit (doesn't parse anything, just makes the value available)
-    int actualLengthInBit = FieldReaderFactory.readVirtualField(int.class, ((actualLength) * (8)) - (8), WithOption.WithName("actualLengthInBit"));
+    int actualLengthInBit = FieldReaderFactory.readVirtualField(int.class, (((actualLength) - (1))) * (8), WithOption.WithName("actualLengthInBit"));
 
     // Simple Field: value
     String value = FieldReaderFactory.readSimpleField(DataReaderFactory.readString(readBuffer, actualLengthInBit), WithOption.WithName("value"), WithOption.WithStringEncoding("UTF8"));
@@ -95,6 +106,10 @@ public class BACnetTagPayloadCharacterString implements Message {
     writeBuffer.pushContext(WithOption.WithName("BACnetTagPayloadCharacterString"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
+    // Validation Field (Nothing needed here)
+
     // Simple Field (enum): encoding
     FieldWriterFactory.writeSimpleEnumField((BACnetCharacterEncoding) encoding, DataWriterFactory.writeEnum(BACnetCharacterEncoding::getValue, BACnetCharacterEncoding::name, DataWriterFactory.writeByte(writeBuffer, 8)), WithOption.WithName("encoding"));
 
@@ -117,6 +132,10 @@ public class BACnetTagPayloadCharacterString implements Message {
     int lengthInBits = 0;
     BACnetTagPayloadCharacterString _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
+    // Validation Field (Nothing needed here)
+
     // Simple Field: encoding
     lengthInBits += 8;
 

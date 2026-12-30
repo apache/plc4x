@@ -601,6 +601,13 @@ Bug Fixes
   service count of 0 ends in a parse error. plc4go divided by zero
   on it, plc4j returned it without services.
 
+- BACnet/IP (plc4j, plc4go): a character string tag of length 0
+  ends in a parse error; plc4go read it as 65528 bits from the
+  bytes after the tag. plc4go reads a character string longer
+  than 8192 bytes in full; it computed the length in bits in 16
+  bits, so 8193 bytes read as an empty string and the characters
+  as the tags after it.
+
 - plc4j ADS, BACnet, C-Bus: a failing validation in a message
   ends the parse with a ParseValidationException again, as in
   plc4go and plc4py, instead of making the enclosing optional

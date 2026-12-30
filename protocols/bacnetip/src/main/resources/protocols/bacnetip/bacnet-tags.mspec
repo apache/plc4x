@@ -270,9 +270,12 @@
 
 [type BACnetTagPayloadCharacterString(uint 32 actualLength)
     [state                                   actualLength                            ]
+    // The first byte is the encoding; the characters take (actualLength - 1) * 8 bits, which must fit the
+    // signed 32 bits the string readers take
+    [validation 'actualLength > 0' "a character string carries at least its encoding byte"]
+    [validation 'actualLength <= 268435456' "a character string longer than 268435455 characters can not be read"]
     [simple     BACnetCharacterEncoding      encoding                                ]
-    // TODO: The reader expects int but uint32 gets mapped to long so even uint32 would easily overflow...
-    [virtual    uint     16                  actualLengthInBit 'actualLength * 8 - 8']
+    [virtual    int      32                  actualLengthInBit '(actualLength - 1) * 8']
     // TODO: call to string on encoding or add type conversion so we can use the enum above
     [simple     vstring 'actualLengthInBit'  value                 stringEncoding='"UTF8"']
 ]
