@@ -79,7 +79,8 @@ line in multi-line texts: a change to an option is a change to its lines, which 
 file       := languages options*
 languages  := '[' 'languages' LANGUAGE+ ']'
 options    := '[' 'options' CODE ('extends' CODE)? ('default-transport' CODE)?
-                  (option | override | transport)* ']'
+                  (presence | option | override | transport)* ']'
+presence   := '[' ('not-in' | 'only') LANGUAGE+ 'reason' STRING ']'
 option     := '[' 'option' STRING type attribute* deviation* ']'
 type       := 'boolean' | 'int' | 'long' | 'double' | 'string' ('values' STRING+)? | 'file'
             | 'duration' | 'enum' NAME 'values' STRING+
@@ -105,8 +106,11 @@ One block per driver code (the protocol code of the connection string: `modbus-t
 `modbus`). One mspec can serve several drivers, as Modbus does.
 
 * `default-transport` names the transport used when the connection string names none.
+* `[not-in <languages> reason '...']` or `[only <languages> reason '...']` says that a listed language does not
+  have the driver at all. Nothing is generated for it in that language, and no option or transport of the block
+  may name that language in a deviation. The default transport has to be in every language that has the driver.
 * `extends <code>` copies the options of another block, in their order. Transports are never inherited: which
-  transports a driver supports is stated in each block. An extending block may change the `doc` of an inherited
+  transports a driver supports is stated in each block, and so is which languages have it. An extending block may change the `doc` of an inherited
   option with `override` (Modbus RTU and ASCII explain the queueing in their request timeout); it cannot change
   anything else, so an option that behaves differently is a different option, or a deviation.
 
@@ -186,7 +190,8 @@ value once, and a test proves that every value is mapped and nothing else is.
 `[transport <code>]` says the driver supports a transport. `port` is the port used when the connection string
 names none (Java `getDefaultPort()` of the driver's transport configuration, Go `defaultTcpPort`/`defaultUdpPort`).
 A `not-in` or `only` inside it says which languages have the transport. The transport `test`, which every PLC4J
-driver accepts for its unit tests, is not declared, and the default transport must be one every language has.
+driver accepts for its unit tests, is not declared, and the default transport must be one every language that
+has the driver has.
 
 The options of a transport itself (`tcp.connect-timeout-ms`, `serial.baud-rate`) belong to the transport and are
 not repeated here. Options a driver adds under a prefix (S7's `cotp.remote-slot`, OPC UA's
@@ -257,7 +262,7 @@ declare" is checked by tests, and the generated code is made the only way in:
   option-level `not-in` to the description ("Not available in plc4go: ..."), which needs no change to the website
   generator. The reasons of `in` deviations and of transports a language lacks are in the specification and in
   the generated Go comments, not on the website yet; Modbus has no option-level `not-in`, so its tables stay as
-  they are.
+  they are. An option-level `not-in` is only listed for the languages that have the driver.
 
 == Where generation runs
 

@@ -57,7 +57,7 @@ public class GoOptionsHelper {
             throw new GenerationException(spec.sourceName() + " does not list " + LANGUAGE + " in its 'languages'");
         }
         Map<String, List<String>> enumValues = new LinkedHashMap<>();
-        for (Driver driver : spec.drivers()) {
+        for (Driver driver : spec.driversIn(LANGUAGE)) {
             for (Option option : driver.optionsIn(LANGUAGE)) {
                 check(option, enumValues);
             }
@@ -115,16 +115,16 @@ public class GoOptionsHelper {
     }
 
     public List<Driver> getDrivers() {
-        return spec.drivers();
+        return spec.driversIn(LANGUAGE);
     }
 
     public boolean isNeedsTime() {
-        return spec.drivers().stream().flatMap(driver -> driver.optionsIn(LANGUAGE).stream())
+        return spec.driversIn(LANGUAGE).stream().flatMap(driver -> driver.optionsIn(LANGUAGE).stream())
             .anyMatch(option -> option.type() == Type.DURATION);
     }
 
     public boolean isNeedsErrors() {
-        return spec.drivers().stream().flatMap(driver -> driver.optionsIn(LANGUAGE).stream())
+        return spec.driversIn(LANGUAGE).stream().flatMap(driver -> driver.optionsIn(LANGUAGE).stream())
             .anyMatch(Option::required);
     }
 
@@ -271,7 +271,7 @@ public class GoOptionsHelper {
      */
     public Map<String, List<String>> getEnums() {
         Map<String, List<String>> enums = new LinkedHashMap<>();
-        for (Driver driver : spec.drivers()) {
+        for (Driver driver : spec.driversIn(LANGUAGE)) {
             for (Option option : driver.optionsIn(LANGUAGE)) {
                 if (option.type() == Type.ENUM) {
                     enums.putIfAbsent(option.enumName(), option.valuesIn(LANGUAGE));

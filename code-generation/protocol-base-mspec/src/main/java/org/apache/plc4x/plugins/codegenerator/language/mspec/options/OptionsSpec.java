@@ -33,8 +33,11 @@ import java.util.stream.Collectors;
  * @param sourceName the file it was read from, for messages
  * @param languages  the languages whose configuration code is generated from it
  * @param drivers    one entry per {@code [options ...]} block, in file order
+ * @param sha256     the SHA-256 of the file's text, hex, with its line breaks read as {@code \n}: generated code
+ *                   that carries it lets a language's own tests find out that the file changed after the code was
+ *                   generated
  */
-public record OptionsSpec(String sourceName, List<String> languages, List<Driver> drivers) {
+public record OptionsSpec(String sourceName, List<String> languages, List<Driver> drivers, String sha256) {
 
     /**
      * The languages a deviation can name, by the name of their part of the repository.
@@ -43,6 +46,13 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
 
     public Optional<Driver> driver(String code) {
         return drivers.stream().filter(driver -> driver.code().equals(code)).findFirst();
+    }
+
+    /**
+     * The drivers a language has, in file order.
+     */
+    public List<Driver> driversIn(String language) {
+        return drivers.stream().filter(driver -> driver.isIn(language)).toList();
     }
 
     /**
@@ -64,8 +74,19 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
      * @param defaultTransport the transport used when the connection string names none, or {@code null}
      * @param options          its options, inherited ones first, in file order
      * @param transports       the transports it supports, in file order
+     * @param deviations       the languages that do not have the driver ({@code not-in}, {@code only}); not
+     *                         inherited by a driver that extends it
      */
-    public record Driver(String code, String defaultTransport, List<Option> options, List<Transport> transports) {
+    public record Driver(String code, String defaultTransport, List<Option> options, List<Transport> transports,
+                         List<Deviation> deviations) {
+
+        public boolean isIn(String language) {
+            return Deviation.isIn(deviations, language);
+        }
+
+        public Optional<String> notInReason(String language) {
+            return Deviation.notInReason(deviations, language);
+        }
 
         /**
          * The options a language implements.
@@ -289,6 +310,10 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
 
         public boolean isIn(String language) {
             return Deviation.isIn(deviations, language);
+        }
+
+        public Optional<String> notInReason(String language) {
+            return Deviation.notInReason(deviations, language);
         }
 
         /**

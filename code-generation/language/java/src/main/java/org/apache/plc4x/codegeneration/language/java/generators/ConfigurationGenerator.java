@@ -112,7 +112,7 @@ public class ConfigurationGenerator {
                     + spec.sourceName() + " does not declare");
             }
         }
-        for (Driver driver : spec.drivers()) {
+        for (Driver driver : spec.driversIn(LANGUAGE)) {
             String targetPackage = packages.getOrDefault(driver.code(),
                 "org.apache.plc4x.java." + protocolName.replace("-", "") + ".configuration");
             LOGGER.info("Generating the configuration of {} into {}", driver.code(), targetPackage);
@@ -152,7 +152,7 @@ public class ConfigurationGenerator {
                 field.addAnnotation(defaultValue(option));
             }
             field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Description"))
-                .addMember("value", "$S", description(spec, option)).build());
+                .addMember("value", "$S", description(spec, driver, option)).build());
             if (option.since() != null) {
                 field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Since"))
                     .addMember("value", "$S", option.since()).build());
@@ -326,12 +326,12 @@ public class ConfigurationGenerator {
     }
 
     /**
-     * The description, followed by the languages that do not implement the option, so the docs table, which is
-     * generated from the Java annotations, shows it.
+     * The description, followed by the languages that have the driver but do not implement the option, so the
+     * docs table, which is generated from the Java annotations, shows it.
      */
-    private static String description(OptionsSpec spec, Option option) {
+    private static String description(OptionsSpec spec, Driver driver, Option option) {
         StringBuilder description = new StringBuilder(option.docText());
-        for (String language : spec.languages()) {
+        for (String language : spec.languages().stream().filter(driver::isIn).toList()) {
             option.notInReason(language).ifPresent(reason ->
                 description.append("\nNot available in ").append(language).append(": ").append(reason));
         }

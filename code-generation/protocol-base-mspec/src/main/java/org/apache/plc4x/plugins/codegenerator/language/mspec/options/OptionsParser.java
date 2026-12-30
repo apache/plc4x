@@ -31,6 +31,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -85,7 +88,21 @@ public class OptionsParser {
         } catch (SyntaxError e) {
             throw new OptionsSpecException(sourceName, List.of(new Problem(e.line, e.column, e.getMessage())));
         }
-        return new Checker(sourceName, raw).check();
+        return new Checker(sourceName, raw, sha256(text)).check();
+    }
+
+    /**
+     * The SHA-256 of the text with every line break read as {@code \n}, so a checkout that writes CRLF gives the
+     * same digest.
+     */
+    static String sha256(String text) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(text.replace("\r\n", "\n").replace('\r', '\n').getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java runtime has SHA-256", e);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -241,7 +258,8 @@ public class OptionsParser {
     }
 
     private record RawDriver(Token code, Token extendsCode, Token defaultTransport, List<RawOption> options,
-                             List<RawOverride> overrides, List<RawTransport> transports) {
+                             List<RawOverride> overrides, List<RawTransport> transports,
+                             List<RawDeviation> deviations) {
     }
 
     private record RawOption(Token name, Token type, Token enumName, List<Token> values, Token defaultValue,
@@ -322,18 +340,24 @@ public class OptionsParser {
             List<RawOption> options = new ArrayList<>();
             List<RawOverride> overrides = new ArrayList<>();
             List<RawTransport> transports = new ArrayList<>();
+            List<RawDeviation> deviations = new ArrayList<>();
             while (peek().kind() == TokenKind.OPEN) {
                 next();
-                Token keyword = expect(TokenKind.WORD, "'option', 'override' or 'transport'");
+                if (peek().isWord("not-in") || peek().isWord("only") || peek().isWord("in")) {
+                    // Which languages have the driver; checked with the declarations.
+                    deviations.add(parseDeviation());
+                    continue;
+                }
+                Token keyword = expect(TokenKind.WORD, "'option', 'override', 'transport', 'not-in' or 'only'");
                 switch (keyword.text()) {
                     case "option" -> options.add(parseOption());
                     case "override" -> overrides.add(parseOverride());
                     case "transport" -> transports.add(parseTransport());
-                    default -> throw new SyntaxError(keyword, "expected 'option', 'override' or 'transport', found " + keyword.describe());
+                    default -> throw new SyntaxError(keyword, "expected 'option', 'override', 'transport', 'not-in' or 'only', found " + keyword.describe());
                 }
             }
             expect(TokenKind.CLOSE, "']'");
-            return new RawDriver(code, extendsCode, defaultTransport, options, overrides, transports);
+            return new RawDriver(code, extendsCode, defaultTransport, options, overrides, transports, deviations);
         }
 
         private RawOption parseOption() {
@@ -503,10 +527,12 @@ public class OptionsParser {
         private final List<String> languages = new ArrayList<>();
         private final Map<String, RawDriver> rawDrivers = new LinkedHashMap<>();
         private final Map<String, Driver> resolved = new LinkedHashMap<>();
+        private final String sha256;
 
-        Checker(String sourceName, RawFile raw) {
+        Checker(String sourceName, RawFile raw, String sha256) {
             this.sourceName = sourceName;
             this.raw = raw;
+            this.sha256 = sha256;
         }
 
         OptionsSpec check() {
@@ -539,7 +565,7 @@ public class OptionsParser {
             if (!problems.isEmpty()) {
                 throw new OptionsSpecException(sourceName, problems);
             }
-            return new OptionsSpec(sourceName, List.copyOf(languages), List.copyOf(resolved.values()));
+            return new OptionsSpec(sourceName, List.copyOf(languages), List.copyOf(resolved.values()), sha256);
         }
 
         private Driver resolve(RawDriver driver, Set<String> visiting) {
@@ -551,6 +577,15 @@ public class OptionsParser {
                 problem(driver.code(), "driver '" + code + "' extends itself");
                 return null;
             }
+            // Which languages have the driver. Not inherited: like its transports, a driver states it itself.
+            List<Deviation> driverDeviations = checkDeviations(driver.deviations(), null);
+            for (RawDeviation deviation : driver.deviations()) {
+                if (deviation.kind().isWord("in")) {
+                    problem(deviation.kind(), "a driver can only be 'not-in' or 'only' a language");
+                }
+            }
+            List<String> driverLanguages = languages.stream()
+                .filter(language -> Deviation.isIn(driverDeviations, language)).toList();
             // Inherited options first, in their order; their declarations were checked with their own driver.
             Map<String, Option> options = new LinkedHashMap<>();
             if (driver.extendsCode() != null) {
@@ -578,6 +613,7 @@ public class OptionsParser {
                 }
             }
             for (RawOption rawOption : driver.options()) {
+                checkDriverHasLanguages(code, driverLanguages, rawOption.deviations());
                 Option option = checkOption(rawOption);
                 if (option == null) {
                     continue;
@@ -628,6 +664,7 @@ public class OptionsParser {
                         port = Integer.parseInt(portText);
                     }
                 }
+                checkDriverHasLanguages(code, driverLanguages, rawTransport.deviations());
                 List<Deviation> deviations = checkDeviations(rawTransport.deviations(), null);
                 for (RawDeviation deviation : rawTransport.deviations()) {
                     if (deviation.kind().isWord("in")) {
@@ -641,10 +678,11 @@ public class OptionsParser {
                 .filter(transport -> transport.code().equals(defaultTransport)).findFirst().orElse(null);
             if (defaultTransport != null && declaredDefault == null) {
                 problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not one of the transports of '" + code + "'");
-            } else if (declaredDefault != null && !declaredDefault.deviations().isEmpty()) {
-                problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not available in every language");
+            } else if (declaredDefault != null && driverLanguages.stream().anyMatch(language -> !declaredDefault.isIn(language))) {
+                problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not available in every language that has '" + code + "'");
             }
-            Driver result = new Driver(code, defaultTransport, List.copyOf(options.values()), List.copyOf(transports));
+            Driver result = new Driver(code, defaultTransport, List.copyOf(options.values()), List.copyOf(transports),
+                driverDeviations);
             resolved.put(code, result);
             return result;
         }
@@ -702,6 +740,21 @@ public class OptionsParser {
             return new Option(name, type, enumName, values, raw.defaultValue() == null ? null : raw.defaultValue().text(),
                 raw.required(), raw.secret(), raw.since() == null ? null : raw.since().text(), range,
                 texts(raw.doc()), deviations);
+        }
+
+        /**
+         * A deviation of an option or transport can only name a language that has the driver: anything it said about
+         * another language would never reach generated code.
+         */
+        private void checkDriverHasLanguages(String code, List<String> driverLanguages, List<RawDeviation> deviations) {
+            for (RawDeviation deviation : deviations) {
+                for (Token language : deviation.languages()) {
+                    if (languages.contains(language.text()) && !driverLanguages.contains(language.text())) {
+                        problem(language, "'" + language.text() + "' does not have driver '" + code
+                            + "', so nothing in it can say how it behaves there");
+                    }
+                }
+            }
         }
 
         private record OptionContext(Type type, List<String> values, Range range, String defaultValue,

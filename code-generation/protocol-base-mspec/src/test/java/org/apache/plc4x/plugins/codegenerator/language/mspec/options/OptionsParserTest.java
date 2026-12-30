@@ -202,12 +202,76 @@ class OptionsParserTest {
         other values for an option without | [option 'a' int doc 'A.' [in plc4go values '1' reason 'x']]              | only an option with values
         other values without the default   | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go values 'Y' reason 'x']] | give that language its own 'default'
         another default outside the values | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go default 'Z' reason 'x']] | is not one of
+        a driver that is in a language     | [in plc4go reason 'x']                                                   | a driver can only be 'not-in' or 'only' a language
+        a driver no language has           | [not-in plc4j plc4go reason 'x']                                         | no language is left that has it
+        a driver deviation without reason  | [only plc4j reason '']                                                   | every deviation says why
+        a transport where the driver isn't | [only plc4j reason 'x'] [transport tcp [not-in plc4go reason 'y']]       | 'plc4go' does not have driver 'demo'
+        an option where the driver isn't   | [not-in plc4go reason 'x'] [option 'a' int doc 'A.' [in plc4go reason 'y']] | 'plc4go' does not have driver 'demo'
         """)
     void refusesAContradictoryDeclaration(String description, String declaration, String expectedMessage) {
         String spec = "[languages plc4j plc4go]\n[options demo\n    " + declaration + "\n]\n";
         OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(spec, "bad.options"));
 
         assertThat(exception.getMessage()).contains("bad.options:3:").contains(expectedMessage);
+    }
+
+    @Test
+    void aDriverCanBeMissingFromALanguage() {
+        String spec = """
+            [languages plc4j plc4go]
+            [options demo-tcp default-transport tcp
+                [option 'a' int default '1' doc 'A.']
+                [transport tcp port '1']
+            ]
+            [options demo-serial extends demo-tcp default-transport serial
+                [not-in plc4go reason 'plc4go has no serial driver']
+                [transport serial]
+                [transport udp [only plc4j reason 'only plc4j has it']]
+            ]
+            [options demo-ascii extends demo-serial default-transport serial
+                [transport serial]
+            ]
+            """;
+        OptionsSpec parsed = SUT.parse(spec, "demo.options");
+
+        Driver serial = parsed.driver("demo-serial").orElseThrow();
+        assertThat(serial.isIn("plc4j")).isTrue();
+        assertThat(serial.isIn("plc4go")).isFalse();
+        assertThat(serial.notInReason("plc4go")).contains("plc4go has no serial driver");
+        assertThat(serial.options()).extracting(Option::name).containsExactly("a");
+        // Like the transports, which languages have a driver is not inherited.
+        assertThat(parsed.driver("demo-ascii").orElseThrow().isIn("plc4go")).isTrue();
+        assertThat(parsed.driversIn("plc4go")).extracting(Driver::code).containsExactly("demo-tcp", "demo-ascii");
+        assertThat(parsed.driversIn("plc4j")).extracting(Driver::code).containsExactly("demo-tcp", "demo-serial", "demo-ascii");
+    }
+
+    @Test
+    void theDefaultTransportOnlyHasToBeInTheLanguagesThatHaveTheDriver() {
+        String spec = """
+            [languages plc4j plc4go]
+            [options demo default-transport tls
+                [only plc4j reason 'plc4go has no such driver']
+                [transport tls [only plc4j reason 'plc4go has no TLS transport']]
+            ]
+            """;
+
+        assertThat(SUT.parse(spec, "demo.options").driver("demo").orElseThrow().defaultTransport()).isEqualTo("tls");
+
+        String otherwise = spec.replace("[only plc4j reason 'plc4go has no such driver']", "");
+        OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(otherwise, "bad.options"));
+        assertThat(exception.getMessage()).contains("default transport 'tls' is not available in every language that has 'demo'");
+    }
+
+    @Test
+    void theDigestDoesNotDependOnTheLineBreaks() {
+        String spec = "[languages plc4j]\n[options demo\n    [option 'a' int doc 'A.']\n]\n";
+
+        String digest = SUT.parse(spec, "demo.options").sha256();
+
+        assertThat(digest).hasSize(64).isEqualTo(SUT.parse(spec.replace("\n", "\r\n"), "demo.options").sha256());
+        assertThat(digest).isNotEqualTo(SUT.parse(spec.replace("'A.'", "'B.'"), "demo.options").sha256());
+        // What other languages compute over the file: the SHA-256 of its UTF-8 bytes with LF line breaks.
+        assertThat(OptionsParser.sha256("abc")).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     @Test
@@ -236,7 +300,7 @@ class OptionsParserTest {
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
-        a group                       | [group encoding [option 'a' int doc 'A.']]                                | 3:6: expected 'option', 'override' or 'transport', found 'group'
+        a group                       | [group encoding [option 'a' int doc 'A.']]                                | 3:6: expected 'option', 'override', 'transport', 'not-in' or 'only', found 'group'
         an option under a transport   | [transport tcp [option 'a' int doc 'A.']]                                 | 3:21: expected 'not-in', 'only' or 'in', found 'option'
         an alias                      | [option 'a' int doc 'A.' [in plc4go alias 'b' reason 'x']]                | 3:41: expected 'values', 'default' or 'reason', found 'alias'
         """)
