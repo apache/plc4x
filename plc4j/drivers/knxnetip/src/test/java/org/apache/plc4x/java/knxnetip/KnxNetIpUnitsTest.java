@@ -19,10 +19,19 @@
 package org.apache.plc4x.java.knxnetip;
 
 import org.apache.plc4x.java.api.exceptions.PlcInvalidTagException;
+import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.api.types.PlcValueType;
 import org.apache.plc4x.java.knxnetip.configuration.KnxNetIpConfiguration;
 import org.apache.plc4x.java.knxnetip.configuration.KnxNetIpUdpTransportConfiguration;
 import org.apache.plc4x.java.knxnetip.ets.model.GroupAddress;
+import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponse;
+import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponseDataBlockDeviceManagement;
+import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponseDataBlockTunnelConnection;
+import org.apache.plc4x.java.knxnetip.readwrite.HPAIDataEndpoint;
+import org.apache.plc4x.java.knxnetip.readwrite.HostProtocolCode;
+import org.apache.plc4x.java.knxnetip.readwrite.IPAddress;
+import org.apache.plc4x.java.knxnetip.readwrite.KnxAddress;
+import org.apache.plc4x.java.knxnetip.readwrite.Status;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpQuery;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpTag;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpTagHandler;
@@ -133,5 +142,33 @@ class KnxNetIpUnitsTest {
     @Test
     void udpTransportDefaultPortIsPositive() {
         assertThat(new KnxNetIpUdpTransportConfiguration().getDefaultPort()).isPositive();
+    }
+
+    @Test
+    void tunnelConnectionBlockOfReturnsTheTunnelBlock() {
+        ConnectionResponseDataBlockTunnelConnection tunnelBlock =
+            new ConnectionResponseDataBlockTunnelConnection(new KnxAddress((byte) 1, (byte) 1, (short) 200));
+        ConnectionResponse response = new ConnectionResponse((short) 7, Status.NO_ERROR,
+            new HPAIDataEndpoint(HostProtocolCode.IPV4_UDP, new IPAddress(new byte[]{(byte) 192, (byte) 168, 1, 20}), 3671),
+            tunnelBlock);
+        assertThat(KnxNetIpConnection.tunnelConnectionBlockOf(response, "gw")).isSameAs(tunnelBlock);
+    }
+
+    @Test
+    void tunnelConnectionBlockOfRejectsADeviceManagementBlock() {
+        ConnectionResponse response = new ConnectionResponse((short) 7, Status.NO_ERROR,
+            new HPAIDataEndpoint(HostProtocolCode.IPV4_UDP, new IPAddress(new byte[]{(byte) 192, (byte) 168, 1, 20}), 3671),
+            new ConnectionResponseDataBlockDeviceManagement());
+        assertThatThrownBy(() -> KnxNetIpConnection.tunnelConnectionBlockOf(response, "gw"))
+            .isInstanceOf(PlcRuntimeException.class)
+            .hasMessageContaining("ConnectionResponseDataBlockDeviceManagement");
+    }
+
+    @Test
+    void tunnelConnectionBlockOfRejectsAMissingBlock() {
+        ConnectionResponse response = new ConnectionResponse((short) 7, Status.NO_ERROR, null, null);
+        assertThatThrownBy(() -> KnxNetIpConnection.tunnelConnectionBlockOf(response, "gw"))
+            .isInstanceOf(PlcRuntimeException.class)
+            .hasMessageContaining("no connection data block");
     }
 }

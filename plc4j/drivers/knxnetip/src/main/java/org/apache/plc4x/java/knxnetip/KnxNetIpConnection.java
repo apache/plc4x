@@ -61,6 +61,7 @@ import org.apache.plc4x.java.knxnetip.readwrite.CEMIPriority;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionRequest;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionRequestInformationTunnelConnection;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponse;
+import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponseDataBlock;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionResponseDataBlockTunnelConnection;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionStateRequest;
 import org.apache.plc4x.java.knxnetip.readwrite.ConnectionStateResponse;
@@ -355,13 +356,29 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
                 "Connection to KNXnet/IP gateway '%s' refused with status %s",
                 gatewayName, connectionResponse.getStatus()));
         }
+        // The gateway has allocated the channel: keep its id before anything can fail, so the
+        // close() that follows a failed handshake sends the DisconnectRequest that releases it.
         this.communicationChannelId = connectionResponse.getCommunicationChannelId();
-        ConnectionResponseDataBlockTunnelConnection tunnelBlock =
-            (ConnectionResponseDataBlockTunnelConnection) connectionResponse.getConnectionResponseDataBlock();
+        ConnectionResponseDataBlockTunnelConnection tunnelBlock = tunnelConnectionBlockOf(connectionResponse, gatewayName);
         this.clientKnxAddress = tunnelBlock.getKnxAddress();
         LOGGER.info("Connected to KNXnet/IP Gateway '{}', assigned client KNX address '{}.{}.{}' (channel {})",
             gatewayName, clientKnxAddress.getMainGroup(), clientKnxAddress.getMiddleGroup(),
             clientKnxAddress.getSubGroup(), communicationChannelId);
+    }
+
+    /**
+     * Returns the tunnel connection data block of a successful connection response, or fails with a
+     * {@link PlcRuntimeException} when the gateway answered with another kind of data block or none.
+     */
+    static ConnectionResponseDataBlockTunnelConnection tunnelConnectionBlockOf(ConnectionResponse connectionResponse,
+                                                                                String gatewayName) {
+        ConnectionResponseDataBlock dataBlock = connectionResponse.getConnectionResponseDataBlock();
+        if (dataBlock instanceof ConnectionResponseDataBlockTunnelConnection tunnelBlock) {
+            return tunnelBlock;
+        }
+        throw new PlcRuntimeException(String.format(
+            "KNXnet/IP gateway '%s' answered the tunnel connection request with %s instead of a tunnel connection",
+            gatewayName, dataBlock == null ? "no connection data block" : dataBlock.getClass().getSimpleName()));
     }
 
     private <T> CompletableFuture<T> sendMessage(KnxNetIpMessage message, CompletableFuture<T> waiting) {
