@@ -106,45 +106,10 @@ class ${type.name}:
             for _ in range(item_count):
                 ${helper.camelCaseToSnakeCase(arrayField.name)}.append(<#if elementTypeReference.isSimpleTypeReference()>${helper.getReadBufferReadMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "", arrayField)}${helper.getFieldOptions(typedField, parserArguments)}))<#else>${elementTypeReference.asComplexTypeReference().orElseThrow().name}IO.static_parse(read_buffer<#if elementTypeReference.params.isPresent()>, <#list elementTypeReference.params.orElseThrow() as parserArgument>(${helper.getLanguageTypeNameForTypeReference(helper.getArgumentType(elementTypeReference, parserArgument?index), true)}) (${helper.toParseExpression(arrayField, elementTypeReference, parserArgument,parserArguments)})<#sep>, </#sep></#list></#if>)</#if>
 
-            <#-- In all other cases do we have to work with a list, that is later converted to an array -->
                         <#else>
-            <#-- For a length array, we read data till the read position of the buffer reaches a given position -->
-                            <#if arrayField.isLengthArrayField()>
-            # Length array
-            _${helper.camelCaseToSnakeCase(arrayField.name)}_length: long = ${helper.toParseExpression(arrayField, helper.intTypeReference, arrayField.loopExpression,parserArguments)}
-            ${helper.camelCaseToSnakeCase(arrayField.name)}_end_pos: long = read_buffer.get_pos() + _${helper.camelCaseToSnakeCase(arrayField.name)}_length
-            <@emitImport import="from typing import List" />
-            <@emitImport import="from plc4py.api.value.PlcValue import PlcValue" />
-            value: List[PlcValue]= []
-            while read_buffer.get_pos() < ${helper.camelCaseToSnakeCase(arrayField.name)}_end_pos):
-                value.append(<@compress single_line=true>
-                <#if elementTypeReference.isSimpleTypeReference()>
-                    ${helper.getPlcValueTypeForTypeReference(elementTypeReference)}(${helper.getReadBufferReadMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "", arrayField)}${helper.getFieldOptions(typedField, parserArguments)}))
-                <#else>${elementTypeReference.asNonSimpleTypeReference().orElseThrow().name}IO.static_parse(readBuffer
-                    <#if elementTypeReference.params.isPresent()>,
-                        <#list elementTypeReference.params.orElseThrow() as parserArgument>
-                            ${helper.getLanguageTypeNameForTypeReference(helper.getArgumentType(elementTypeReference, parserArgument?index), true)}(${helper.toParseExpression(arrayField, elementTypeReference, parserArgument,parserArguments)})
-                            <#sep>, </#sep>
-                        </#list>
-                    </#if>
-                    )
-                </#if>
-                )
-                </@compress>
-
-            <#-- A terminated array keeps on reading data as long as the termination expression evaluates to False -->
-                            <#elseif arrayField.isTerminatedArrayField()>
-            # Terminated array
-            ${arrayField.name}: ${helper.getNonPrimitiveLanguageTypeNameForField(arrayField)} = new LinkedList<>()
-            while not bool(${helper.camelCaseToSnakeCase(helper.toParseExpression(arrayField, helper.boolTypeReference, arrayField.loopExpression,parserArguments))})):
-                ${helper.camelCaseToSnakeCase(arrayField.name)}.append(<#if elementTypeReference.isSimpleTypeReference()>${helper.getReadBufferReadMethodCall(elementTypeReference.asSimpleTypeReference().orElseThrow(), "", arrayField)}${helper.getFieldOptions(typedField, parserArguments)})<#else>${elementTypeReference.asComplexTypeReference().orElseThrow().name}IO.static_parse(readBuffer<#if arrayField.params.isPresent()>, <#list arrayField.params.orElseThrow() as parserArgument>(${helper.getLanguageTypeNameForTypeReference(helper.getArgumentType(elementTypeReference, parserArgument?index), true)}) (${helper.toParseExpression(arrayField, parserArgument,parserArguments)})<#sep>, </#sep></#list></#if>)</#if>)
-
-                <#-- After parsing, update the current position, but only if it's needed -->
-                                <#if arrayField.loopExpression.contains("curPos")>
-                cur_pos = read_buffer.get_pos() - start_pos
-                                </#if>
-
-                            </#if>
+            <#-- Arrays with a length or a termination have no Python implementation for data-io types: no protocol
+                 generated for Python uses one. Stop here instead of emitting code that does not run. -->
+                            <#stop "The Python data-io template only supports count arrays; ${dataIoTypeDefinition.name}.${arrayField.name} is not one.">
                         </#if>
                         <#if arrayField.name == "value">
                             <#assign valueDefined=true>
@@ -389,10 +354,6 @@ class ${type.name}:
                 </#if>
                         </#if>
 
-                    <#if case.name == "BOOL">
-            while write_buffer.getPos() < len(write_buffer.get_data()):
-                        write_buffer.write_bit(False)
-                    </#if>
                     <#break>
                     <#case "const">
                         <#assign constField=field.asConstField().orElseThrow()>
