@@ -407,6 +407,19 @@ Incompatible changes
   default and getters; the srchk field is private now (it was
   public). Connection strings keep their meaning.
 
+- plc4go C-Bus: the connection options are generated from
+  c-bus.options and have kebab-case names: srchk, exstat, pun,
+  local-sal, pcn, idmon, monitor, smart, xon-xoff, connect,
+  monitored-application-1 and monitored-application-2. The old
+  names (Srchk, LocalSal, XonXoff, MonitoredApplication1, ..., and
+  any case of the one-word ones) still work, log a deprecation
+  warning and will be removed; when both are given, the old name
+  wins. So do the old values: a boolean written 1, t, 0 or f, and
+  an application written in hex (0x38) or octal (070), which the
+  specification writes as a decimal number (56). srchk and
+  traceEnabled are no longer reported as unknown options (srchk
+  was applied and reported at once).
+
 Bug Fixes
 ---------
 

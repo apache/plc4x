@@ -22,12 +22,10 @@ package cbus
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
 	"github.com/apache/plc4x/plc4go/pkg/api"
-	readWriteModel "github.com/apache/plc4x/plc4go/protocols/cbus/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
@@ -52,7 +50,7 @@ func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 		log:                     customLogger,
 		_options:                _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "c-bus", "Clipsal Bus", "tcp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "c-bus", "Clipsal Bus", CBusDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -72,7 +70,9 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultTcpPort"] = []string{strconv.FormatUint(uint64(readWriteModel.Constant_CBUSTCPDEFAULTPORT), 10)}
+	for key, value := range CBusDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,

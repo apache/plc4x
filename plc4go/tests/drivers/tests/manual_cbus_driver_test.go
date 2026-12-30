@@ -119,7 +119,7 @@ func TestManualCBusBrowse(t *testing.T) {
 
 	optionsForTesting := testutils.EnrichOptionsWithOptionsForTesting(t)
 
-	connectionString := "c-bus://192.168.178.101?Monitor=false&MonitoredApplication1=0x00&MonitoredApplication2=0x00"
+	connectionString := "c-bus://192.168.178.101?monitor=false&monitored-application-1=0&monitored-application-2=0"
 	driverManager := plc4go.NewPlcDriverManager(converter.WithOptionToExternal(optionsForTesting...)...)
 	t.Cleanup(func() {
 		assert.NoError(t, driverManager.Close())
@@ -147,7 +147,7 @@ func TestManualCBusRead(t *testing.T) {
 
 	optionsForTesting := testutils.EnrichOptionsWithOptionsForTesting(t)
 
-	connectionString := "c-bus://192.168.178.101?Monitor=false&MonitoredApplication1=0x00&MonitoredApplication2=0x00"
+	connectionString := "c-bus://192.168.178.101?monitor=false&monitored-application-1=0&monitored-application-2=0"
 	driverManager := plc4go.NewPlcDriverManager(converter.WithOptionToExternal(optionsForTesting...)...)
 	t.Cleanup(func() {
 		assert.NoError(t, driverManager.Close())

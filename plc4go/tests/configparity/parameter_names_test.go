@@ -156,10 +156,8 @@ var comparedDrivers = map[string]comparedDriver{
 		},
 	},
 	"c-bus": {
-		parse: wrap(cbus.ParseFromOptions),
-		notReadHere: map[string]string{
-			"srchk": "honoured here but reported anyway - the driver title-cases the supplied keys and then consumes only the title-cased copy, so the lower-case spelling plc4j declares is applied AND warned about. A plc4go reporting bug rather than a vocabulary gap; fixing it removes this entry",
-		},
+		parse:       wrap(cbus.ParseFromOptions),
+		notReadHere: map[string]string{},
 	},
 	"eip": {
 		parse:       wrap(eip.ParseFromOptions),
@@ -562,6 +560,11 @@ var specifiedDrivers = map[string]specifiedDriver{
 			ads.AdsOptionsDeclarations,
 		},
 		goDir: "../../internal/ads",
+	},
+	"c-bus": {
+		parse:        wrap(cbus.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{cbus.CBusOptionsDeclarations},
+		goDir:        "../../internal/cbus",
 	},
 	"eip": {
 		parse: wrap(eip.ParseFromOptions),
