@@ -1097,6 +1097,13 @@ Bug Fixes
   Subscriptions and security policies other than None do not
   work yet.
 
+- plc4c S7: a STRING or WSTRING value read from a PLC was a
+  string constant, which releasing the value then tried to free,
+  crashing the program. It is now an allocated empty string
+  (plc4c does not decode S7 strings yet). A string or char whose
+  bytes ended early also kept the memory taken for it; that
+  memory is now released.
+
 - plc4c: an array whose end is given by a length in bytes (the
   Modbus file record items, the S7 COTP parameters) or by a
   termination condition was read until that end was reached, so

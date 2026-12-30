@@ -19,6 +19,7 @@
 
 #include <plc4c/spi/read_buffer.h>
 #include <plc4c/spi/write_buffer.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -78,6 +79,7 @@ char* plc4c_s7_read_write_parse_s7_string(plc4c_spi_read_buffer* io,
       uint8_t val;
       plc4c_return_code res = plc4c_spi_read_unsigned_byte(io, 8, &val);
       if (res != OK) {
+        free(result);
         return NULL;
       }
       *curPos = (char) val;
@@ -87,7 +89,8 @@ char* plc4c_s7_read_write_parse_s7_string(plc4c_spi_read_buffer* io,
     return result;
   } else if (strcmp(encoding, "UTF-16") == 0) {
   }
-  return "";
+  // The caller frees what it gets (plc4c_data_destroy), so even the empty string is allocated.
+  return calloc(1, sizeof(char));
 }
 
 char* plc4c_s7_read_write_parse_s7_char(plc4c_spi_read_buffer* io,
@@ -100,6 +103,7 @@ char* plc4c_s7_read_write_parse_s7_char(plc4c_spi_read_buffer* io,
     uint8_t val;
     plc4c_return_code res = plc4c_spi_read_unsigned_byte(io, 8, &val);
     if (res != OK) {
+      free(result);
       return NULL;
     }
     *result = (char) val;
@@ -107,7 +111,8 @@ char* plc4c_s7_read_write_parse_s7_char(plc4c_spi_read_buffer* io,
     return result;
   } else if (strcmp(encoding, "UTF-16") == 0) {
   }
-  return "";
+  // The caller frees what it gets (plc4c_data_destroy), so even the empty string is allocated.
+  return calloc(1, sizeof(char));
 }
 
 time_t plc4c_s7_read_write_parse_tia_time(plc4c_spi_read_buffer* io) {

@@ -29,6 +29,8 @@
 #include "plc4c/driver_s7.h"
 #include "plc4c/driver_s7_encode_decode.h"
 #include "plc4c/driver_s7_packets.h"
+#include "plc4c/driver_s7_static.h"
+#include "data_item.h"
 #include "device_group.h"
 #include "s7_options.h"
 
@@ -466,6 +468,49 @@ void the_tsaps_come_from_the_configured_device_groups(void) {
   free(configuration);
 }
 
+// A STRING or WSTRING value is released with plc4c_data_destroy, which frees the string: the
+// value the S7 string helper hands back has to be one that can be freed.
+static void parse_and_release_a_string(char* data_protocol_id) {
+  uint8_t payload[] = {0x00, 0x04, 0x00, 0x02, 0x00, 'h', 0x00, 'i', 0x00, 0x00, 0x00, 0x00};
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, sizeof(payload), &read_buffer));
+  plc4c_data* value = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_data_item_parse(
+      plc4x_spi_context_background(), read_buffer, data_protocol_id,
+      plc4c_s7_read_write_controller_type_ANY, 4, &value));
+  TEST_ASSERT_NOT_NULL(value);
+  TEST_ASSERT_NOT_NULL(value->data.string_value);
+  plc4c_data_destroy(value);
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
+void a_parsed_string_can_be_released(void) {
+  parse_and_release_a_string("IEC61131_STRING");
+}
+
+void a_parsed_wstring_can_be_released(void) {
+  parse_and_release_a_string("IEC61131_WSTRING");
+}
+
+// A string whose bytes end before its declared length is refused. The buffer the helper took
+// for it is released (the leak this checks for shows in a build with -fsanitize=address).
+void parse_s7_string_refuses_a_string_shorter_than_its_length(void) {
+  uint8_t payload[] = {0x0a, 0x05, 'a', 'b'};
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, sizeof(payload), &read_buffer));
+  TEST_ASSERT_NULL(plc4c_s7_read_write_parse_s7_string(read_buffer, 10, "UTF-8"));
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
+// The same for a char with no byte left to read.
+void parse_s7_char_refuses_an_empty_buffer(void) {
+  uint8_t payload[] = {0x00};
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, 0, &read_buffer));
+  TEST_ASSERT_NULL(plc4c_s7_read_write_parse_s7_char(read_buffer, "UTF-8"));
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -496,6 +541,10 @@ int main(void) {
   RUN_TEST(a_connection_without_options_has_the_declared_defaults);
   RUN_TEST(the_device_groups_have_the_values_of_the_mspec);
   RUN_TEST(the_tsaps_come_from_the_configured_device_groups);
+  RUN_TEST(a_parsed_string_can_be_released);
+  RUN_TEST(a_parsed_wstring_can_be_released);
+  RUN_TEST(parse_s7_string_refuses_a_string_shorter_than_its_length);
+  RUN_TEST(parse_s7_char_refuses_an_empty_buffer);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/
