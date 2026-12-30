@@ -53,6 +53,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go BACnet/IP: the connection read its list of
+  subscribers for every incoming COV notification without the
+  lock that a new subscription takes to add to it, a data race
+  when an application subscribed while notifications came in.
+  The list is now read under the lock.
 - plc4go S7: all connections of a driver shared one request
   limit, set by the PLC that connected last, so a PLC allowing
   fewer parallel jobs throttled the others and one allowing

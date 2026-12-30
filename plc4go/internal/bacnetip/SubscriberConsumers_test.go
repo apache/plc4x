@@ -105,3 +105,38 @@ func TestSubscriber_consumerUnregistersItselfDuringDelivery(t *testing.T) {
 	}
 	assert.Equal(t, int64(1), calls.Load(), "an unregistered consumer gets no further notification")
 }
+
+// The connection handed an incoming COV notification to its subscribers while reading their
+// list without the lock that Subscribe takes to add one: a subscription made while a
+// notification came in was a data race on that list. Run with -race.
+func TestConnection_subscribeWhileNotificationsAreRouted(t *testing.T) {
+	s, handle, notification := newCOVFixture(t)
+	conn := s.connection
+	conn.log = zerolog.Nop()
+	var delivered atomic.Int64
+	s.Register(func(apiModel.PlcSubscriptionEvent) { delivered.Add(1) }, []apiModel.PlcSubscriptionHandle{handle})
+	conn.addSubscriber(s)
+	message := wrapAPDU(readWriteModel.NewAPDUUnconfirmedRequest(notification), false, nil)
+
+	// Few rounds: every added subscriber makes each later delivery longer.
+	const goroutines, rounds = 2, 200
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range goroutines {
+		wg.Go(func() {
+			<-start
+			for range rounds {
+				conn.addSubscriber(NewSubscriber(conn))
+			}
+		})
+		wg.Go(func() {
+			<-start
+			for range rounds {
+				conn.routeIncomingMessage(message)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	assert.Equal(t, int64(goroutines*rounds), delivered.Load(), "every notification reaches the subscriber")
+}

@@ -184,10 +184,7 @@ func (c *Connection) refreshSubscriptions(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			c.subscribersMu.Lock()
-			subscribers := slices.Clone(c.subscribers)
-			c.subscribersMu.Unlock()
-			for _, s := range subscribers {
+			for _, s := range c.subscriberSnapshot() {
 				s.refreshDue(ctx, now)
 			}
 		}
@@ -228,7 +225,7 @@ func (c *Connection) routeIncomingMessage(message spi.Message) {
 	case readWriteModel.APDUUnconfirmedRequest:
 		switch sr := apdu.GetServiceRequest().(type) {
 		case readWriteModel.BACnetUnconfirmedServiceRequestUnconfirmedCOVNotification:
-			for _, s := range c.subscribers {
+			for _, s := range c.subscriberSnapshot() {
 				s.HandleUnconfirmedCOVNotification(sr)
 			}
 		default:
@@ -237,7 +234,7 @@ func (c *Connection) routeIncomingMessage(message spi.Message) {
 	case readWriteModel.APDUConfirmedRequest:
 		switch sr := apdu.GetServiceRequest().(type) {
 		case readWriteModel.BACnetConfirmedServiceRequestConfirmedCOVNotification:
-			for _, s := range c.subscribers {
+			for _, s := range c.subscriberSnapshot() {
 				s.HandleConfirmedCOVNotification(sr)
 			}
 			// TODO: send APDUSimpleAck back to the publisher so it doesn't retry.
@@ -322,6 +319,14 @@ func (c *Connection) addSubscriber(subscriber *Subscriber) {
 		return
 	}
 	c.subscribers = append(c.subscribers, subscriber)
+}
+
+// subscriberSnapshot copies the subscribers, which Subscribe adds to on the application's
+// goroutines, so they are called without the lock held.
+func (c *Connection) subscriberSnapshot() []*Subscriber {
+	c.subscribersMu.Lock()
+	defer c.subscribersMu.Unlock()
+	return slices.Clone(c.subscribers)
 }
 
 // ActiveSubscriptionCount reports how many COV subscription handles are
