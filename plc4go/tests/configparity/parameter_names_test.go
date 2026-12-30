@@ -210,8 +210,6 @@ var comparedDrivers = map[string]comparedDriver{
 	"s7": {
 		parse: wrap(s7.ParseFromOptions),
 		notReadHere: map[string]string{
-			"cotp.local-device-group":  "plc4go hardcodes OTHERS when it encodes the calling TSAP (DriverContext.go)",
-			"cotp.remote-device-group": "plc4go hardcodes PG_OR_PC when it encodes the called TSAP (DriverContext.go)",
 			"ha-heartbeat-interval-ms": "plc4go's s7 has no S7H dual-path, so there is no heartbeat to pace",
 			"ha-failover-timeout-ms":   "plc4go's s7 has no S7H dual-path, so there is nothing to fail over to",
 			"read-timeout-ms":          "plc4go's s7 has no configurable per-exchange timeout",

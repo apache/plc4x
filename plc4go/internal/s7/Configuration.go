@@ -28,21 +28,24 @@ import (
 )
 
 type Configuration struct {
-	localRack      int32
-	localSlot      int32
-	remoteRack     int32
-	remoteSlot     int32
-	pduSize        uint16
-	maxAmqCaller   uint16
-	maxAmqCallee   uint16
-	controllerType readWriteModel.ControllerType
+	localRack  int32
+	localSlot  int32
+	remoteRack int32
+	remoteSlot int32
+	// localDeviceGroup and remoteDeviceGroup are encoded into the calling and the called TSAP.
+	localDeviceGroup  readWriteModel.DeviceGroup
+	remoteDeviceGroup readWriteModel.DeviceGroup
+	pduSize           uint16
+	maxAmqCaller      uint16
+	maxAmqCallee      uint16
+	controllerType    readWriteModel.ControllerType
 }
 
 // ParseFromOptions reads the connection options out of a parsed connection string.
 //
 // What the options are called, their types, ranges and defaults is declared in s7.options and read
 // by the generated ParseS7Options (s7_options.go). What is left here is what the specification
-// cannot say: the mapping of the controller type to the protocol's own enum.
+// cannot say: the mapping of the controller type and the device groups to the protocol's own enums.
 //
 // The rack and slot names carry the "cotp." prefix because that is the spelling PLC4J declares (its
 // cotp transport configuration reads them under the transport's prefix) and the one every s7
@@ -68,14 +71,26 @@ func configurationFrom(parsed S7Options) (Configuration, error) {
 		// TestEveryDeclaredControllerTypeIsKnown checks.
 		return Configuration{}, errors.Errorf("Unknown controller type %s", parsed.ControllerType)
 	}
+	// Unreachable failures as long as s7.options and the mspec's DeviceGroup agree, which
+	// TestEveryDeclaredDeviceGroupIsKnown checks.
+	localDeviceGroup, ok := readWriteModel.DeviceGroupByName(string(parsed.CotpLocalDeviceGroup))
+	if !ok {
+		return Configuration{}, errors.Errorf("Unknown device group %s", parsed.CotpLocalDeviceGroup)
+	}
+	remoteDeviceGroup, ok := readWriteModel.DeviceGroupByName(string(parsed.CotpRemoteDeviceGroup))
+	if !ok {
+		return Configuration{}, errors.Errorf("Unknown device group %s", parsed.CotpRemoteDeviceGroup)
+	}
 	return Configuration{
-		localRack:      parsed.CotpLocalRack,
-		localSlot:      parsed.CotpLocalSlot,
-		remoteRack:     parsed.CotpRemoteRack,
-		remoteSlot:     parsed.CotpRemoteSlot,
-		pduSize:        parsed.PduSize,
-		maxAmqCaller:   parsed.MaxAmqCaller,
-		maxAmqCallee:   parsed.MaxAmqCallee,
-		controllerType: controllerType,
+		localRack:         parsed.CotpLocalRack,
+		localSlot:         parsed.CotpLocalSlot,
+		remoteRack:        parsed.CotpRemoteRack,
+		remoteSlot:        parsed.CotpRemoteSlot,
+		localDeviceGroup:  localDeviceGroup,
+		remoteDeviceGroup: remoteDeviceGroup,
+		pduSize:           parsed.PduSize,
+		maxAmqCaller:      parsed.MaxAmqCaller,
+		maxAmqCallee:      parsed.MaxAmqCallee,
+		controllerType:    controllerType,
 	}, nil
 }

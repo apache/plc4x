@@ -89,7 +89,9 @@ func TestTheDefaultsAreTheDeclaredOnes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Configuration{
 		localRack: 1, localSlot: 1, remoteRack: 0, remoteSlot: 0,
-		pduSize: 1024, maxAmqCaller: 8, maxAmqCallee: 8,
+		localDeviceGroup:  readWriteModel.DeviceGroup_OTHERS,
+		remoteDeviceGroup: readWriteModel.DeviceGroup_PG_OR_PC,
+		pduSize:           1024, maxAmqCaller: 8, maxAmqCallee: 8,
 		controllerType: readWriteModel.ControllerType_ANY,
 	}, configuration)
 	assert.Equal(t, "tcp", S7DefaultTransport)
@@ -116,4 +118,39 @@ func TestParseFromOptions_values(t *testing.T) {
 		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{name: {value}})
 		assert.Error(t, err, "%s=%s", name, value)
 	}
+}
+
+// DeviceGroup of s7.options is a string type of the options; the driver maps it to the protocol's
+// DeviceGroup. Every declared value has to map, and the mspec must have no value the options lack.
+func TestEveryDeclaredDeviceGroupIsKnown(t *testing.T) {
+	for _, value := range DeviceGroupValues {
+		_, ok := readWriteModel.DeviceGroupByName(string(value))
+		assert.True(t, ok, "device group %s has no DeviceGroup", value)
+	}
+	assert.Len(t, readWriteModel.DeviceGroupValues, len(DeviceGroupValues))
+}
+
+// The device groups go into the TSAPs, as plc4j's cotp transport configuration encodes them: the
+// defaults give the TSAPs plc4go always used (0x0311 calling, 0x0100 called), and plc4j's
+// S7CotpTransportConfigurationTest has the same 0x0223 for rack 2, slot 3 and OS.
+func TestTheDeviceGroupsAreEncodedIntoTheTsaps(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+	driverContext, err := NewDriverContext(configuration)
+	require.NoError(t, err)
+	assert.Equal(t, uint16(0x0311), driverContext.CallingTsapId)
+	assert.Equal(t, uint16(0x0100), driverContext.CalledTsapId)
+
+	configuration, err = ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"cotp.local-rack": {"2"}, "cotp.local-slot": {"3"}, "cotp.local-device-group": {"OS"},
+		"cotp.remote-slot": {"1"}, "cotp.remote-device-group": {"OTHERS"},
+	})
+	require.NoError(t, err)
+	driverContext, err = NewDriverContext(configuration)
+	require.NoError(t, err)
+	assert.Equal(t, uint16(0x0223), driverContext.CallingTsapId)
+	assert.Equal(t, uint16(0x0301), driverContext.CalledTsapId)
+
+	_, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"cotp.local-device-group": {"os"}})
+	assert.Error(t, err, "the value is written as the specification lists it, as plc4j's Enum.valueOf wants it")
 }

@@ -22,6 +22,11 @@ New Features
   warnings go to the new DriverBase.Logger, which a connection
   the driver opens also logs to unless it has a logger of its
   own.
+- plc4go S7: the cotp.local-device-group and
+  cotp.remote-device-group connection options (PG_OR_PC, OS,
+  OTHERS) set the device group of the calling and the called
+  TSAP, as in plc4j. The defaults, OTHERS and PG_OR_PC, give the
+  TSAPs plc4go always used; the options were ignored before.
 
 - plc4go ADS: a discovered device's attributes carry the names
   plc4j gives them: host-name, twin-cat-version, fingerprint.

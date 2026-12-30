@@ -51,8 +51,7 @@ public class S7CotpTransportConfiguration extends AbstractS7CotpTransportConfigu
 
   @ConfigurationParameter("local-device-group")
   @StringDefaultValue("OTHERS")
-  @Description("Local Device Group.\n"
-          + "Not available in plc4go: plc4go always encodes the calling TSAP with OTHERS")
+  @Description("Local Device Group.")
   private DeviceGroup localDeviceGroup = DeviceGroup.OTHERS;
 
   @ConfigurationParameter("remote-rack")
@@ -67,8 +66,7 @@ public class S7CotpTransportConfiguration extends AbstractS7CotpTransportConfigu
 
   @ConfigurationParameter("remote-device-group")
   @StringDefaultValue("PG_OR_PC")
-  @Description("Remote Device Group.\n"
-          + "Not available in plc4go: plc4go always encodes the called TSAP with PG_OR_PC")
+  @Description("Remote Device Group.")
   private DeviceGroup remoteDeviceGroup = DeviceGroup.PG_OR_PC;
 
   public int getLocalRack() {

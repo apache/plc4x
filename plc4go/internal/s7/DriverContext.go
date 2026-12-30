@@ -42,8 +42,8 @@ type DriverContext struct {
 }
 
 func NewDriverContext(configuration Configuration) (DriverContext, error) {
-	callingTsapId := encodeS7TsapId(model.DeviceGroup_OTHERS, configuration.localRack, configuration.localSlot)
-	calledTsapId := encodeS7TsapId(model.DeviceGroup_PG_OR_PC, configuration.remoteRack, configuration.remoteSlot)
+	callingTsapId := encodeS7TsapId(configuration.localDeviceGroup, configuration.localRack, configuration.localSlot)
+	calledTsapId := encodeS7TsapId(configuration.remoteDeviceGroup, configuration.remoteRack, configuration.remoteSlot)
 
 	controllerType := configuration.controllerType
 

@@ -64,7 +64,6 @@
     ]
     [option 'cotp.local-device-group' enum DeviceGroup values 'PG_OR_PC' 'OS' 'OTHERS' default 'OTHERS'
         doc 'Local Device Group.'
-        [not-in plc4go reason 'plc4go always encodes the calling TSAP with OTHERS']
     ]
     [option 'cotp.remote-rack' int default '0'
         doc 'Rack value for the remote main CPU (PLC).'
@@ -74,7 +73,6 @@
     ]
     [option 'cotp.remote-device-group' enum DeviceGroup values 'PG_OR_PC' 'OS' 'OTHERS' default 'PG_OR_PC'
         doc 'Remote Device Group.'
-        [not-in plc4go reason 'plc4go always encodes the called TSAP with PG_OR_PC']
     ]
 
     [transport cotp port '102' [not-in plc4go reason 'plc4go has no cotp transport: its s7 driver speaks COTP itself, over tcp']]

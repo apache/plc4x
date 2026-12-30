@@ -51,6 +51,22 @@ var ControllerTypeValues = []ControllerType{
 	ControllerType_LOGO,
 }
 
+// DeviceGroup is a value of an option of type enum DeviceGroup.
+type DeviceGroup string
+
+const (
+	DeviceGroup_PG_OR_PC DeviceGroup = "PG_OR_PC"
+	DeviceGroup_OS       DeviceGroup = "OS"
+	DeviceGroup_OTHERS   DeviceGroup = "OTHERS"
+)
+
+// DeviceGroupValues are the values of DeviceGroup, in the order the specification lists them.
+var DeviceGroupValues = []DeviceGroup{
+	DeviceGroup_PG_OR_PC,
+	DeviceGroup_OS,
+	DeviceGroup_OTHERS,
+}
+
 // S7Options are the connection options of s7.
 type S7Options struct {
 	// PduSize is pdu-size.
@@ -78,6 +94,10 @@ type S7Options struct {
 	// Slot value for the client (PLC4X device).
 	CotpLocalSlot int32
 
+	// CotpLocalDeviceGroup is cotp.local-device-group.
+	// Local Device Group.
+	CotpLocalDeviceGroup DeviceGroup
+
 	// CotpRemoteRack is cotp.remote-rack.
 	// Rack value for the remote main CPU (PLC).
 	CotpRemoteRack int32
@@ -85,24 +105,30 @@ type S7Options struct {
 	// CotpRemoteSlot is cotp.remote-slot.
 	// Slot value for the remote main CPU (PLC).
 	CotpRemoteSlot int32
+
+	// CotpRemoteDeviceGroup is cotp.remote-device-group.
+	// Remote Device Group.
+	CotpRemoteDeviceGroup DeviceGroup
 }
 
 // String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
 func (o S7Options) String() string {
-	return fmt.Sprintf("S7Options{PduSize: %v, MaxAmqCaller: %v, MaxAmqCallee: %v, ControllerType: %v, CotpLocalRack: %v, CotpLocalSlot: %v, CotpRemoteRack: %v, CotpRemoteSlot: %v}", o.PduSize, o.MaxAmqCaller, o.MaxAmqCallee, o.ControllerType, o.CotpLocalRack, o.CotpLocalSlot, o.CotpRemoteRack, o.CotpRemoteSlot)
+	return fmt.Sprintf("S7Options{PduSize: %v, MaxAmqCaller: %v, MaxAmqCallee: %v, ControllerType: %v, CotpLocalRack: %v, CotpLocalSlot: %v, CotpLocalDeviceGroup: %v, CotpRemoteRack: %v, CotpRemoteSlot: %v, CotpRemoteDeviceGroup: %v}", o.PduSize, o.MaxAmqCaller, o.MaxAmqCallee, o.ControllerType, o.CotpLocalRack, o.CotpLocalSlot, o.CotpLocalDeviceGroup, o.CotpRemoteRack, o.CotpRemoteSlot, o.CotpRemoteDeviceGroup)
 }
 
 // DefaultS7Options are the options of a s7 connection string that sets none.
 func DefaultS7Options() S7Options {
 	return S7Options{
-		PduSize:        1024,
-		MaxAmqCaller:   8,
-		MaxAmqCallee:   8,
-		ControllerType: ControllerType_ANY,
-		CotpLocalRack:  1,
-		CotpLocalSlot:  1,
-		CotpRemoteRack: 0,
-		CotpRemoteSlot: 0,
+		PduSize:               1024,
+		MaxAmqCaller:          8,
+		MaxAmqCallee:          8,
+		ControllerType:        ControllerType_ANY,
+		CotpLocalRack:         1,
+		CotpLocalSlot:         1,
+		CotpLocalDeviceGroup:  DeviceGroup_OTHERS,
+		CotpRemoteRack:        0,
+		CotpRemoteSlot:        0,
+		CotpRemoteDeviceGroup: DeviceGroup_PG_OR_PC,
 	}
 }
 
@@ -151,6 +177,13 @@ func ParseS7Options(reader *spiOptions.OptionReader) (S7Options, error) {
 		}
 		result.CotpLocalSlot = int32(parsed)
 	}
+	if value := reader.Get("cotp.local-device-group"); value != "" {
+		parsed, err := spiOptions.ParseEnum("cotp.local-device-group", value, "PG_OR_PC", "OS", "OTHERS")
+		if err != nil {
+			return S7Options{}, err
+		}
+		result.CotpLocalDeviceGroup = DeviceGroup(parsed)
+	}
 	if value := reader.Get("cotp.remote-rack"); value != "" {
 		parsed, err := spiOptions.ParseSigned("cotp.remote-rack", value, -2147483648, 2147483647)
 		if err != nil {
@@ -164,6 +197,13 @@ func ParseS7Options(reader *spiOptions.OptionReader) (S7Options, error) {
 			return S7Options{}, err
 		}
 		result.CotpRemoteSlot = int32(parsed)
+	}
+	if value := reader.Get("cotp.remote-device-group"); value != "" {
+		parsed, err := spiOptions.ParseEnum("cotp.remote-device-group", value, "PG_OR_PC", "OS", "OTHERS")
+		if err != nil {
+			return S7Options{}, err
+		}
+		result.CotpRemoteDeviceGroup = DeviceGroup(parsed)
 	}
 	return result, nil
 }
@@ -180,10 +220,10 @@ var S7OptionsDeclarations = []spiOptions.Declaration{
 	{Name: "ha-failover-timeout-ms", Type: "duration", Default: "2000", NotHere: "plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to"},
 	{Name: "cotp.local-rack", Type: "int", Default: "1"},
 	{Name: "cotp.local-slot", Type: "int", Default: "1"},
-	{Name: "cotp.local-device-group", Type: "enum", Default: "OTHERS", NotHere: "plc4go always encodes the calling TSAP with OTHERS"},
+	{Name: "cotp.local-device-group", Type: "enum", Default: "OTHERS"},
 	{Name: "cotp.remote-rack", Type: "int", Default: "0"},
 	{Name: "cotp.remote-slot", Type: "int", Default: "0"},
-	{Name: "cotp.remote-device-group", Type: "enum", Default: "PG_OR_PC", NotHere: "plc4go always encodes the called TSAP with PG_OR_PC"},
+	{Name: "cotp.remote-device-group", Type: "enum", Default: "PG_OR_PC"},
 }
 
 // S7DefaultTransport is the transport a s7 connection string that names none uses.
