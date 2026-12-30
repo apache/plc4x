@@ -263,6 +263,56 @@ New Features
 Incompatible changes
 --------------------
 
+- plc4j: a connection-string option of a driver whose options come
+  from an options specification (Modbus, EIP, S7, ADS, KNXnet/IP,
+  SLMP, UMAS, AB-ETH, Firmata, C-Bus, BACnet/IP, IEC 60870-5-104)
+  takes only the values plc4go takes, and getConnection fails with
+  a PlcConnectionException before a transport is created ("Option
+  'default-unit-identifier' must be a whole number from 0 to 255,
+  but was '256'"). A boolean is true or false in any case (before,
+  1, yes or on silently meant false); a number is ASCII digits
+  within the option's range, with a sign only where the range
+  allows a negative value (before, any 32-bit number, a "+" and
+  non-ASCII digits were taken); a string with values is one of
+  them in any case and is stored as the specification writes it;
+  an enum is one of its values as written. An empty value (?name=
+  or a bare ?name) is the option's default, as in plc4go; before,
+  it failed with a NullPointerException, for every driver. Values
+  refused now that were taken before:
+  - Modbus TCP/RTU/ASCII: default-unit-identifier outside 0..255,
+    request-timeout-ms=0, max-coils-per-request and
+    max-registers-per-request outside 0..65535, single-coil-write
+    other than true/false.
+  - EIP/Logix: backplane and slot outside -128..127 (they were cut
+    to a byte), connection-serial-number outside 0..65535,
+    request-timeout-ms=0, big-endian and
+    force-unconnected-operation other than true/false.
+  - S7: pdu-size, max-amq-caller, max-amq-callee outside 0..65535,
+    read-timeout-ms=0; controller-type, cotp.local-device-group and
+    cotp.remote-device-group must be one of the documented values
+    exactly.
+  - ADS: target-ams-port and source-ams-port outside 0..65535,
+    max-data-type-table-depth outside 1..65535,
+    request-timeout-ms=0, load-symbol-and-data-type-tables other
+    than true/false.
+  - KNXnet/IP: group-address-num-levels outside 1..3,
+    request-timeout-ms=0, nat-mode other than true/false, and a
+    connection-type other than LINK_LAYER, RAW or BUSMONITOR (it
+    failed only when the connection was opened); connection-type is
+    stored in upper case.
+  - SLMP: monitoring-timer outside 0..65535 and request-timeout-ms=0
+    are refused when the connection string is read; before, the
+    connection refused them when it connected.
+  - UMAS: unit-identifier outside 0..255, max-frame-size outside
+    4..65535, request-timeout-ms=0.
+  - AB-ETH: station outside 0..255, request-timeout-ms=0.
+  - Firmata: request-timeout-ms=0.
+  - C-Bus: srchk other than true/false (it meant false before).
+  - IEC 60870-5-104: request-timeout-ms=0, ack-threshold outside
+    1..32767.
+  Options of hand-written configuration classes (transports such as
+  tcp and serial, OPC UA and the other drivers) are read as before.
+
 - plc4py UMAS: the unit identifier is read from unit-identifier
   and defaults to 0, as in plc4j and plc4go (it was read from
   unit_identifier and defaulted to 1). unit_identifier is still

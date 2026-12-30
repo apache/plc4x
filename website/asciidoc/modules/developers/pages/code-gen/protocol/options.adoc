@@ -156,7 +156,8 @@ written one line per string; the table shows each line on its own line.
 [[types]]
 === Types and value spelling
 
-The value spelling is meant to be the same in every language. The generated Go parser enforces it; the generated Java does not yet (see below).
+The value spelling is the same in every language, and PLC4J and PLC4Go refuse the same values: the generated Go
+parser and, for the generated Java, `ConfigurationFactory` (see <<java-values>>).
 
 [cols="1,3,2,2"]
 |===
@@ -175,18 +176,33 @@ with `values`, the value as the specification writes it
 |`enum T values ...` |one of the values, exactly as written |the enum `T` (STRING) |the type `T`
 |===
 
-The Java field and its docs column are what the drivers and the website have today, so generating them changes
-neither. Two rules close gaps that exist between the languages today:
+The Java field and its docs column are what the drivers and the website had before, so generating them changed
+neither.
 
-* *Booleans.* Java's `ConfigurationFactory` uses `Boolean.parseBoolean`, so `single-coil-write=yes` silently means
-  `false`; Go's Modbus driver refuses it and Go's ADS driver (`strconv.ParseBool`) takes it as an error but
-  accepts `1` and `t`. The specification says: `true`/`false`, any case, nothing else.
-* *Ranges.* Go refuses a unit identifier above 255 and a timeout of 0; Java takes both.
+[[java-values]]
+*What a value has to be, in Java and Go alike.* Every field generated from a specification carries
+`@Specified`, with the `range` (`min`, `max`) and the `values` PLC4J reads the option with, and
+`ConfigurationFactory` reads such a field as Go's `spi/options` reads the option, with the same rule:
 
-Until `ConfigurationFactory` enforces both (see <<open>>), the Java generator cannot: the generated Java parses as
-today, and the gap belongs to the generator, not to any one option, so it is stated here once rather than as a
-deviation on every option. The docs tables do not show ranges yet; that comes with tables generated from the
-specification (<<open>>).
+* `boolean`: `true` or `false` in any case, nothing else. Before, Java used `Boolean.parseBoolean`, so
+  `single-coil-write=yes` or `=1` silently meant `false`.
+* `int`, `long`, `duration`: ASCII digits, from the start to the end of the range (without a range, the 32- or
+  64-bit type); a sign only where the range allows a negative value, as Go's `strconv.ParseUint` and `ParseInt`
+  read them. Before, Java took any 32-bit number (a unit identifier of 300, a timeout of 0), a `+` and any
+  Unicode digit.
+* `double`: digits with an optional fraction and sign; no exponent, `NaN` or `Infinity`, and not too large for a
+  double.
+* `string` with `values`: one of them in any case, stored as the specification writes it (`connection-type=raw`
+  is `RAW`); `enum`: one of its values exactly as written (before: `Enum.valueOf`, which also took a constant
+  of the Java enum the specification does not list).
+* An empty value (`?name=` or `?name`) is no value, so the default, as in Go; Java failed with a
+  `NullPointerException` before (for every option, not only those of a specification).
+
+A value that breaks the rule fails `getConnection` with a `PlcConnectionException` before a transport is created:
+`Option 'default-unit-identifier' must be a whole number from 0 to 255, but was '256'`, the same information as
+Go's `default-unit-identifier must be a whole number from 0 to 255. Was 256` (a `secret` value is shown as
+`<redacted>`). Hand-written configuration classes (transports, OPC UA) read their options as before. The docs
+tables do not show ranges yet; that comes with tables generated from the specification (<<open>>).
 
 *Enums.* `enum T` names a type.
 
@@ -244,9 +260,8 @@ where PLC4J takes a key store). The other languages treat it as `not-in` with th
 other allowed values (of an `enum` or a `string` with `values`), another default, or, with neither, a behaviour
 difference users should know of (Go's Modbus driver lowers an oversized `max-coils-per-request` to 2000 instead
 of passing it on). The generated code of that language uses its values and its default: Java in the
-`@...DefaultValue` and, for an enum, the `..._VALUES` list (Java does not check the values of a string, so
-`in plc4j values` on a string has no effect there yet), Go in the default, the parser, the enum constants and
-the declaration table.
+`@...DefaultValue`, the `values` of its `@Specified` and, for an enum, the `..._VALUES` list, Go in the default,
+the parser, the enum constants and the declaration table.
 
 Rules, checked by the parser:
 
@@ -278,6 +293,15 @@ declare" is checked by tests, and the generated code is made the only way in:
 * *Java*: `ConfigurationFactory` only fills annotated fields, and for a protocol with an `.options` file the
   annotated classes are generated. `plc4go/tests/configparity` reads the generated classes as well as the
   hand-written ones, and fails when a migrated driver has a `@ConfigurationParameter` under `src/main/java`.
+  Each migrated driver's `<Driver>SpecifiedOptionsTest` hands its generated classes to `SpecifiedOptionsTester`
+  (`plc4j/utils/test-utils`), which derives the cases from the `@Specified` annotations (the ends of a range and
+  one past each, a sign, blanks, an exponent, `1` and `yes` for a boolean, a value in another case, an empty
+  value) and fails when `ConfigurationFactory` takes what it should refuse or the other way round, or when a
+  generated option has no `@Specified`; a new option is covered without a new test.
+* *Java and Go read the same values*: `configparity`'s `TestASpecifiedOptionTakesTheSameValuesInBothBindings`
+  reads the `@Specified` range and values of every generated Java option PLC4Go reads, derives the same cases and
+  offers each to the PLC4Go driver: a value one binding takes and the other refuses fails the test, unless it is
+  listed in `goAlsoTakes` with its reason (the old spellings PLC4Go still reads with a deprecation warning).
 * *Go*: the generated parser reads through `spi/options.OptionReader`, like the hand-written ones did. The
   generated code also carries a table of the declarations; `configparity` offers each declared name to the
   driver's `ParseFromOptions` and checks that the names declared for PLC4Go are read and the `not-in` ones are
@@ -367,7 +391,8 @@ The generated classes are:
 * `<Code>Configuration implements Configuration` (`ModbusTcpConfiguration`): one field per option in file
   order, with the annotations the hand-written classes had (`@ConfigurationParameter`, `@Description` with the
   `doc` lines joined by line breaks, the `@...DefaultValue` of the type, `@Required`, `@Secret`, `@Since`),
-  getters (`is...` for booleans), setters and a `toString()` that renders `secret` fields as `<redacted>`. The
+  `@Specified` with the range and values PLC4J reads it with (<<java-values>>), getters (`is...` for booleans),
+  setters and a `toString()` that renders `secret` fields as `<redacted>`. The
   field is the option name in lower camel case, without the `-ms` of a duration (`request-timeout-ms` →
   `requestTimeout`, `getRequestTimeout()`), so the getters stay what they were. For an `enum` option it also
   carries the list of values (`DEFAULT_PAYLOAD_BYTE_ORDER_VALUES`).
@@ -494,7 +519,10 @@ the way a driver uses it:
 
 * Java: `plc4j/utils/options-test` generates the classes into its `src/main/generated` (profile
   `update-generated-code`, like a driver) and tests them through `ConfigurationFactory`: a connection string,
-  the defaults, a missing required option, the redaction of a secret, the annotations, the transports and ports.
+  the defaults, a missing required option, the values it refuses (with Go's), the values of an `in plc4j`
+  deviation, the redaction of a secret, the annotations, the transports and ports. `ConfigurationGeneratorTest`
+  (`code-generation/language/java`, run with the profile `update-generated-code`) checks the `@Specified` the
+  generator writes.
 * Go: the invoker project of the Go language output (`code-generation/language/go/src/test/resources/plc4go`)
   generates `internal/test/test_options.go` and runs `go test` on it: parsing, defaults, refused values, a missing
   required option, `String()`, the declaration table and the default ports. Like every code-generation IT it runs
@@ -622,9 +650,9 @@ Each line becomes a deviation, a fix, or a decision when the protocol is migrate
 |Protocol |Kind |Options
 
 |Modbus |not in Go |transports `tls`, `tls-psk`
-| |behaves differently |`max-coils-per-request`, `max-registers-per-request` (Go clamps); `single-coil-write`
-(Java: any other value is `false`; Go refuses it); `default-unit-identifier` above 255 and
-`request-timeout-ms=0` (Go refuses, Java accepts)
+| |behaves differently |`max-coils-per-request`, `max-registers-per-request` (Go clamps). Both refuse a
+`single-coil-write` other than `true`/`false`, a `default-unit-identifier` above 255 and `request-timeout-ms=0`
+(PLC4J took them before 1.1.0, see <<java-values>>)
 | |other languages |PLC4C reads none (declared `not-in plc4c`). PLC4Py read `unit_identifier` and `byte_order` and none of the documented
 names; it reads the documented ones since it generates its options, and the old two with a warning. PLC4Net also
 accepted `unit-identifier` and `request-timeout`, allowed only 1 to 247 as the unit identifier of RTU and ASCII,
@@ -658,8 +686,8 @@ keeps the UserData services with `ANY` (declared `in plc4net`)
 holds it) and ask for that size minus 16 bytes; above 8192 Go finds no TPDU size and Java takes 8192, and an
 explicit `cotp.tpdu-size` (Java only) keeps `pdu-size` as it is (declared `in plc4go`); .NET asks for the same PDU
 length, but its COTP transport always asks for a TPDU of 1024 bytes (declared `in plc4net`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
-default-transport`); ranges (`pdu-size` and the `max-amq-*` above 65535, `read-timeout-ms=0`) are refused by Go
-only, as for Modbus
+default-transport`); ranges (`pdu-size` and the `max-amq-*` above 65535, `read-timeout-ms=0`) are refused by both
+(PLC4J took them before 1.1.0)
 | |scope |`cotp.local-rack` and the other `cotp.*` options: a transport option in Java, a driver option in Go, same
 names. The COTP transport's own options (`cotp.local-tsap`, `cotp.remote-tsap`, `cotp.tpdu-size`, ...) are only
 in Java and belong to a transport specification
@@ -667,10 +695,9 @@ in Java and belong to a transport specification
 |EtherNet/IP |aliases in Go |`bigEndian`, `forceUnconnectedOperation`, `communicationPath`, `connectionSerialNumber`
 (old camel-case names, which PLC4J never read): kept by hand in `Configuration.go` with a deprecation warning, the
 camel-case one winning when both are given, as before
-| |ranges |`backplane`, `slot` (-128..127), `connection-serial-number` (0..65535), `request-timeout-ms` (from 1;
-PLC4J fails every request at once with 0): PLC4Go refuses a value outside,
-PLC4J takes it and casts it to the field it travels in, or fails when that is written (the generated Java does not
-enforce ranges yet)
+| |ranges |`backplane`, `slot` (-128..127), `connection-serial-number` (0..65535), `request-timeout-ms` (from 1):
+both refuse a value outside (PLC4J took it before 1.1.0 and cast it to the field it travels in, and failed every
+request at once with a timeout of 0)
 | |both ignore |`big-endian` on `logix`: both drivers always speak little-endian there
 
 |KNXnet/IP |only Java |`knxproj-file-path`, `knxproj-password`: PLC4Go cannot read ETS project files (declared `not-in plc4go`)
@@ -679,9 +706,10 @@ PLC4J browses the ETS project and reads no device). `traceEnabled`, as in every 
 | |aliases in Go |`connection-type` written as the layer's name (`TUNNEL_RAW`) or with spaces around it, and
 `buildingKey`, the camel-case spelling of `building-key` (it wins when both are given, as in ADS): kept by hand with a
 deprecation warning
-| |ranges |`group-address-num-levels` (1..3), `request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J
-takes it (the generated Java does not enforce ranges yet)
-| |aligned |`connection-type` is read in any case in both (PLC4J failed on lower case); `nat-mode`, which only PLC4Go
+| |ranges |`group-address-num-levels` (1..3), `request-timeout-ms` (from 1): both refuse a value outside (PLC4J
+took it before 1.1.0)
+| |aligned |`connection-type` is read in any case in both and kept as specified (PLC4J failed on lower case, and
+refused an unknown one only when it connected); `nat-mode`, which only PLC4Go
 had, is in PLC4J too; PLC4Go refuses values it used to replace by the default, and takes only `true`/`false` for
 `nat-mode`
 
@@ -693,23 +721,21 @@ with a deprecation warning, the camel-case one winning when both are given, as b
 hand (six numbers from 0 to 255; PLC4J's pattern allows one to three digits per octet, PLC4Go any number of digits,
 so `0001` is accepted only by PLC4Go)
 | |ranges |`target-ams-port`, `source-ams-port` (0..65535), `max-data-type-table-depth` (1..65535),
-`request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J takes it (the generated Java does not enforce
-ranges yet)
+`request-timeout-ms` (from 1): both refuse a value outside (PLC4J took it before 1.1.0)
 
-|SLMP |ranges |`monitoring-timer` (0..65535, the 16-bit field of the 3E frame), `request-timeout-ms` (from 1): PLC4Go
-refuses a value outside when it parses the connection string, PLC4J when it connects
-(`SlmpConnection.validateConfiguration`)
+|SLMP |ranges |`monitoring-timer` (0..65535, the 16-bit field of the 3E frame), `request-timeout-ms` (from 1): both
+refuse a value outside when they read the connection string (PLC4J refused it when it connected before 1.1.0, with
+a check by hand in `SlmpConnection`)
 | |other languages |PLC4Net has an SLMP driver that still reads its options by hand
 
-|UMAS |ranges |`unit-identifier` (0..255), `max-frame-size` (4..65535; below 4 PLC4J fails the handshake),
-`request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J takes it (the generated Java does not enforce
-ranges yet)
+|UMAS |ranges |`unit-identifier` (0..255), `max-frame-size` (4..65535), `request-timeout-ms` (from 1): both refuse a
+value outside (PLC4J took it before 1.1.0, and failed the handshake with a `max-frame-size` below 4)
 | |other languages |PLC4Py has a UMAS driver that still reads its options by hand
 
-|AB-ETH |ranges |`station` (0..255, the DF1 destination address), `request-timeout-ms` (from 1): PLC4Go refuses a
-value outside, PLC4J takes it
+|AB-ETH |ranges |`station` (0..255, the DF1 destination address), `request-timeout-ms` (from 1): both refuse a value
+outside (PLC4J took it before 1.1.0)
 
-|Firmata |ranges |`request-timeout-ms` (from 1): PLC4Go refuses 0, PLC4J takes it
+|Firmata |ranges |`request-timeout-ms` (from 1): both refuse 0 (PLC4J took it before 1.1.0)
 
 |C-Bus |only Go |`exstat`, `pun`, `local-sal`, `pcn`, `idmon`, `monitor`, `smart`, `xon-xoff`, `connect`,
 `monitored-application-1`, `monitored-application-2`: PLC4Go sets the PCI up with them when it connects, PLC4J does
@@ -718,7 +744,8 @@ not set the PCI up (declared `not-in plc4j`). `traceEnabled`, as in every PLC4Go
 does not set the PCI up, reads and writes checksums unless the connection string says `srchk=false` (a PCI out
 of reset sends none). PLC4J accepted `srchk` and parsed without checksums whatever it said. The names and values
 PLC4Go took before the specification (`Srchk`, `LocalSal`, `1`/`t` for a boolean, an application in hex) are
-gone: an old name is an unknown option, an old value is refused
+gone: an old name is an unknown option, an old value is refused. Both take only `true`/`false` for `srchk` (PLC4J
+read anything else as `false` before 1.1.0)
 
 |BACnet/IP |only Java |`ede-file-path`, `ede-directory-path`: PLC4Go has no EDE support (declared `not-in plc4go`)
 | |only Go |the options of a driver that sends requests (`max-apdu-length-accepted`, `segmentation-supported`,
@@ -736,8 +763,8 @@ so are the options it read without using them (`local-device-id`, `local-network
 
 |IEC 60870-5-104 |aligned |`ack-threshold`, which only PLC4Go read, is read by PLC4J too (it acknowledged every
 eighth frame)
-| |ranges |`request-timeout-ms` (from 1), `ack-threshold` (1..32767): PLC4Go refuses a value outside, PLC4J takes it
-(the generated Java does not enforce ranges yet)
+| |ranges |`request-timeout-ms` (from 1), `ack-threshold` (1..32767): both refuse a value outside (PLC4J took it
+before 1.1.0)
 |===
 
 Runtime-only options at the transport level (Java's `tcp.no-delay`, `tcp.keep-alive`, buffer sizes, local
@@ -749,11 +776,12 @@ specifications, not to these files.
 
 Decided for the pilot (Modbus, Java and Go):
 
-. *Range and boolean enforcement in Java: follow-up.* `ConfigurationFactory` has no hook for either, and the
-  pilot keeps the behaviour of both languages as it was. Proposed follow-up: let `ConfigurationFactory` call an
-  optional `validate()` of the configuration after filling it, generate `validate()` from `range` and the boolean
-  rule, and ship that as a separate, announced behaviour change (values Java accepts today would be refused).
-  Then the Go clamping of `max-*-per-request` can give way to `range '1..2000'`/`'1..125'` everywhere.
+. *Range and boolean enforcement in Java: done in 1.1.0.* The pilot kept the behaviour of both languages; since
+  then the generator writes `@Specified` on every option and `ConfigurationFactory` enforces it
+  (<<java-values>>), an incompatible change announced in `RELEASE_NOTES`. The rule lives in the annotation rather
+  than in a generated `validate()`, so `ConfigurationFactory` reads the value once, with the option's name and
+  prefix at hand for the message, and a configuration class without the annotation is read as before. Open: the Go
+  clamping of `max-*-per-request` can now give way to `range '1..2000'`/`'1..125'` everywhere.
 . *Java package of the generated configuration: kept.* The generated classes keep the packages and names of the
   hand-written ones (option `configurationPackages`), so no class moves.
 . *Custom value types (ADS `AmsNetId`, Profinet's device and GSD converters): no new type.* ADS declares its net
