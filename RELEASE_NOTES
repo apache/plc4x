@@ -613,6 +613,12 @@ Bug Fixes
   ends in a parse error. Before, the unused bits were read from
   the bytes after the tag.
 
+- BACnet/IP (plc4j, plc4go): an Update-Key-Set network message
+  reads each part of key set 1 and key set 2 when its own control
+  flag is set, and key set 2 with its own key count. Before, the
+  set 1 expiration time followed the set 1 key count flag, set 2
+  followed the flags of set 1, and set 2 had as many keys as set 1.
+
 - plc4j ADS, BACnet, C-Bus: a failing validation in a message
   ends the parse with a ParseValidationException again, as in
   plc4go and plc4py, instead of making the enclosing optional

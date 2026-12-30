@@ -214,16 +214,16 @@
                                 controlFlags                 ]
             [optional byte      set1KeyRevision     'controlFlags.set1KeyRevisionActivationTimeExpirationTimePresent'   ]
             [optional uint 32   set1ActivationTime  'controlFlags.set1KeyRevisionActivationTimeExpirationTimePresent'   ]
-            [optional uint 32   set1ExpirationTime  'controlFlags.set1KeyCountKeyParametersPresent'                     ]
+            [optional uint 32   set1ExpirationTime  'controlFlags.set1KeyRevisionActivationTimeExpirationTimePresent'   ]
             [optional uint 8    set1KeyCount        'controlFlags.set1KeyCountKeyParametersPresent'                     ]
             [array    NLMUpdateKeyUpdateKeyEntry
                                 set1Keys count 'set1KeyCount!=null?set1KeyCount:0'                                      ]
-            [optional byte      set2KeyRevision     'controlFlags.set1KeyRevisionActivationTimeExpirationTimePresent'   ]
-            [optional uint 32   set2ActivationTime  'controlFlags.set1KeyRevisionActivationTimeExpirationTimePresent'   ]
-            [optional uint 32   set2ExpirationTime  'controlFlags.set1KeyCountKeyParametersPresent'                     ]
-            [optional uint 8    set2KeyCount        'controlFlags.set1KeyCountKeyParametersPresent'                     ]
+            [optional byte      set2KeyRevision     'controlFlags.set2KeyRevisionActivationTimeExpirationTimePresent'   ]
+            [optional uint 32   set2ActivationTime  'controlFlags.set2KeyRevisionActivationTimeExpirationTimePresent'   ]
+            [optional uint 32   set2ExpirationTime  'controlFlags.set2KeyRevisionActivationTimeExpirationTimePresent'   ]
+            [optional uint 8    set2KeyCount        'controlFlags.set2KeyCountKeyParametersPresent'                     ]
             [array    NLMUpdateKeyUpdateKeyEntry
-                                set2Keys count 'set1KeyCount!=null?set1KeyCount:0'                                      ]
+                                set2Keys count 'set2KeyCount!=null?set2KeyCount:0'                                      ]
         ]
         ['0x0F' *UpdateKeyDistributionKey
             [simple   byte      keyRevision                 ]

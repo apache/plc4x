@@ -171,7 +171,7 @@ public class NLMUpdateKeyUpdate extends NLM implements Message {
     Long set1ActivationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet1KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set1ActivationTime"));
 
     // Optional Field (conditional): set1ExpirationTime
-    Long set1ExpirationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet1KeyCountKeyParametersPresent(), WithOption.WithName("set1ExpirationTime"));
+    Long set1ExpirationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet1KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set1ExpirationTime"));
 
     // Optional Field (conditional): set1KeyCount
     Short set1KeyCount = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedShort(readBuffer, 8), controlFlags.getSet1KeyCountKeyParametersPresent(), WithOption.WithName("set1KeyCount"));
@@ -180,19 +180,19 @@ public class NLMUpdateKeyUpdate extends NLM implements Message {
     List<NLMUpdateKeyUpdateKeyEntry> set1Keys = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(NLMUpdateKeyUpdateKeyEntry.class, NLMUpdateKeyUpdateKeyEntry.staticParse(readBuffer)), readBuffer), (((set1KeyCount) != (null)) ? set1KeyCount : 0), WithOption.WithName("set1Keys"));
 
     // Optional Field (conditional): set2KeyRevision
-    Byte set2KeyRevision = FieldReaderFactory.readOptionalField(DataReaderFactory.readByte(readBuffer, 8), controlFlags.getSet1KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set2KeyRevision"));
+    Byte set2KeyRevision = FieldReaderFactory.readOptionalField(DataReaderFactory.readByte(readBuffer, 8), controlFlags.getSet2KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set2KeyRevision"));
 
     // Optional Field (conditional): set2ActivationTime
-    Long set2ActivationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet1KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set2ActivationTime"));
+    Long set2ActivationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet2KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set2ActivationTime"));
 
     // Optional Field (conditional): set2ExpirationTime
-    Long set2ExpirationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet1KeyCountKeyParametersPresent(), WithOption.WithName("set2ExpirationTime"));
+    Long set2ExpirationTime = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedLong(readBuffer, 32), controlFlags.getSet2KeyRevisionActivationTimeExpirationTimePresent(), WithOption.WithName("set2ExpirationTime"));
 
     // Optional Field (conditional): set2KeyCount
-    Short set2KeyCount = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedShort(readBuffer, 8), controlFlags.getSet1KeyCountKeyParametersPresent(), WithOption.WithName("set2KeyCount"));
+    Short set2KeyCount = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedShort(readBuffer, 8), controlFlags.getSet2KeyCountKeyParametersPresent(), WithOption.WithName("set2KeyCount"));
 
     // Array Field: set2Keys
-    List<NLMUpdateKeyUpdateKeyEntry> set2Keys = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(NLMUpdateKeyUpdateKeyEntry.class, NLMUpdateKeyUpdateKeyEntry.staticParse(readBuffer)), readBuffer), (((set1KeyCount) != (null)) ? set1KeyCount : 0), WithOption.WithName("set2Keys"));
+    List<NLMUpdateKeyUpdateKeyEntry> set2Keys = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(NLMUpdateKeyUpdateKeyEntry.class, NLMUpdateKeyUpdateKeyEntry.staticParse(readBuffer)), readBuffer), (((set2KeyCount) != (null)) ? set2KeyCount : 0), WithOption.WithName("set2Keys"));
 
     readBuffer.popContext();
     return new NLMBuilderImpl(controlFlags, set1KeyRevision, set1ActivationTime, set1ExpirationTime, set1KeyCount, set1Keys, set2KeyRevision, set2ActivationTime, set2ExpirationTime, set2KeyCount, set2Keys);

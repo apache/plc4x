@@ -480,7 +480,7 @@ func (m *_NLMUpdateKeyUpdate) parse(ctx context.Context, readBuffer utils.ReadBu
 	m.Set1ActivationTime = set1ActivationTime
 
 	var set1ExpirationTime *uint32
-	set1ExpirationTime, err = ReadOptionalField[uint32](ctx, "set1ExpirationTime", ReadUnsignedInt(readBuffer, uint8(32)), controlFlags.GetSet1KeyCountKeyParametersPresent())
+	set1ExpirationTime, err = ReadOptionalField[uint32](ctx, "set1ExpirationTime", ReadUnsignedInt(readBuffer, uint8(32)), controlFlags.GetSet1KeyRevisionActivationTimeExpirationTimePresent())
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'set1ExpirationTime' field"))
 	}
@@ -500,34 +500,34 @@ func (m *_NLMUpdateKeyUpdate) parse(ctx context.Context, readBuffer utils.ReadBu
 	m.Set1Keys = set1Keys
 
 	var set2KeyRevision *byte
-	set2KeyRevision, err = ReadOptionalField[byte](ctx, "set2KeyRevision", ReadByte(readBuffer, 8), controlFlags.GetSet1KeyRevisionActivationTimeExpirationTimePresent())
+	set2KeyRevision, err = ReadOptionalField[byte](ctx, "set2KeyRevision", ReadByte(readBuffer, 8), controlFlags.GetSet2KeyRevisionActivationTimeExpirationTimePresent())
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'set2KeyRevision' field"))
 	}
 	m.Set2KeyRevision = set2KeyRevision
 
 	var set2ActivationTime *uint32
-	set2ActivationTime, err = ReadOptionalField[uint32](ctx, "set2ActivationTime", ReadUnsignedInt(readBuffer, uint8(32)), controlFlags.GetSet1KeyRevisionActivationTimeExpirationTimePresent())
+	set2ActivationTime, err = ReadOptionalField[uint32](ctx, "set2ActivationTime", ReadUnsignedInt(readBuffer, uint8(32)), controlFlags.GetSet2KeyRevisionActivationTimeExpirationTimePresent())
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'set2ActivationTime' field"))
 	}
 	m.Set2ActivationTime = set2ActivationTime
 
 	var set2ExpirationTime *uint32
-	set2ExpirationTime, err = ReadOptionalField[uint32](ctx, "set2ExpirationTime", ReadUnsignedInt(readBuffer, uint8(32)), controlFlags.GetSet1KeyCountKeyParametersPresent())
+	set2ExpirationTime, err = ReadOptionalField[uint32](ctx, "set2ExpirationTime", ReadUnsignedInt(readBuffer, uint8(32)), controlFlags.GetSet2KeyRevisionActivationTimeExpirationTimePresent())
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'set2ExpirationTime' field"))
 	}
 	m.Set2ExpirationTime = set2ExpirationTime
 
 	var set2KeyCount *uint8
-	set2KeyCount, err = ReadOptionalField[uint8](ctx, "set2KeyCount", ReadUnsignedByte(readBuffer, uint8(8)), controlFlags.GetSet1KeyCountKeyParametersPresent())
+	set2KeyCount, err = ReadOptionalField[uint8](ctx, "set2KeyCount", ReadUnsignedByte(readBuffer, uint8(8)), controlFlags.GetSet2KeyCountKeyParametersPresent())
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'set2KeyCount' field"))
 	}
 	m.Set2KeyCount = set2KeyCount
 
-	set2Keys, err := ReadCountArrayField[NLMUpdateKeyUpdateKeyEntry](ctx, "set2Keys", ReadComplex[NLMUpdateKeyUpdateKeyEntry](NLMUpdateKeyUpdateKeyEntryParseWithBuffer, readBuffer), uint64(utils.InlineIf(bool((set1KeyCount) != (nil)), func() any { return int32((*set1KeyCount)) }, func() any { return int32(int32(0)) }).(int32)))
+	set2Keys, err := ReadCountArrayField[NLMUpdateKeyUpdateKeyEntry](ctx, "set2Keys", ReadComplex[NLMUpdateKeyUpdateKeyEntry](NLMUpdateKeyUpdateKeyEntryParseWithBuffer, readBuffer), uint64(utils.InlineIf(bool((set2KeyCount) != (nil)), func() any { return int32((*set2KeyCount)) }, func() any { return int32(int32(0)) }).(int32)))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'set2Keys' field"))
 	}
