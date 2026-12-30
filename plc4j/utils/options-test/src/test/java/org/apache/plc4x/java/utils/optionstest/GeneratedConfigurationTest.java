@@ -23,7 +23,12 @@ import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.Secret;
 import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
+import org.apache.plc4x.java.spi.config.exceptions.ConfigurationException;
+import org.apache.plc4x.java.utils.testutils.options.SpecifiedOptionsTester;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -111,6 +116,52 @@ class GeneratedConfigurationTest {
         assertThatThrownBy(() -> parse("unit=2"))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Missing required fields: [host]");
+    }
+
+    // What PLC4Go's generated parser refuses (code-generation/language/go/src/test/resources/plc4go), with the
+    // option, the value and what is allowed.
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+        "request-timeout-ms=0 | Option 'request-timeout-ms' must be a whole number from 1 to 2147483647, but was '0'",
+        "unit=256             | Option 'unit' must be a whole number from 0 to 255, but was '256'",
+        "unit=-1              | Option 'unit' must be a whole number from 0 to 255, but was '-1'",
+        "offset=-101          | Option 'offset' must be a whole number from -100 to 100, but was '-101'",
+        "counter=x            | Option 'counter' must be a whole number from -9223372036854775808 to 9223372036854775807, but was 'x'",
+        "scale=1e5            | Option 'scale' must be a decimal number, but was '1e5'",
+        "enabled=yes          | Option 'enabled' must be true or false, but was 'yes'",
+        "enabled=1            | Option 'enabled' must be true or false, but was '1'",
+        "level=medium         | Option 'level' must be one of low, high, max, but was 'medium'",
+        // 'mid' and 'DEBUG' are values of plc4go only ('in plc4go values').
+        "level=mid            | Option 'level' must be one of low, high, max, but was 'mid'",
+        "mode=DEBUG           | Option 'mode' must be one of FAST, SAFE, but was 'DEBUG'",
+        "mode=fast            | Option 'mode' must be one of FAST, SAFE, but was 'fast'",
+        "retries=11           | Option 'retries' must be a whole number from 0 to 10, but was '11'",
+    })
+    void refusesAValueTheSpecificationDoesNotAllow(String options, String message) {
+        assertThatThrownBy(() -> parse("host=plc&" + options))
+            .isInstanceOf(ConfigurationException.class)
+            .hasMessage(message);
+    }
+
+    // 'in plc4j values' gives Java a value plc4go does not have; a string takes its values in any case and keeps them
+    // as the specification writes them.
+    @Test
+    void takesTheValuesOfItsOwnLanguage() throws Exception {
+        assertThat(parse("host=plc&level=max").getLevel()).isEqualTo("max");
+        assertThat(parse("host=plc&level=HIGH").getLevel()).isEqualTo("high");
+        assertThat(field(TestDeviceConfiguration.class, "level").getAnnotation(Specified.class).values())
+            .containsExactly("low", "high", "max");
+    }
+
+    // Every option, from the generated declarations: a new option of test.options is covered without a new case.
+    @Test
+    void everyOptionRefusesWhatTheSpecificationForbids() {
+        SpecifiedOptionsTester.assertEnforced(TestDeviceConfiguration.class, "", "host=plc");
+        SpecifiedOptionsTester.assertEnforced(TestSerialConfiguration.class, "", "host=plc");
+        SpecifiedOptionsTester.assertTransportsEnforced(TestDeviceTransports.supportedTransportCodes(),
+            TestDeviceTransports::configurationClass);
+        SpecifiedOptionsTester.assertTransportsEnforced(TestSerialTransports.supportedTransportCodes(),
+            TestSerialTransports::configurationClass);
     }
 
     @Test

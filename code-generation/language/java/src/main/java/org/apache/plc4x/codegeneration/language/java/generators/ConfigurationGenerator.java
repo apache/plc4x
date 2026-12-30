@@ -294,6 +294,7 @@ public class ConfigurationGenerator {
             field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "ParameterConverter"))
                 .addMember("value", "$T.class", ClassName.bestGuess(converters.get(option.name()))).build());
         }
+        field.addAnnotation(specified(declared));
         if (declared.required()) {
             field.addAnnotation(ClassName.get(ANNOTATIONS, "Required"));
         }
@@ -482,6 +483,38 @@ public class ConfigurationGenerator {
         }
         throw new GenerationException("Option '" + option.name() + "' uses the enum " + option.enumName()
             + ": name its Java class in the externalTypes option of the generator");
+    }
+
+    /**
+     * {@code @Specified}, which every option of a specification carries: {@code ConfigurationFactory} then reads its
+     * value as the specification spells it (a boolean is {@code true} or {@code false}, a number has no exponent) and
+     * refuses one outside its range or values, as PLC4Go's generated parser does. A range end is written only where
+     * the specification has one; without it the field's type is the limit, as it is Go's.
+     */
+    private static AnnotationSpec specified(Option option) {
+        AnnotationSpec.Builder specified = AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Specified"));
+        if (option.range() != null && option.range().min() != null) {
+            specified.addMember("min", longLiteral(option.range().min()));
+        }
+        if (option.range() != null && option.range().max() != null) {
+            specified.addMember("max", longLiteral(option.range().max()));
+        }
+        if (option.type() == OptionsSpec.Type.ENUM
+            || (option.type() == OptionsSpec.Type.STRING && !option.valuesIn(LANGUAGE).isEmpty())) {
+            List<String> values = option.valuesIn(LANGUAGE);
+            if (values.size() == 1) {
+                specified.addMember("values", "$S", values.get(0));
+            } else {
+                specified.addMember("values", "{$L}", CodeBlock.join(
+                    values.stream().map(value -> CodeBlock.of("$S", value)).toList(), ", "));
+            }
+        }
+        return specified.build();
+    }
+
+    private static CodeBlock longLiteral(long value) {
+        return (value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE)
+            ? CodeBlock.of("$L", value) : CodeBlock.of("$LL", value);
     }
 
     private AnnotationSpec defaultValue(Option option) {

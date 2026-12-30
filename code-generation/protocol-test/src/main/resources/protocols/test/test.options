@@ -49,7 +49,8 @@
         doc 'A file.']
     [option 'level' string values 'low' 'high' default 'low'
         doc 'A string with values, compared without regard to case.' 'Second line of the description.'
-        [in plc4go values 'low' 'mid' 'high' reason 'plc4go also has a middle level']]
+        [in plc4go values 'low' 'mid' 'high' reason 'plc4go also has a middle level']
+        [in plc4j values 'low' 'high' 'max' reason 'plc4j also has a maximum level']]
     [option 'mode' enum TestMode values 'FAST' 'SAFE' default 'SAFE'
         doc 'An enum.'
         [in plc4go values 'FAST' 'SAFE' 'DEBUG' default 'FAST' reason 'plc4go also has a debug mode, and is fast by default']]

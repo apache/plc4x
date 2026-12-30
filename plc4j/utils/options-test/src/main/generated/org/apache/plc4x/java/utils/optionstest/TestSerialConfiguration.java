@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.Required;
 import org.apache.plc4x.java.spi.config.annotations.Secret;
 import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.DoubleDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
@@ -42,76 +43,106 @@ public class TestSerialConfiguration implements Configuration {
   public static final List<String> MODE_VALUES = List.of("FAST", "SAFE");
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(2000)
   @Description("How long a request may take, queueing included.")
   @Since("1.1.0")
   private int requestTimeout = 2000;
 
   @ConfigurationParameter("unit")
+  @Specified(
+      min = 0,
+      max = 255
+  )
   @IntDefaultValue(1)
   @Description("An unsigned int: the generated Go field is the smallest type that holds the range.")
   private int unit = 1;
 
   @ConfigurationParameter("offset")
+  @Specified(
+      min = -100,
+      max = 100
+  )
   @IntDefaultValue(-5)
   @Description("A signed int.")
   private int offset = -5;
 
   @ConfigurationParameter("counter")
+  @Specified
   @LongDefaultValue(10000000000L)
   @Description("A long.")
   private long counter = 10000000000L;
 
   @ConfigurationParameter("scale")
+  @Specified
   @DoubleDefaultValue(1.5)
   @Description("A double.")
   private double scale = 1.5;
 
   @ConfigurationParameter("limit")
+  @Specified
   @DoubleDefaultValue(3000000000.0)
   @Description("A double with a whole default that is no int.")
   private double limit = 3000000000.0;
 
   @ConfigurationParameter("enabled")
+  @Specified
   @BooleanDefaultValue(true)
   @Description("A boolean.")
   private boolean enabled = true;
 
   @ConfigurationParameter("name")
+  @Specified
   @Description("A string without a default.")
   private String name;
 
   @ConfigurationParameter("password")
+  @Specified
   @Secret
   @Description("A secret.")
   private String password;
 
   @ConfigurationParameter("host")
+  @Specified
   @Required
   @Description("A required option.")
   private String host;
 
   @ConfigurationParameter("key-file")
+  @Specified
   @Description("A file.")
   private File keyFile;
 
   @ConfigurationParameter("level")
+  @Specified(
+      values = {"low", "high", "max"}
+  )
   @StringDefaultValue("low")
   @Description("A string with values, compared without regard to case.\n"
           + "Second line of the description.")
   private String level = "low";
 
   @ConfigurationParameter("mode")
+  @Specified(
+      values = {"FAST", "SAFE"}
+  )
   @StringDefaultValue("SAFE")
   @Description("An enum.")
   private TestMode mode = TestMode.SAFE;
 
   @ConfigurationParameter("retries")
+  @Specified(
+      min = 0,
+      max = 10
+  )
   @IntDefaultValue(5)
   @Description("Another default in one language.")
   private int retries = 5;
 
   @ConfigurationParameter("java-only")
+  @Specified
   @IntDefaultValue(7)
   @Description("An option only plc4j has.\n"
           + "Not available in plc4go: only the Java runtime needs it\n"
@@ -119,11 +150,15 @@ public class TestSerialConfiguration implements Configuration {
   private int javaOnly = 7;
 
   @ConfigurationParameter("legacy")
+  @Specified
   @Description("An option plc4go does not have.\n"
           + "Not available in plc4go: plc4go never had it")
   private String legacy;
 
   @ConfigurationParameter("baud-rate")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(9600)
   @Description("An option of the extending driver only.")
   private int baudRate = 9600;
