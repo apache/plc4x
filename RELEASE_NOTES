@@ -46,6 +46,16 @@ New Features
   (write single coil) instead of 0x0F, for devices that do not
   implement 0x0F. A write of several coils still uses 0x0F.
 
+- plc4go: plc4go.ShutdownSharedResources(ctx) stops the
+  resources plc4go shares across driver managers, drivers and
+  connections (today the request transaction managers' shared
+  executor) and waits for them until ctx ends. Requests still
+  waiting for the executor fail with
+  transactions.ErrSharedExecutorShutdown; connections stay
+  usable and their next request starts the executor again. It
+  is safe to call concurrently, more than once and before
+  plc4go was used.
+
 Incompatible changes
 --------------------
 

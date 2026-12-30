@@ -28,9 +28,26 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/apache/plc4x/plc4go/pkg/api/config"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/pool"
 )
+
+// ErrSharedExecutorShutdown fails the transactions that ShutdownSharedExecutor found waiting: queued in their
+// manager for a slot, or handed to the shared executor and not started yet.
+var ErrSharedExecutorShutdown = errors.New("the shared executor of the request transaction managers was shut down")
+
+// ShutdownSharedExecutor stops the executor the request transaction managers share now, and waits for it to
+// stop until ctx ends. The transactions still waiting for it fail with ErrSharedExecutorShutdown and their
+// operations never run; the operations already running get their context cancelled. The managers stay usable:
+// the next operation submitted starts a fresh executor. It is safe to call at any time, also concurrently,
+// more than once, and before the executor ever ran. It returns ctx's error when ctx ends first; the stop goes
+// on in the background then, and a later call waits for it again.
+//
+// Managers with an executor of their own (WithCustomExecutor) are left alone.
+func ShutdownSharedExecutor(ctx context.Context) error {
+	return sharedExecutors.shutdown(ctx)
+}
 
 // sharedExecutors runs the operations of every manager that was not handed an executor of its own.
 //
@@ -154,6 +171,63 @@ func (s *sharedExecutorRegistry) retireLocked() {
 		s.mu.Unlock()
 		close(generation.stopped)
 	}()
+}
+
+func (s *sharedExecutorRegistry) shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	if s.current != nil {
+		s.retireLocked()
+	}
+	users := make([]*requestTransactionManager, 0, len(s.users))
+	for user := range s.users {
+		users = append(users, user)
+	}
+	generations := make([]*sharedExecutorGeneration, 0, len(s.stopping))
+	for generation := range s.stopping {
+		generations = append(generations, generation)
+	}
+	s.mu.Unlock()
+
+	// A user that is handing an operation to a retired executor holds its workLogMutex until the operation is
+	// pending there, so once failQueued got that lock, every submission to a retired executor is pending or
+	// started. A manager that is no user does not submit to a retired executor: it is closed, or it starts a
+	// fresh one.
+	for _, user := range users {
+		user.failQueued(ErrSharedExecutorShutdown)
+	}
+	for _, generation := range generations {
+		for _, submission := range generation.pendingSubmissions() {
+			if !submission.claim() {
+				// It started meanwhile.
+				continue
+			}
+			// Frees the transaction's slot and settles its future; an error only says it was ended already.
+			_ = submission.transaction.FailRequest(ErrSharedExecutorShutdown)
+		}
+	}
+	for _, generation := range generations {
+		select {
+		case <-generation.stopped:
+			continue
+		default:
+		}
+		select {
+		case <-generation.stopped:
+		case <-ctx.Done():
+			return errors.Wrap(ctx.Err(), "the shared executor did not stop in time")
+		}
+	}
+	return nil
+}
+
+func (g *sharedExecutorGeneration) pendingSubmissions() []*sharedSubmission {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	submissions := make([]*sharedSubmission, 0, len(g.pending))
+	for submission := range g.pending {
+		submissions = append(submissions, submission)
+	}
+	return submissions
 }
 
 // sharedSubmission is one operation handed to a generation's executor. Exactly one of its start and its

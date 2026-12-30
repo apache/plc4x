@@ -31,6 +31,7 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/options/converter"
+	"github.com/apache/plc4x/plc4go/spi/transactions"
 	"github.com/apache/plc4x/plc4go/spi/transports"
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
@@ -61,6 +62,21 @@ func NewPlcDriverManager(_options ...config.WithOption) PlcDriverManager {
 
 		log: localLog,
 	}
+}
+
+// ShutdownSharedResources stops the resources plc4go shares across driver managers, drivers and connections, and
+// waits for them to stop until ctx ends. plc4go starts them when they are first needed, stops them once
+// everything using them is closed, and catches no signal: call this when the program, or the library embedding
+// plc4go, shuts down and must not wait for the rest to be closed.
+//
+// Today that is the executor the request transaction managers share. Requests still waiting for it are never
+// sent: their transactions fail with transactions.ErrSharedExecutorShutdown, and the drivers, which wait for a
+// request on their own, report it when the request's context or timeout ends. Connections and drivers
+// stay usable: the next request starts the executor again. The call is safe at any time, also concurrently,
+// more than once, and before plc4go was used. It returns ctx's error when ctx ends first; the stop goes on in
+// the background then.
+func ShutdownSharedResources(ctx context.Context) error {
+	return transactions.ShutdownSharedExecutor(ctx)
 }
 
 // WithDiscoveryOptionProtocol sets an option for a protocol

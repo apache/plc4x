@@ -245,3 +245,137 @@ func Test_sharedExecutor_concurrentManagers(t *testing.T) {
 		awaitStopped(t, generation)
 	}
 }
+
+func Test_ShutdownSharedExecutor_beforeAnyUse(t *testing.T) {
+	registry := useTestSharedExecutors(t, 1)
+	require.NoError(t, ShutdownSharedExecutor(t.Context()))
+	require.NoError(t, ShutdownSharedExecutor(t.Context()))
+	assert.Nil(t, registry.currentGeneration())
+}
+
+func Test_ShutdownSharedExecutor_withOpenManagers(t *testing.T) {
+	registry := useTestSharedExecutors(t, 1)
+	first := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+	second := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+
+	// running: on the executor's only worker until its context is cancelled, holding the first manager's slot
+	running := make(chan struct{})
+	runningEnded := make(chan error, 1)
+	first.StartTransaction("running").Submit("running", func(ctx context.Context, transaction RequestTransaction) {
+		close(running)
+		<-ctx.Done()
+		runningEnded <- ctx.Err()
+	})
+	<-running
+	// queued: waits in the first manager for its slot
+	queued := first.StartTransaction("queued")
+	queued.Submit("queued", func(context.Context, RequestTransaction) {
+		t.Error("the queued operation ran after the shutdown")
+	})
+	// pending: handed to the executor, waits there for the worker
+	pending := second.StartTransaction("pending")
+	pending.Submit("pending", func(context.Context, RequestTransaction) {
+		t.Error("the pending operation ran after the shutdown")
+	})
+	generation := registry.currentGeneration()
+	require.NotNil(t, generation)
+
+	require.NoError(t, ShutdownSharedExecutor(t.Context()))
+	assert.False(t, generation.executor.IsRunning())
+	assert.Nil(t, registry.currentGeneration())
+	select {
+	case err := <-runningEnded:
+		assert.ErrorIs(t, err, context.Canceled)
+	default:
+		t.Error("the running operation's context was not cancelled")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	assert.ErrorIs(t, queued.AwaitCompletion(ctx), ErrSharedExecutorShutdown)
+	assert.True(t, queued.IsCompleted())
+	assert.ErrorIs(t, pending.AwaitCompletion(ctx), ErrSharedExecutorShutdown)
+	assert.True(t, pending.IsCompleted())
+	assert.Equal(t, 0, second.(*requestTransactionManager).getNumberOfActiveRequests(), "the pending transaction kept its slot")
+
+	// Both managers stay usable and start a fresh executor.
+	runTransaction(t, second)
+	fresh := registry.currentGeneration()
+	require.NotNil(t, fresh)
+	assert.NotSame(t, generation, fresh)
+
+	require.NoError(t, first.Close())
+	require.NoError(t, second.Close())
+	awaitStopped(t, fresh)
+	require.NoError(t, ShutdownSharedExecutor(t.Context()), "a second shutdown must find nothing to do")
+}
+
+func Test_ShutdownSharedExecutor_returnsWhenItsContextEnds(t *testing.T) {
+	registry := useTestSharedExecutors(t, 1)
+	rtm := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+	running := make(chan struct{})
+	release := make(chan struct{})
+	rtm.StartTransaction("ignores its context").Submit("ignores its context", func(_ context.Context, transaction RequestTransaction) {
+		close(running)
+		<-release
+		_ = transaction.EndRequest()
+	})
+	<-running
+	generation := registry.currentGeneration()
+	require.NotNil(t, generation)
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.ErrorIs(t, ShutdownSharedExecutor(canceled), context.Canceled)
+
+	close(release)
+	require.NoError(t, ShutdownSharedExecutor(t.Context()), "a later call waits for the stop of the earlier one")
+	awaitStopped(t, generation)
+	require.NoError(t, rtm.Close())
+}
+
+func Test_ShutdownSharedExecutor_concurrentWithManagers(t *testing.T) {
+	registry := useTestSharedExecutors(t, 2)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			rtm := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+			for range 8 {
+				ended := make(chan struct{})
+				transaction := rtm.StartTransaction("concurrent")
+				transaction.Submit("concurrent", func(_ context.Context, transaction RequestTransaction) {
+					_ = transaction.EndRequest()
+					close(ended)
+				})
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				// Either it ran, or the shutdown failed it; it never waits out its context.
+				err := transaction.AwaitCompletion(ctx)
+				if err != nil {
+					assert.ErrorIs(t, err, ErrSharedExecutorShutdown)
+				} else {
+					select {
+					case <-ended:
+					case <-ctx.Done():
+						t.Error("the transaction neither ran nor failed")
+					}
+				}
+				cancel()
+			}
+			assert.NoError(t, rtm.Close())
+		})
+	}
+	for range 4 {
+		wg.Go(func() {
+			for range 8 {
+				assert.NoError(t, ShutdownSharedExecutor(t.Context()))
+			}
+		})
+	}
+	wg.Wait()
+	require.NoError(t, ShutdownSharedExecutor(t.Context()))
+	assert.Nil(t, registry.currentGeneration())
+	assert.Zero(t, registry.numberOfUsers())
+	registry.mu.Lock()
+	assert.Empty(t, registry.stopping)
+	registry.mu.Unlock()
+}

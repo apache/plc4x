@@ -312,22 +312,38 @@ func (r *requestTransactionManager) CloseGraceful(timeout time.Duration) error {
 	}
 	queued := r.closeLocked()
 	// Fail the transactions still queued: none of them starts any more, and their callers would otherwise
-	// wait out their own context for a slot. They are marked outside the manager's locks, as a transaction
-	// takes its own lock before the manager's (Submit, FailRequest, EndRequest).
-	for _, transaction := range queued {
-		transaction.stateChangeMutex.Lock()
-		if !transaction.completed {
-			transaction.completed = true
-			transaction.setCompletionFuture(&completedFuture{errors.New("request transaction manager in shutdown")})
-		}
-		transaction.stateChangeMutex.Unlock()
-	}
+	// wait out their own context for a slot.
+	failUnstarted(queued, errors.New("request transaction manager in shutdown"))
 	if r.executor == nil {
 		// The shared executor stops once its last user is closed.
 		sharedExecutors.release(r)
 	}
 	r.log.Debug().Int("failedQueued", len(queued)).Msg("closed")
 	return nil
+}
+
+// failQueued fails the transactions waiting in the work log for a slot. The manager stays usable.
+func (r *requestTransactionManager) failQueued(err error) {
+	r.workLogMutex.Lock()
+	var queued []*requestTransaction
+	for element := r.workLog.Front(); element != nil; element = r.workLog.Front() {
+		queued = append(queued, r.workLog.Remove(element).(*requestTransaction))
+	}
+	r.workLogMutex.Unlock()
+	failUnstarted(queued, err)
+}
+
+// failUnstarted fails transactions taken out of the work log. They are marked outside the manager's locks, as a
+// transaction takes its own lock before the manager's (Submit, FailRequest, EndRequest).
+func failUnstarted(transactions []*requestTransaction, err error) {
+	for _, transaction := range transactions {
+		transaction.stateChangeMutex.Lock()
+		if !transaction.completed {
+			transaction.completed = true
+			transaction.setCompletionFuture(&completedFuture{err})
+		}
+		transaction.stateChangeMutex.Unlock()
+	}
 }
 
 // closeLocked forgets the running transactions, empties the work log, returning the transactions that were
