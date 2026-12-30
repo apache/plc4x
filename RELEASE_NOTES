@@ -283,6 +283,15 @@ Incompatible changes
   before its manager closed and submitted after now fails with
   "request transaction manager in shutdown" instead of running.
 
+- plc4j KNXnet/IP: the configuration classes are generated from
+  knxnetip.options. KnxNetIpConfiguration keeps its name and
+  package; its fields are private now (they were public), the ETS
+  project file is read with getKnxprojFilePath() and
+  setKnxprojFilePath() (getKnxprojFile() and setKnxprojFile() still
+  work and are deprecated), and setConnectionType() no longer checks or
+  upper-cases the value (the connection does, in any case).
+  Connection strings keep their meaning.
+
 Bug Fixes
 ---------
 

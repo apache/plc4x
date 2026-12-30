@@ -124,6 +124,7 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLogEventType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
@@ -243,16 +244,17 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
     }
 
     private void loadEtsModel(KnxNetIpConfiguration configuration) {
-        if (configuration.knxprojFile == null) {
-            this.groupAddressType = (byte) configuration.groupAddressNumLevels;
+        File knxprojFile = configuration.getKnxprojFilePath();
+        if (knxprojFile == null) {
+            this.groupAddressType = (byte) configuration.getGroupAddressNumLevels();
             return;
         }
-        if (!configuration.knxprojFile.exists() || !configuration.knxprojFile.isFile()) {
+        if (!knxprojFile.exists() || !knxprojFile.isFile()) {
             throw new PlcRuntimeException(String.format(
                 "File specified with 'knxproj-file-path' does not exist or is not a file: '%s'",
-                configuration.knxprojFile));
+                knxprojFile));
         }
-        this.etsModel = new EtsParser().parse(configuration.knxprojFile, configuration.knxprojPassword);
+        this.etsModel = new EtsParser().parse(knxprojFile, configuration.getKnxprojPassword());
         this.groupAddressType = etsModel.getGroupAddressType();
     }
 

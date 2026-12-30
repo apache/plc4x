@@ -22,7 +22,7 @@ import org.apache.plc4x.java.api.messages.PlcDiscoveryItemHandler;
 import org.apache.plc4x.java.api.messages.PlcDiscoveryRequest;
 import org.apache.plc4x.java.api.messages.PlcDiscoveryResponse;
 import org.apache.plc4x.java.knxnetip.configuration.KnxNetIpConfiguration;
-import org.apache.plc4x.java.knxnetip.configuration.KnxNetIpUdpTransportConfiguration;
+import org.apache.plc4x.java.knxnetip.configuration.KnxNetIpTransports;
 import org.apache.plc4x.java.knxnetip.discovery.KnxNetIpPlcDiscoverer;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpTag;
 import org.apache.plc4x.java.spi.config.Configuration;
@@ -34,7 +34,6 @@ import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -59,30 +58,27 @@ public class KnxNetIpDriver extends DriverBase implements PlcDiscoverer {
         return KnxNetIpConfiguration.class;
     }
 
+    // The transports, their default ports and configuration classes are declared in knxnetip.options.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("udp".equals(transport.getTransportCode())) {
-            return KnxNetIpUdpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            KnxNetIpTransports.configurationClass(transport.getTransportCode());
+        return configurationClass != null ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("udp");
+        return KnxNetIpTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("udp");
+        return KnxNetIpTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("udp".equalsIgnoreCase(transportCode)) {
-            return Set.of(KNXNET_IP_PORT);
-        }
-        return Collections.emptySet();
+        return KnxNetIpTransports.defaultPorts(transportCode);
     }
 
     @Override

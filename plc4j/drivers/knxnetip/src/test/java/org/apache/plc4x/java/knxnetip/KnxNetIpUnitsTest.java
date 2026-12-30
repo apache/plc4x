@@ -128,13 +128,17 @@ class KnxNetIpUnitsTest {
     @Test
     void configAccessorsRoundtrip() {
         KnxNetIpConfiguration cfg = new KnxNetIpConfiguration();
-        cfg.setKnxprojFile(new File("/tmp/x.knxproj"));
+        cfg.setKnxprojFilePath(new File("/tmp/x.knxproj"));
         cfg.setKnxprojPassword("pw");
         cfg.setGroupAddressNumLevels(2);
         cfg.setConnectionType("BUSMONITOR");
         cfg.setRequestTimeout(7_000);
 
-        assertThat(cfg.getKnxprojFile()).hasName("x.knxproj");
+        assertThat(cfg.getKnxprojFilePath()).hasName("x.knxproj");
+        // The accessors of the hand-written class it replaced still work.
+        cfg.setKnxprojFile(new File("/tmp/y.knxproj"));
+        assertThat(cfg.getKnxprojFile()).hasName("y.knxproj");
+        assertThat(cfg.getKnxprojFilePath()).hasName("y.knxproj");
         assertThat(cfg.getKnxprojPassword()).isEqualTo("pw");
         assertThat(cfg.getGroupAddressNumLevels()).isEqualTo(2);
         assertThat(cfg.getConnectionType()).isEqualTo("BUSMONITOR");
