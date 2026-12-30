@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -64,6 +65,11 @@ public class Services implements Message {
     // Implicit Field: serviceNb
     int serviceNb = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("serviceNb"));
 
+    // Validation Field
+    if(!((serviceNb) > (0))) {
+      throw new ParseValidationException("a multiple service packet carries at least one service");
+    }
+
     // Array Field: offsets
     List<Integer> offsets = FieldReaderFactory.readCountArrayField(DataReaderFactory.readUnsignedInt(readBuffer, 16), serviceNb, WithOption.WithName("offsets"));
 
@@ -82,6 +88,8 @@ public class Services implements Message {
     // Implicit Field: serviceNb
     int serviceNb = (int) (StaticHelper.COUNT(offsets));
     FieldWriterFactory.writeImplicitField((int) serviceNb, DataWriterFactory.writeUnsignedInt(writeBuffer, 16), WithOption.WithName("serviceNb"));
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: offsets
     FieldWriterFactory.writeSimpleTypeArrayField(offsets, DataWriterFactory.writeUnsignedInt(writeBuffer, 16), WithOption.WithName("offsets"));
@@ -104,6 +112,8 @@ public class Services implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Implicit Field: serviceNb
     lengthInBits += 16;
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: offsets
     lengthInBits += 16 * offsets.size();

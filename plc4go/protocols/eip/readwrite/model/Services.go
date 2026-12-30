@@ -238,6 +238,11 @@ func (m *_Services) parse(ctx context.Context, readBuffer utils.ReadBuffer, serv
 	}
 	_ = serviceNb
 
+	// Validation
+	if !(bool((serviceNb) > (0))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a multiple service packet carries at least one service"})
+	}
+
 	offsets, err := ReadCountArrayField[uint16](ctx, "offsets", ReadUnsignedShort(readBuffer, uint8(16)), uint64(serviceNb))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'offsets' field"))

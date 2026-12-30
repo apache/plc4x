@@ -453,6 +453,8 @@
 
 [type   Services  (uint   16   servicesLen)
     [implicit   uint        16  serviceNb 'COUNT(offsets)']
+    // Each service gets an equal share of servicesLen, which needs at least one service
+    [validation 'serviceNb > 0' "a multiple service packet carries at least one service"]
     [array      uint        16  offsets       count  'serviceNb']
     [array      CipService('false', 'servicesLen / serviceNb')   services    count  'serviceNb' ]
 ]

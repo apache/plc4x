@@ -597,6 +597,10 @@ Bug Fixes
   the other languages returned the message with its payload items
   left out.
 
+- EIP (plc4j, plc4go): a Multiple Service Packet request with a
+  service count of 0 ends in a parse error. plc4go divided by zero
+  on it, plc4j returned it without services.
+
 - plc4j ADS, BACnet, C-Bus: a failing validation in a message
   ends the parse with a ParseValidationException again, as in
   plc4go and plc4py, instead of making the enclosing optional

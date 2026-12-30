@@ -34,14 +34,15 @@ import (
 // A MultipleServiceRequest coming in from the device with a service count of 0 is malformed input;
 // parsing it must end in an error, not in a division by zero.
 func TestEipPacketParse_aMultipleServiceRequestWithNoServicesIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: Services.parse divides servicesLen by serviceNb before it knows serviceNb is not 0")
-	packet := readWriteModel.NewCipRRData(scriptedSessionHandle, 0, []byte(DefaultSenderContext), 0, EmptyInterfaceHandle, 0,
+	packet := readWriteModel.NewCipRRData(uint32(0x42), 0, []byte(DefaultSenderContext), 0, EmptyInterfaceHandle, 0,
 		[]readWriteModel.TypeId{
 			readWriteModel.NewNullAddressItem(),
 			readWriteModel.NewUnConnectedDataItem(readWriteModel.NewMultipleServiceRequest(
 				readWriteModel.NewServices([]uint16{}, []readWriteModel.CipService{}))),
 		})
-	data := serializeLittleEndian(packet)
+	wb := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
+	require.NoError(t, packet.SerializeWithWriteBuffer(context.Background(), wb))
+	data := wb.GetBytes()
 
 	var parseErr error
 	panicked := func() (panicked any) {

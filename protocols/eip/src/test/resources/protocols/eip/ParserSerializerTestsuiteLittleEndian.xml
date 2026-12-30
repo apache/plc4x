@@ -1741,4 +1741,18 @@
     </xml>
   </testcase>
 
+  <rejected-testcase>
+    <name>CIP Multiple Service Request without services</name>
+    <description>
+      An unconnected Multiple Service Packet request (service 0x0A to the Message Router) whose
+      service count is 0. The services share the length of the request equally, which needs at
+      least one service.
+    </description>
+    <raw>6f0018000100000000000000504c43345820202000000000000000000000020000000000b20008000a02200224010000</raw>
+    <root-type>EipPacket</root-type>
+    <parser-arguments>
+      <response>false</response>
+    </parser-arguments>
+  </rejected-testcase>
+
 </test:testsuite>
