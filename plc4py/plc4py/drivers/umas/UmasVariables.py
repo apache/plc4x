@@ -21,7 +21,10 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Pattern, Set, Union
 
 from plc4py.api.value.PlcValue import PlcValue
-from plc4py.api.exceptions.exceptions import PlcDataTypeNotFoundException
+from plc4py.api.exceptions.exceptions import (
+    PlcDataTypeNotFoundException,
+    PlcRuntimeException,
+)
 from plc4py.protocols.umas.readwrite.UmasDataType import UmasDataType
 from plc4py.protocols.umas.readwrite.UmasDatatypeReference import (
     UmasDatatypeReference,
@@ -38,7 +41,13 @@ from plc4py.protocols.umas.readwrite.VariableWriteRequestReference import (
 )
 from plc4py.protocols.umas.readwrite.DataItem import DataItem
 from plc4py.spi.generation.WriteBuffer import WriteBufferByteBased
+from plc4py.spi.values.PlcValues import PlcList
 from plc4py.utils.GenericTypes import ByteOrder
+
+# The most one write request carries for one variable: a write reference gives the number of
+# array elements in 16 bits, and plc4go refuses a payload beyond that too. The device's frame
+# size, once known, bounds it further.
+MAX_WRITE_PAYLOAD_BYTES = 0xFFFF
 
 
 @dataclass
@@ -55,7 +64,10 @@ class UmasVariable:
         )
 
     def get_write_variable_reference(
-        self, address: str, value: PlcValue
+        self,
+        address: str,
+        value: PlcValue,
+        max_payload_bytes: int = MAX_WRITE_PAYLOAD_BYTES,
     ) -> VariableWriteRequestReference:
         raise NotImplementedError(
             f"UmasVariable subclass not implemented for variable {self.variable_name}"
@@ -92,7 +104,10 @@ class UmasElementryVariable(UmasVariable):
             )
 
     def get_write_variable_reference(
-        self, address: str, value: PlcValue
+        self,
+        address: str,
+        value: PlcValue,
+        max_payload_bytes: int = MAX_WRITE_PAYLOAD_BYTES,
     ) -> VariableWriteRequestReference:
         write_buffer = WriteBufferByteBased(
             UmasDataType(self.data_type).data_type_size, ByteOrder.LITTLE_ENDIAN
@@ -145,14 +160,17 @@ class UmasCustomVariable(UmasVariable):
             raise NotImplementedError("Unable to read structures of UDT's")
 
     def get_write_variable_reference(
-        self, address: str, value: PlcValue
+        self,
+        address: str,
+        value: PlcValue,
+        max_payload_bytes: int = MAX_WRITE_PAYLOAD_BYTES,
     ) -> VariableWriteRequestReference:
         split_tag_address: List[str] = address.split(".")
         child_index = None
         if len(split_tag_address) > 1:
             child_index = split_tag_address[1]
             return self.children[child_index].get_write_variable_reference(
-                ".".join(split_tag_address[1:]), value
+                ".".join(split_tag_address[1:]), value, max_payload_bytes
             )
         else:
             raise NotImplementedError("Unable to write structures of UDT's")
@@ -196,7 +214,10 @@ class UmasArrayVariable(UmasVariable):
             )
 
     def get_write_variable_reference(
-        self, address: str, value: PlcValue
+        self,
+        address: str,
+        value: PlcValue,
+        max_payload_bytes: int = MAX_WRITE_PAYLOAD_BYTES,
     ) -> VariableWriteRequestReference:
         split_tag_address: List[str] = address.split(".")
         address_index = None
@@ -227,16 +248,33 @@ class UmasArrayVariable(UmasVariable):
                 record_data=bytearray(write_buffer.bb),
             )
         else:
-            write_buffer = WriteBufferByteBased(
-                UmasDataType(self.data_type).data_type_size
-                * (self.end_index - self.start_index + 1),
-                ByteOrder.LITTLE_ENDIAN,
-            )
+            # The bounds are the device's, so check what they ask for against what one
+            # request carries and what the application supplied before building anything.
+            count = self.end_index - self.start_index + 1
+            payload_bytes = count * data_type_enum.data_type_size
+            limit = min(max_payload_bytes, MAX_WRITE_PAYLOAD_BYTES)
+            if count <= 0 or count > MAX_WRITE_PAYLOAD_BYTES or payload_bytes > limit:
+                raise PlcRuntimeException(
+                    f"Array {self.variable_name} declares {count} elements of "
+                    f"{data_type_enum.name}, {payload_bytes} bytes: more than the "
+                    f"{limit} bytes one write request carries"
+                )
+            supplied = value.value if isinstance(value, PlcList) else None
+            if supplied is None or len(supplied) != count:
+                raise PlcRuntimeException(
+                    f"Writing array {self.variable_name} takes a list of {count} values, "
+                    + (
+                        f"not {len(supplied)}"
+                        if supplied is not None
+                        else f"not a {type(value).__name__}"
+                    )
+                )
+            write_buffer = WriteBufferByteBased(payload_bytes, ByteOrder.LITTLE_ENDIAN)
             DataItem.static_serialize(
                 write_buffer,
                 value,
-                UmasDataType(self.data_type),
-                self.end_index - self.start_index + 1,
+                data_type_enum,
+                count,
                 ByteOrder.LITTLE_ENDIAN,
             )
             return VariableWriteRequestReference(
@@ -245,7 +283,7 @@ class UmasArrayVariable(UmasVariable):
                 block=self.block_no,
                 base_offset=self.base_offset,
                 offset=self.offset,
-                array_length=self.end_index - self.start_index + 1,
+                array_length=count,
                 record_data=bytearray(write_buffer.bb),
             )
 

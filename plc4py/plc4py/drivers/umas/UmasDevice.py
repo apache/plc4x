@@ -44,6 +44,7 @@ from plc4py.drivers.umas.UmasConfiguration import UmasConfiguration
 from plc4py.drivers.umas.UmasTag import UmasTag, UmasTagBuilder
 from plc4py.drivers.umas.UmasVariables import (
     MAX_VARIABLE_TREE_COST,
+    MAX_WRITE_PAYLOAD_BYTES,
     UmasVariable,
     UmasVariableBuilder,
     UmasElementryVariable,
@@ -653,6 +654,13 @@ class UmasDevice:
 
         return sorted_tag_lists
 
+    def _max_write_payload_bytes(self) -> int:
+        """What one variable of a write request may carry: the frame size the device
+        declared when connecting, if it did."""
+        if self.max_frame_size > 0:
+            return min(self.max_frame_size, MAX_WRITE_PAYLOAD_BYTES)
+        return MAX_WRITE_PAYLOAD_BYTES
+
     def _sort_write_tags_based_on_memory_address(self, request):
         tag_list: List[List[Tuple[str, VariableWriteRequestReference]]] = [[]]
         current_list_index = 0
@@ -676,7 +684,9 @@ class UmasDevice:
                 (
                     kea,
                     variable.get_write_variable_reference(
-                        umas_tag.tag_name, request.values[kea]
+                        umas_tag.tag_name,
+                        request.values[kea],
+                        self._max_write_payload_bytes(),
                     ),
                 )
             )

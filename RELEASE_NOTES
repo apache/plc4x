@@ -71,6 +71,13 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: writing a whole array built a buffer as large as
+  the array bounds the device declared, whatever the application
+  supplied, and filled the elements it did not supply with zeros.
+  The array must now fit one write request (65535 bytes, and the
+  frame size the device declared) and the value must be a list of
+  one value per element; otherwise the write fails with an error.
+
 - plc4py UMAS: a request waited for its answer for as long as
   the whole read, write or browse ran, and an answer that came
   after that, or a Modbus error answer, closed the connection.
