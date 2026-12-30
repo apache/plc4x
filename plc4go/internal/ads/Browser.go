@@ -185,7 +185,7 @@ func (m *Connection) matchSymbols(pattern string, budget *browseBudget) []apiMod
 		return nil
 	}
 	var symbols []driverModel.AdsSymbolTableEntry
-	for name, symbol := range m.driverContext.symbolTable {
+	for name, symbol := range m.driverContext.getSymbolTable() {
 		if matcher.MatchString(name) {
 			symbols = append(symbols, symbol)
 		}

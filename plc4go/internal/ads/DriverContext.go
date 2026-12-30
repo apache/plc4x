@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
@@ -34,13 +35,16 @@ import (
 )
 
 type DriverContext struct {
-	connectionId            string
-	invokeId                uint32
-	adsVersion              string
-	deviceName              string
-	isTwinCat2              bool
-	symbolVersion           uint8
-	onlineVersion           uint32
+	connectionId  string
+	invokeId      uint32
+	adsVersion    string
+	deviceName    string
+	isTwinCat2    bool
+	symbolVersion uint8
+	onlineVersion uint32
+	// The tables are replaced as a whole when they are loaded again, never changed in place;
+	// tablesMutex guards which ones are current.
+	tablesMutex             sync.RWMutex
 	dataTypeTable           map[string]driverModel.AdsDataTypeTableEntry
 	symbolTable             map[string]driverModel.AdsSymbolTableEntry
 	awaitSetupComplete      bool
@@ -59,7 +63,10 @@ type DriverContext struct {
 // there is nothing to look up, and the primitive a direct address names is synthesized on
 // either version.
 func (d *DriverContext) lookupDataType(name string) (driverModel.AdsDataTypeTableEntry, bool) {
-	if entry, ok := d.dataTypeTable[name]; ok {
+	d.tablesMutex.RLock()
+	dataTypeTable := d.dataTypeTable
+	d.tablesMutex.RUnlock()
+	if entry, ok := dataTypeTable[name]; ok {
 		return entry, true
 	}
 	if d.isTwinCat2 || d.skipSymbolAndDataTypeTables {
@@ -91,11 +98,12 @@ func (d *DriverContext) checkSymbolTableLoaded() error {
 // does not match the table verbatim. An exact match always wins, and the fallback is reached
 // only on a device that reported itself as TwinCAT 2, so lookup on TwinCAT 3 is unchanged.
 func (m *DriverContext) lookupSymbol(name string) (driverModel.AdsSymbolTableEntry, bool) {
-	if entry, ok := m.symbolTable[name]; ok {
+	symbolTable := m.getSymbolTable()
+	if entry, ok := symbolTable[name]; ok {
 		return entry, true
 	}
 	if m.isTwinCat2 {
-		for symbolName, entry := range m.symbolTable {
+		for symbolName, entry := range symbolTable {
 			if strings.EqualFold(symbolName, name) {
 				return entry, true
 			}
@@ -122,6 +130,21 @@ func (m *DriverContext) childByName(dataType driverModel.AdsDataTypeTableEntry, 
 	return nil, false
 }
 
+// setTables makes the given tables the current ones.
+func (m *DriverContext) setTables(dataTypeTable map[string]driverModel.AdsDataTypeTableEntry, symbolTable map[string]driverModel.AdsSymbolTableEntry) {
+	m.tablesMutex.Lock()
+	defer m.tablesMutex.Unlock()
+	m.dataTypeTable = dataTypeTable
+	m.symbolTable = symbolTable
+}
+
+// getSymbolTable returns the current symbol table, which is never changed in place.
+func (m *DriverContext) getSymbolTable() map[string]driverModel.AdsSymbolTableEntry {
+	m.tablesMutex.RLock()
+	defer m.tablesMutex.RUnlock()
+	return m.symbolTable
+}
+
 func NewDriverContext(configuration model.Configuration) (*DriverContext, error) {
 	return &DriverContext{
 		invokeId:                    0,
@@ -137,8 +160,7 @@ func (m *DriverContext) clear() {
 	m.isTwinCat2 = false
 	m.symbolVersion = 0
 	m.onlineVersion = 0
-	m.dataTypeTable = map[string]driverModel.AdsDataTypeTableEntry{}
-	m.symbolTable = map[string]driverModel.AdsSymbolTableEntry{}
+	m.setTables(map[string]driverModel.AdsDataTypeTableEntry{}, map[string]driverModel.AdsSymbolTableEntry{})
 	// awaitSetupComplete/awaitDisconnectComplete and skipSymbolAndDataTypeTables are
 	// configuration handed down from the driver, not session state - clearing must not reset
 	// them.

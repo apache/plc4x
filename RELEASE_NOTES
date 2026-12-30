@@ -168,6 +168,16 @@ Bug Fixes
   now checked over the received bytes, and the request gets a
   REMOTE_ERROR response.
 
+- plc4go ADS: after the device reported a new online or symbol
+  version, the connection loaded the tables again but kept the
+  version it had connected with, so every later report loaded
+  them again; the loads ran with the context of the connect
+  call, which has usually ended by then, and a failed load left
+  new data types next to old symbols. As in plc4j, the tables
+  are now replaced together, the version is noted with them, a
+  report during a load is taken up after it, and after 5 loads
+  in a row the connection stops with an error log.
+
 - plc4go ADS: a cyclic subscription was sent to the device as
   an on-change notification, so values came only when they
   changed instead of every interval. As in plc4j, a cyclic
