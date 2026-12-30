@@ -289,10 +289,6 @@
                     <configurationClassPrefixes>
                       <bacnet-ip>BacNet</bacnet-ip>
                     </configurationClassPrefixes>
-                    <!-- The old accessors of the EDE file and directory stay hand-written there. -->
-                    <configurationSuperclasses>
-                      <bacnet-ip>org.apache.plc4x.java.bacnetip.configuration.BacNetIpConfigurationBase</bacnet-ip>
-                    </configurationSuperclasses>
                   </options>
                 </configuration>
               </execution>

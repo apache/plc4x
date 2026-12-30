@@ -45,19 +45,30 @@ class BacNetIpConfigurationTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     void aConnectionStringSetsEveryOption() {
         BacNetIpConfiguration configuration = new ConfigurationFactory().createConfiguration(BacNetIpConfiguration.class,
             "ede-file-path=/tmp/device.csv&ede-directory-path=/tmp/ede");
         assertEquals(new File("/tmp/device.csv"), configuration.getEdeFilePath());
         assertEquals(new File("/tmp/ede"), configuration.getEdeDirectoryPath());
-        // The accessors of the hand-written class stay, deprecated.
-        assertEquals(new File("/tmp/device.csv"), configuration.getEdeFile());
-        assertEquals(new File("/tmp/ede"), configuration.getEdeDirectory());
-        configuration.setEdeFile(new File("/tmp/other.csv"));
-        configuration.setEdeDirectory(new File("/tmp/other"));
-        assertEquals(new File("/tmp/other.csv"), configuration.getEdeFilePath());
-        assertEquals(new File("/tmp/other"), configuration.getEdeDirectoryPath());
+    }
+
+    // The configuration has the accessors generated from bacnetip.options only: the ones of the hand-written
+    // class it replaced (getEdeFile(), getEdeDirectory() and their setters) are gone.
+    @Test
+    void theConfigurationHasNoOtherAccessorsOfTheEdeOptions() {
+        assertEquals(Object.class, BacNetIpConfiguration.class.getSuperclass());
+        for (String removed : List.of("getEdeFile", "getEdeDirectory", "setEdeFile", "setEdeDirectory")) {
+            assertTrue(java.util.Arrays.stream(BacNetIpConfiguration.class.getMethods())
+                .noneMatch(method -> method.getName().equals(removed)), removed);
+        }
+    }
+
+    // The UDP port the driver binds is the udp transport's option, not one of the driver.
+    @Test
+    void theLocalPortIsTheOptionOfTheUdpTransport() {
+        BacNetUdpTransportConfiguration transportConfiguration = new ConfigurationFactory()
+            .createPrefixedConfiguration(BacNetUdpTransportConfiguration.class, "udp", "udp.local-port=47808");
+        assertEquals(47808, transportConfiguration.localPort);
     }
 
     // plc4j has the two EDE options only: the others of bacnetip.options belong to a driver that sends requests.
