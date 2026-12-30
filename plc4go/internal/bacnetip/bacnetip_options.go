@@ -43,11 +43,11 @@ type BacnetIpOptions struct {
 	MaxSegmentsAccepted uint8
 
 	// ApduTimeout is apdu-timeout-ms.
-	// Time, in milliseconds, to wait for the answer to a confirmed request (a read, a write, a COV subscription) that is not sent in segments. A request is sent once: a device that does not answer in time fails it. A request sent in segments waits up to 5 seconds for each segment acknowledgement, and for the answer as long as the caller allows, at most a minute.
+	// Time, in milliseconds, to wait for the answer to a confirmed request (a read, a write, a COV subscription) that is not sent in segments. Each attempt waits this long; a request the device does not answer in time is sent again up to apdu-retries times and fails after the last attempt. A request sent in segments waits up to 5 seconds for each segment acknowledgement, and for the answer as long as the caller allows, at most a minute.
 	ApduTimeout time.Duration
 
 	// ApduRetries is apdu-retries.
-	// How often a segment of a segmented request is sent again when the device does not acknowledge it.
+	// How often a confirmed request that is not sent in segments is sent again when the device does not answer it within apdu-timeout-ms, and how often a segment of a segmented request is sent again when the device does not acknowledge it. 0 sends each once.
 	ApduRetries uint8
 
 	// CovLifetimeSeconds is cov-lifetime-seconds.
