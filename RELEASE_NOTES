@@ -263,6 +263,13 @@ New Features
 Incompatible changes
 --------------------
 
+- plc4j ADS: the public constructor of AdsSubscriptionHandle takes
+  the resolved tag instead of the data type and the symbol handle,
+  and a symbolic subscription with
+  load-symbol-and-data-type-tables=false is refused at once with
+  INVALID_ADDRESS, as reads and writes of a symbolic address
+  already were; use a direct address there.
+
 - plc4j: a connection-string option of a driver whose options come
   from an options specification (Modbus, EIP, S7, ADS, KNXnet/IP,
   SLMP, UMAS, AB-ETH, Firmata, C-Bus, BACnet/IP, IEC 60870-5-104)
