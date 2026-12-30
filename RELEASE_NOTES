@@ -387,6 +387,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j Firmata: the driver advertises port 3030 as the default
+  port of its tcp transport (defaultPorts), the port it connects
+  to when the connection string names none, as plc4go does. It
+  advertised none.
+
 - plc4go S7: connecting to a device that does not answer the
   COTP connection request (or the S7 setup) no longer hangs
   forever; the connect fails with a timeout. The timeout handler

@@ -55,6 +55,14 @@ class FirmataDriverTest {
     }
 
     @Test
+    void defaultPortsAreThoseOfTheTransportConfigurations() {
+        // Firmata over TCP connects to port 3030 when the connection string names none, so the driver
+        // advertises it; a serial port has no port number.
+        assertEquals(java.util.Set.of(3030), driver.defaultPorts("tcp"));
+        assertEquals(java.util.Set.of(), driver.defaultPorts("serial"));
+    }
+
+    @Test
     void discoveryIsNotSupported() {
         // Firmata is push-only, has no auto-discovery.
         assertFalse(driver.getMetadata().isDiscoverySupported());

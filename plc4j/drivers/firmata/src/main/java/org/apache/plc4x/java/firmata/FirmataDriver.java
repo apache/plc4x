@@ -32,6 +32,7 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class FirmataDriver extends DriverBase {
 
@@ -74,6 +75,15 @@ public class FirmataDriver extends DriverBase {
         //         socat-bridged PTY (e.g. on macOS)
         // test:   in-process loopback for the driver testsuite framework
         return List.of("serial", "tcp", "test");
+    }
+
+    @Override
+    public Set<Integer> defaultPorts(String transportCode) {
+        // The port FirmataTcpTransportConfiguration connects to when the connection string names none.
+        if ("tcp".equalsIgnoreCase(transportCode)) {
+            return Set.of(new FirmataTcpTransportConfiguration().getDefaultPort());
+        }
+        return Set.of();
     }
 
     @Override
