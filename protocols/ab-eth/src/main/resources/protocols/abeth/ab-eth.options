@@ -1,0 +1,38 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// Connection options of the Allen-Bradley Ethernet (DF1 over CSP/PCCC) driver.
+// Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
+
+// The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
+// PLC4Py have no AB-ETH driver.
+[languages plc4j plc4go]
+
+[options ab-eth default-transport tcp
+    // The DF1 destinationAddress of every request ('uint 8' in ab-eth.mspec).
+    [option 'station' int default '0' range '0..255'
+        doc 'Id of the station we want to connect to.'
+    ]
+    [option 'request-timeout-ms' duration default '10000' range '1..'
+        doc 'Maximum time (in milliseconds) to wait for the gateway to acknowledge the connection request or for a read response.'
+    ]
+
+    // AbEthDriver.AB_ETH_PORT in plc4j; the mspec has no constant for it.
+    [transport tcp port '2222']
+]
