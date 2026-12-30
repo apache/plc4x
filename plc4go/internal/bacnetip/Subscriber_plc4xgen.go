@@ -57,58 +57,72 @@ func (d *Subscriber) SerializeWithWriteBuffer(ctx context.Context, writeBuffer u
 			}
 		}
 	}
-	if err := writeBuffer.PushContext("consumers", utils.WithRenderAsList(true)); err != nil {
-		return err
-	}
-	for _name, elem := range d.consumers {
-		name := fmt.Sprintf("%v", &_name)
+	if err := func() error {
+		d.consumersMutex.Lock()
+		defer d.consumersMutex.Unlock()
+		if err := writeBuffer.PushContext("consumers", utils.WithRenderAsList(true)); err != nil {
+			return err
+		}
+		for _name, elem := range d.consumers {
+			name := fmt.Sprintf("%v", &_name)
 
-		var elem any = elem
-		if serializable, ok := elem.(utils.Serializable); ok {
-			if err := writeBuffer.PushContext(name); err != nil {
-				return err
-			}
-			if err := serializable.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
-				return err
-			}
-			if err := writeBuffer.PopContext(name); err != nil {
-				return err
-			}
-		} else {
-			elemAsString := fmt.Sprintf("%v", elem)
-			if err := writeBuffer.WriteString(name, uint32(len(elemAsString)*8), elemAsString, utils.WithEncoding("UTF-8")); err != nil {
-				return err
+			var elem any = elem
+			if serializable, ok := elem.(utils.Serializable); ok {
+				if err := writeBuffer.PushContext(name); err != nil {
+					return err
+				}
+				if err := serializable.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
+					return err
+				}
+				if err := writeBuffer.PopContext(name); err != nil {
+					return err
+				}
+			} else {
+				elemAsString := fmt.Sprintf("%v", elem)
+				if err := writeBuffer.WriteString(name, uint32(len(elemAsString)*8), elemAsString, utils.WithEncoding("UTF-8")); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if err := writeBuffer.PopContext("consumers", utils.WithRenderAsList(true)); err != nil {
+		if err := writeBuffer.PopContext("consumers", utils.WithRenderAsList(true)); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
 		return err
 	}
-	if err := writeBuffer.PushContext("handles", utils.WithRenderAsList(true)); err != nil {
-		return err
-	}
-	for _name, elem := range d.handles {
-		name := fmt.Sprintf("%v", _name)
+	if err := func() error {
+		d.handlesMu.Lock()
+		defer d.handlesMu.Unlock()
+		if err := writeBuffer.PushContext("handles", utils.WithRenderAsList(true)); err != nil {
+			return err
+		}
+		for _name, elem := range d.handles {
+			name := fmt.Sprintf("%v", _name)
 
-		var elem any = elem
-		if serializable, ok := elem.(utils.Serializable); ok {
-			if err := writeBuffer.PushContext(name); err != nil {
-				return err
-			}
-			if err := serializable.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
-				return err
-			}
-			if err := writeBuffer.PopContext(name); err != nil {
-				return err
-			}
-		} else {
-			elemAsString := fmt.Sprintf("%v", elem)
-			if err := writeBuffer.WriteString(name, uint32(len(elemAsString)*8), elemAsString, utils.WithEncoding("UTF-8")); err != nil {
-				return err
+			var elem any = elem
+			if serializable, ok := elem.(utils.Serializable); ok {
+				if err := writeBuffer.PushContext(name); err != nil {
+					return err
+				}
+				if err := serializable.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
+					return err
+				}
+				if err := writeBuffer.PopContext(name); err != nil {
+					return err
+				}
+			} else {
+				elemAsString := fmt.Sprintf("%v", elem)
+				if err := writeBuffer.WriteString(name, uint32(len(elemAsString)*8), elemAsString, utils.WithEncoding("UTF-8")); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if err := writeBuffer.PopContext("handles", utils.WithRenderAsList(true)); err != nil {
+		if err := writeBuffer.PopContext("handles", utils.WithRenderAsList(true)); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
 		return err
 	}
 	if err := writeBuffer.PushContext("_options", utils.WithRenderAsList(true)); err != nil {

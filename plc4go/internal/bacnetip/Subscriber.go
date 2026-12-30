@@ -48,11 +48,14 @@ import (
 //go:generate go tool plc4xGenerator -type=Subscriber
 type Subscriber struct {
 	connection *Connection
-	consumers  map[*spiModel.DefaultPlcConsumerRegistration]apiModel.PlcSubscriptionEventConsumer
+	// consumers is written by Register and Unregister on the application's goroutines and read
+	// for every COV notification the codec delivers: consumersMutex guards it.
+	consumers      map[*spiModel.DefaultPlcConsumerRegistration]apiModel.PlcSubscriptionEventConsumer `hasLocker:"consumersMutex"`
+	consumersMutex sync.RWMutex
 
 	// handles indexes active SubscriptionHandles by their subscriberProcessId so
 	// incoming COV notifications can be routed in O(1).
-	handles   map[uint32]*SubscriptionHandle
+	handles   map[uint32]*SubscriptionHandle `hasLocker:"handlesMu"`
 	handlesMu sync.RWMutex
 
 	wg sync.WaitGroup `ignore:"true"`
@@ -427,9 +430,21 @@ func (m *Subscriber) dispatchNotification(handle *SubscriptionHandle, listOfValu
 	types := map[string]apiModel.PlcSubscriptionType{handle.tagName: handle.subscriptionType}
 	intervals := map[string]time.Duration{handle.tagName: handle.interval}
 	event := NewSubscriptionEvent(tags, types, intervals, codes, map[string]string{}, map[string]string{}, values)
-	for _, consumer := range m.consumers {
+	for _, consumer := range m.consumerSnapshot() {
 		consumer(&event)
 	}
+}
+
+// consumerSnapshot copies the registered consumers, so they are called without the lock held:
+// a consumer may (un)register consumers while it is called.
+func (m *Subscriber) consumerSnapshot() []apiModel.PlcSubscriptionEventConsumer {
+	m.consumersMutex.RLock()
+	defer m.consumersMutex.RUnlock()
+	consumers := make([]apiModel.PlcSubscriptionEventConsumer, 0, len(m.consumers))
+	for _, consumer := range m.consumers {
+		consumers = append(consumers, consumer)
+	}
+	return consumers
 }
 
 // storeHandle / removeHandle / lookupHandle / findHandle: process-id-indexed
@@ -477,10 +492,14 @@ func (m *Subscriber) findHandle(needle apiModel.PlcSubscriptionHandle) *Subscrip
 
 func (m *Subscriber) Register(consumer apiModel.PlcSubscriptionEventConsumer, handles []apiModel.PlcSubscriptionHandle) apiModel.PlcConsumerRegistration {
 	consumerRegistration := spiModel.NewDefaultPlcConsumerRegistration(m, consumer, handles...)
+	m.consumersMutex.Lock()
+	defer m.consumersMutex.Unlock()
 	m.consumers[consumerRegistration.(*spiModel.DefaultPlcConsumerRegistration)] = consumer
 	return consumerRegistration
 }
 
 func (m *Subscriber) Unregister(registration apiModel.PlcConsumerRegistration) {
+	m.consumersMutex.Lock()
+	defer m.consumersMutex.Unlock()
 	delete(m.consumers, registration.(*spiModel.DefaultPlcConsumerRegistration))
 }

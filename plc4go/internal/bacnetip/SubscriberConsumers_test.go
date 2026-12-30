@@ -1,0 +1,107 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package bacnetip
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+
+	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	readWriteModel "github.com/apache/plc4x/plc4go/protocols/bacnetip/readwrite/model"
+)
+
+// newCOVFixture returns a subscriber with one handle (process id 99, analog input 1) and a
+// COV notification for it.
+func newCOVFixture(t *testing.T) (*Subscriber, apiModel.PlcSubscriptionHandle, readWriteModel.BACnetUnconfirmedServiceRequestUnconfirmedCOVNotification) {
+	t.Helper()
+	s := newTestSubscriber(t)
+	s.log = zerolog.Nop()
+	objType := readWriteModel.BACnetObjectType_ANALOG_INPUT
+	handle := NewSubscriptionHandle(s, "temp", &plcTag{ObjectId: objectId{ObjectIdType: &objType, ObjectIdInstance: 1}}, apiModel.SubscriptionChangeOfState, 0)
+	handle.subscriberProcessId = 99
+	s.storeHandle(handle)
+	return s, handle.DefaultPlcSubscriptionHandle, buildCOVNotification(99, 1234, objType, 1, 24.1)
+}
+
+// The consumers were read when a COV notification came in and written by Register and
+// Unregister without a lock: an application (un)registering a consumer while a notification
+// was delivered ended the process with "concurrent map iteration and map write". Run with
+// -race, which reports the unsynchronised access even when the timing does not hit it.
+func TestSubscriber_registerWhileNotificationsAreDelivered(t *testing.T) {
+	s, handle, notification := newCOVFixture(t)
+	var delivered atomic.Int64
+	consumer := func(apiModel.PlcSubscriptionEvent) { delivered.Add(1) }
+	baseline := s.Register(consumer, []apiModel.PlcSubscriptionHandle{handle})
+	defer s.Unregister(baseline)
+
+	// Several goroutines on each side, so the unsynchronised access also ends the run without
+	// -race nearly every time.
+	const goroutines, rounds = 4, 5000
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range goroutines {
+		wg.Go(func() {
+			<-start
+			for range rounds {
+				s.Unregister(s.Register(consumer, []apiModel.PlcSubscriptionHandle{handle}))
+			}
+		})
+		wg.Go(func() {
+			<-start
+			for range rounds {
+				s.HandleUnconfirmedCOVNotification(notification)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	assert.GreaterOrEqual(t, delivered.Load(), int64(goroutines*rounds), "the baseline consumer gets every notification")
+}
+
+// A consumer may unregister itself (or register another one) while it is being called: the
+// consumers are not called with the lock held.
+func TestSubscriber_consumerUnregistersItselfDuringDelivery(t *testing.T) {
+	s, handle, notification := newCOVFixture(t)
+	var registration apiModel.PlcConsumerRegistration
+	var calls atomic.Int64
+	registration = s.Register(func(apiModel.PlcSubscriptionEvent) {
+		calls.Add(1)
+		s.Unregister(registration)
+		s.Unregister(s.Register(func(apiModel.PlcSubscriptionEvent) {}, []apiModel.PlcSubscriptionHandle{handle}))
+	}, []apiModel.PlcSubscriptionHandle{handle})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.HandleUnconfirmedCOVNotification(notification)
+		s.HandleUnconfirmedCOVNotification(notification)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("delivering the notification deadlocked")
+	}
+	assert.Equal(t, int64(1), calls.Load(), "an unregistered consumer gets no further notification")
+}

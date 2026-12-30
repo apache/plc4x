@@ -286,6 +286,11 @@ Bug Fixes
   write of all S7 connections of the same driver; each waited
   until its context ended. At least one request at a time is
   now allowed.
+- plc4go BACnet/IP: registering or unregistering a subscription
+  consumer while a COV notification was delivered could end the
+  process with "concurrent map iteration and map write". The
+  consumers are now guarded by a lock, and called without it, so
+  a consumer may still (un)register consumers when it is called.
 
 ==============================================================
 Apache PLC4X 1.0.0
