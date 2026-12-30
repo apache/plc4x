@@ -45,7 +45,7 @@ func TestParseFromOptions(t *testing.T) {
 			name: "broken bool",
 			args: args{
 				options: map[string][]string{
-					"Srchk": {"12331"},
+					"srchk": {"12331"},
 				},
 			},
 			wantErr: assert.Error,
@@ -54,7 +54,7 @@ func TestParseFromOptions(t *testing.T) {
 			name: "broken byte",
 			args: args{
 				options: map[string][]string{
-					"MonitoredApplication2": {"true"},
+					"monitored-application-2": {"true"},
 				},
 			},
 			wantErr: assert.Error,
@@ -81,18 +81,18 @@ func TestParseFromOptions(t *testing.T) {
 			name: "check all options",
 			args: args{
 				options: map[string][]string{
-					"Srchk":                 {"false"},
-					"Exstat":                {"false"},
-					"Pun":                   {"true"},
-					"LocalSal":              {"false"},
-					"Pcn":                   {"true"},
-					"Idmon":                 {"false"},
-					"Monitor":               {"false"},
-					"Smart":                 {"false"},
-					"XonXoff":               {"true"},
-					"Connect":               {"false"},
-					"MonitoredApplication1": {"123"},
-					"MonitoredApplication2": {"123"},
+					"srchk":                   {"false"},
+					"exstat":                  {"false"},
+					"pun":                     {"true"},
+					"local-sal":               {"false"},
+					"pcn":                     {"true"},
+					"idmon":                   {"false"},
+					"monitor":                 {"false"},
+					"smart":                   {"false"},
+					"xon-xoff":                {"true"},
+					"connect":                 {"false"},
+					"monitored-application-1": {"123"},
+					"monitored-application-2": {"123"},
 				},
 			},
 			want: Configuration{
@@ -111,29 +111,6 @@ func TestParseFromOptions(t *testing.T) {
 			},
 			wantErr: assert.NoError,
 		},
-		{
-			name: "check case sensitivity",
-			args: args{
-				options: map[string][]string{
-					"srchk": {"false"},
-				},
-			},
-			want: Configuration{
-				Srchk:                 false,
-				Exstat:                true,
-				Pun:                   false,
-				LocalSal:              true,
-				Pcn:                   false,
-				Idmon:                 true,
-				Monitor:               true,
-				Smart:                 true,
-				XonXoff:               false,
-				Connect:               true,
-				MonitoredApplication1: 255,
-				MonitoredApplication2: 255,
-			},
-			wantErr: assert.NoError,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,8 +123,7 @@ func TestParseFromOptions(t *testing.T) {
 	}
 }
 
-// titleOptions title-cases every key in place, marker included, so the exact-match skip in
-// ReportUnknown is not enough here: the title-cased duplicate must not surface as unknown.
+// The marker of the active transport is not a connection option and is not reported.
 func TestParseFromOptions_saysNothingAboutTheActiveTransportMarker(t *testing.T) {
 	var logged bytes.Buffer
 	log := zerolog.New(&logged)
@@ -206,49 +182,48 @@ func TestParseFromOptions_declaredNames(t *testing.T) {
 	assert.Empty(t, logged.String())
 }
 
-// The names and values the driver took before c-bus.options keep their meaning, with a warning that names
-// the declared spelling.
-func TestParseFromOptions_legacySpellings(t *testing.T) {
-	for name, testCase := range map[string]struct {
-		options map[string][]string
-		want    func(*Configuration)
-		use     string
-	}{
-		"field name":               {map[string][]string{"LocalSal": {"false"}}, func(c *Configuration) { c.LocalSal = false }, "local-sal"},
-		"field name of two words":  {map[string][]string{"XonXoff": {"true"}}, func(c *Configuration) { c.XonXoff = true }, "xon-xoff"},
-		"field name with a number": {map[string][]string{"MonitoredApplication1": {"56"}}, func(c *Configuration) { c.MonitoredApplication1 = 56 }, "monitored-application-1"},
-		"title-cased":              {map[string][]string{"Srchk": {"false"}}, func(c *Configuration) { c.Srchk = false }, "srchk"},
-		"upper case":               {map[string][]string{"PUN": {"true"}}, func(c *Configuration) { c.Pun = true }, "pun"},
-		"boolean 1":                {map[string][]string{"pcn": {"1"}}, func(c *Configuration) { c.Pcn = true }, "true"},
-		"boolean F":                {map[string][]string{"connect": {"F"}}, func(c *Configuration) { c.Connect = false }, "false"},
-		"application in hex":       {map[string][]string{"monitored-application-2": {"0x38"}}, func(c *Configuration) { c.MonitoredApplication2 = 0x38 }, "56"},
-		"application in octal":     {map[string][]string{"monitored-application-2": {"070"}}, func(c *Configuration) { c.MonitoredApplication2 = 0o70 }, "56"},
-		"old name and old value":   {map[string][]string{"Smart": {"0"}}, func(c *Configuration) { c.Smart = false }, "false"},
-		"old name wins over new":   {map[string][]string{"LocalSal": {"false"}, "local-sal": {"true"}}, func(c *Configuration) { c.LocalSal = false }, "local-sal"},
-		// The driver title-cased every name over the field's own spelling, so monitor won over Monitor, and
-		// so did MONITOR.
-		"one-word name wins over the field's": {map[string][]string{"Monitor": {"false"}, "monitor": {"true"}}, func(c *Configuration) { c.Monitor = true }, "monitor"},
-		"title-cased wins over the field's":   {map[string][]string{"Smart": {"true"}, "SMART": {"false"}}, func(c *Configuration) { c.Smart = false }, "smart"},
-	} {
+// Only the names c-bus.options declares are read: the field names and other spellings of a name are not
+// known, reported as such, and leave the option at its default.
+func TestParseFromOptions_otherSpellingsOfANameAreNotKnown(t *testing.T) {
+	for _, name := range []string{"Srchk", "SRCHK", "LocalSal", "localSal", "local_sal", "XonXoff", "MonitoredApplication1", "Monitor"} {
 		t.Run(name, func(t *testing.T) {
 			var logged bytes.Buffer
-			given := fmt.Sprint(testCase.options)
-			configuration, err := ParseFromOptions(zerolog.New(&logged), testCase.options)
+			configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{name: {"false"}})
 			assert.NoError(t, err)
-			want, _ := ParseFromOptions(zerolog.Nop(), nil)
-			testCase.want(&want)
-			assert.Equal(t, want, configuration)
-			assert.Contains(t, logged.String(), "deprecated")
-			assert.Contains(t, logged.String(), testCase.use)
-			assert.NotContains(t, logged.String(), "not known")
-			assert.Equal(t, given, fmt.Sprint(testCase.options), "the caller's map is left as it is")
+			defaults, _ := ParseFromOptions(zerolog.Nop(), nil)
+			assert.Equal(t, defaults, configuration)
+			assert.Contains(t, logged.String(), name)
+			assert.Contains(t, logged.String(), "not known")
 		})
 	}
 }
 
-// A value in any case is the declared spelling of a boolean, and a decimal number that of an application:
-// no warning.
-func TestParseFromOptions_declaredValuesAreNotDeprecated(t *testing.T) {
+// A boolean is true or false, an application a decimal number: the other spellings strconv took (1, t, F,
+// 0x38, 070) are refused.
+func TestParseFromOptions_otherSpellingsOfAValueAreRefused(t *testing.T) {
+	for name, options := range map[string]map[string][]string{
+		"boolean 1":            {"pcn": {"1"}},
+		"boolean t":            {"pcn": {"t"}},
+		"boolean F":            {"connect": {"F"}},
+		"boolean 0":            {"smart": {"0"}},
+		"application in hex":   {"monitored-application-2": {"0x38"}},
+		"application in octal": {"monitored-application-2": {"0o70"}},
+		"application binary":   {"monitored-application-1": {"0b111000"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseFromOptions(zerolog.Nop(), options)
+			assert.Error(t, err)
+		})
+	}
+	// A leading zero is still a decimal number, not octal.
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"monitored-application-2": {"070"}})
+	if assert.NoError(t, err) {
+		assert.Equal(t, byte(70), configuration.MonitoredApplication2)
+	}
+}
+
+// A boolean in any case and an application as a decimal number are taken without a warning.
+func TestParseFromOptions_declaredValuesAreTakenQuietly(t *testing.T) {
 	var logged bytes.Buffer
 	configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
 		"srchk":                   {"FALSE"},
@@ -261,15 +236,13 @@ func TestParseFromOptions_declaredValuesAreNotDeprecated(t *testing.T) {
 	assert.Empty(t, logged.String())
 }
 
-// A value the option does not take is refused, under the old spelling of the name too, and the declared
-// options after it are not reported as unknown on top of the refusal.
+// A value the option does not take is refused, and the declared options after it are not reported as
+// unknown on top of the refusal.
 func TestParseFromOptions_refusesWhatAnOptionDoesNotTake(t *testing.T) {
 	for name, options := range map[string]map[string][]string{
-		"boolean":                 {"smart": {"maybe"}},
-		"boolean, old name":       {"Smart": {"maybe"}},
-		"application above 255":   {"monitored-application-1": {"256"}},
-		"application not number":  {"monitored-application-1": {"lighting"}},
-		"application hex too big": {"MonitoredApplication2": {"0x100"}},
+		"boolean":                {"smart": {"maybe"}},
+		"application above 255":  {"monitored-application-1": {"256"}},
+		"application not number": {"monitored-application-1": {"lighting"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var logged bytes.Buffer

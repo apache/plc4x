@@ -121,7 +121,7 @@ func TestDriver_GetConnection(t *testing.T) {
 				},
 				transports: map[string]transports.Transport{},
 				options: map[string][]string{
-					"MonitoredApplication1": {"pineapple"},
+					"monitored-application-1": {"pineapple"},
 				},
 			},
 			setup: func(t *testing.T, fields *fields, args *args) {
