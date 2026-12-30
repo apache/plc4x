@@ -72,6 +72,7 @@ public class SlmpConnection extends PollingSubscriptionConnectionBase<SlmpConfig
 
     @Override
     protected void onConnect() throws PlcConnectionException {
+        validateConfiguration();
         messageCodec = new SlmpMessageCodec(transportInstance, this::handleIncomingMessage);
         startReceiving(() -> {
             try {
@@ -82,6 +83,26 @@ public class SlmpConnection extends PollingSubscriptionConnectionBase<SlmpConfig
         });
         fireConnectionStateChanged(ConnectionStateChangeType.CONNECTED, null);
         LOGGER.info("SLMP connection established");
+    }
+
+    /**
+     * Validates configuration values that are consumed later without their own range check.
+     * A connection string is already checked when it is read (the @Specified ranges of the generated
+     * SlmpConfiguration); this covers a configuration built in code through its setters, which check
+     * nothing.
+     */
+    private void validateConfiguration() throws PlcConnectionException {
+        SlmpConfiguration configuration = getConfiguration();
+        int monitoringTimer = configuration.getMonitoringTimer();
+        if (monitoringTimer < 0 || monitoringTimer > 0xFFFF) {
+            throw new PlcConnectionException("monitoring-timer must be in [0, 65535] but was " + monitoringTimer
+                + " (it is serialized as an unsigned 16-bit field in the 3E frame)");
+        }
+        int requestTimeout = configuration.getRequestTimeout();
+        if (requestTimeout <= 0) {
+            throw new PlcConnectionException("request-timeout-ms must be > 0 ms but was " + requestTimeout
+                + " (a non-positive value would time out every request immediately)");
+        }
     }
 
     @Override
