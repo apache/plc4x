@@ -21,6 +21,7 @@ package modbus
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -182,6 +183,12 @@ func TestLaysOutAFourByteValueAccordingToTheByteOrder(t *testing.T) {
 			written := serializeWith(t, values.NewPlcUDINT(0x01020304), readWriteModel.ModbusDataType_UDINT, 1, test.byteOrder, 1)
 			assert.Equal(t, test.expected, written)
 			assert.Equal(t, uint32(0x01020304), parseWith(t, written, readWriteModel.ModbusDataType_UDINT, 1, test.byteOrder, 1).GetUint32())
+
+			// A float takes the same layout as an integer of its width.
+			floatValue := math.Float32frombits(0x01020304)
+			written = serializeWith(t, values.NewPlcREAL(floatValue), readWriteModel.ModbusDataType_REAL, 1, test.byteOrder, 1)
+			assert.Equal(t, test.expected, written)
+			assert.Equal(t, floatValue, parseWith(t, written, readWriteModel.ModbusDataType_REAL, 1, test.byteOrder, 1).GetFloat32())
 		})
 	}
 }
@@ -202,6 +209,11 @@ func TestLaysOutAnEightByteValueAccordingToTheByteOrder(t *testing.T) {
 			written := serializeWith(t, values.NewPlcULINT(value), readWriteModel.ModbusDataType_ULINT, 1, test.byteOrder, 1)
 			assert.Equal(t, test.expected, written)
 			assert.Equal(t, value, parseWith(t, written, readWriteModel.ModbusDataType_ULINT, 1, test.byteOrder, 1).GetUint64())
+
+			doubleValue := math.Float64frombits(value)
+			written = serializeWith(t, values.NewPlcLREAL(doubleValue), readWriteModel.ModbusDataType_LREAL, 1, test.byteOrder, 1)
+			assert.Equal(t, test.expected, written)
+			assert.Equal(t, doubleValue, parseWith(t, written, readWriteModel.ModbusDataType_LREAL, 1, test.byteOrder, 1).GetFloat64())
 		})
 	}
 }
