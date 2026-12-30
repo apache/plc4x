@@ -133,7 +133,7 @@ func TestReadWithTimeout_anAnswerOfAnotherTypeIsAnError(t *testing.T) {
 	netId := readWriteModel.NewAmsNetId(127, 0, 0, 1, 1, 1)
 	answered <- readWriteModel.NewAdsWriteResponse(netId, 851, netId, 65534, readWriteModel.ReturnCode_OK, 1, readWriteModel.ReturnCode_OK)
 
-	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), answered, time.Second)
+	_, err := ReadWithTimeout[readWriteModel.AdsReadResponse](context.Background(), answered, nil, time.Second)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unexpected answer")
