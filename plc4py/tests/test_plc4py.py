@@ -71,7 +71,9 @@ async def manual_test_plc_driver_manager_init_modbus():
 
     """
     driver_manager = PlcDriverManager()
-    async with driver_manager.connection("modbus:tcp://127.0.0.1:502") as connection:
+    async with driver_manager.connection(
+        "modbus-tcp:tcp://127.0.0.1:502"
+    ) as connection:
         assert isinstance(connection, ModbusConnection)
 
 

@@ -652,9 +652,10 @@ Later, not part of the pilot:
 . *`configparity` after the migration.* For a migrated protocol it already compares Go with the generated
   declaration table; the Java scraping (which now includes the generated classes) can go once no protocol is
   left unmigrated.
-. *PLC4Py Modbus.* The driver registers as `modbus` (`modbus://host`), not as `modbus-tcp` as in PLC4J and
-  PLC4Go; its generated options are those of `modbus-tcp`. Registering it under `modbus-tcp` too is open. It
-  has no ping (`ping-address`) and no read optimizer (`max-coils-per-request`, `max-registers-per-request`), and
+. *PLC4Py Modbus.* The driver registers as `modbus-tcp`, as in PLC4J and PLC4Go; the code `modbus` it used
+  before still finds it, with a warning. Its generated options are those of `modbus-tcp`. Like PLC4Go it
+  warns about every option it does not read, splits the options as PLC4Go does and takes the first of a
+  repeated one. It has no ping (`ping-address`) and no read optimizer (`max-coils-per-request`, `max-registers-per-request`), and
   only the `tcp` transport. Its old option names `unit_identifier` and `byte_order` are accepted with a warning
   until they are removed.
 . *PLC4Net Modbus.* It has no `tls-psk` transport. It reads a register as `BOOL` as PLC4J and PLC4Go do, so it

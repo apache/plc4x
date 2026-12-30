@@ -20,7 +20,7 @@
 import asyncio
 from plc4py.PlcDriverManager import PlcDriverManager
 
-connection_string = "modbus://127.0.0.1:5020"
+connection_string = "modbus-tcp://127.0.0.1:5020"
 driver_manager = PlcDriverManager()
 
 

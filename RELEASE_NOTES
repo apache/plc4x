@@ -133,6 +133,12 @@ New Features
 Incompatible changes
 --------------------
 
+- plc4py Modbus: the driver registers under the protocol code
+  modbus-tcp, as in plc4j and plc4go (modbus-tcp://host or
+  modbus-tcp:tcp://host). The code modbus it used before still
+  finds it, with a deprecation warning, and will be removed in
+  a later release.
+
 - plc4py: connection-string options are split as plc4go and
   plc4j split them. A bare option (?flag) has an empty value,
   which means the option's default; before, it made plc4py drop

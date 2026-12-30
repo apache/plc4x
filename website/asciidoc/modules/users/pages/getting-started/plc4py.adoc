@@ -44,7 +44,7 @@ from plc4py.api.value.PlcValue import PlcResponseCode
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-connection_string = "modbus://127.0.0.1:502"
+connection_string = "modbus-tcp://127.0.0.1:502"
 driver_manager = PlcDriverManager()
 
 async def communicate_with_plc():

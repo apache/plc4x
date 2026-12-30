@@ -29,7 +29,7 @@ The Python implementation currently generates drivers for:
 
 | Driver | Connection string prefix |
 |---|---|
-| Modbus | `modbus://` |
+| Modbus | `modbus-tcp://` |
 | Simulated (in-process) | `simulated://` |
 | UMAS | `umas://` |
 
@@ -81,7 +81,7 @@ from plc4py.PlcDriverManager import PlcDriverManager
 
 logging.basicConfig(level=logging.INFO)
 
-connection_string = "modbus://127.0.0.1:5020"
+connection_string = "modbus-tcp://127.0.0.1:5020"
 driver_manager = PlcDriverManager()
 
 

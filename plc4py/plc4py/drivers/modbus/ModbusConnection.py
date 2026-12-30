@@ -232,6 +232,6 @@ class ModbusDriverLoader(PlcDriverLoader):
 
         The key is used by PlcDriverManager to identify the driver.
 
-        :return str: Unique key for the Modbus driver
+        :return str: Unique key for the Modbus driver: the protocol code of plc4j and plc4go
         """
-        return "modbus"
+        return "modbus-tcp"

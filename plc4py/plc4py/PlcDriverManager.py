@@ -31,6 +31,12 @@ from plc4py.utils.ConnectionStringHandling import get_protocol_code
 from plc4py.spi.PlcDriverClassLoader import PlcTransportClassLoader
 from plc4py.spi.transport.Plc4xBaseTransport import Plc4xBaseTransport
 
+# Protocol codes plc4py registered before it used those of plc4j and plc4go: still accepted, with a
+# warning, so existing connection strings keep working.
+DEPRECATED_PROTOCOL_CODES: Dict[str, str] = {
+    "modbus": "modbus-tcp",
+}
+
 
 @dataclass
 class PlcDriverManager:
@@ -149,7 +155,7 @@ class PlcDriverManager:
         :return: plc connection
         """
         protocol_code = get_protocol_code(url)
-        return await self._driver_map[protocol_code]().get_connection(url)
+        return await self.get_driver(protocol_code)().get_connection(url)
 
     def list_drivers(self) -> List[str]:
         """
@@ -164,6 +170,15 @@ class PlcDriverManager:
         :param protocol_code: protocolCode protocol code identifying the driver
         :return: Driver instance for the given protocol
         """
+        if protocol_code not in self._driver_map:
+            current = DEPRECATED_PROTOCOL_CODES.get(protocol_code)
+            if current is not None:
+                logging.warning(
+                    "Protocol code '%s' is deprecated, use '%s' as plc4j and plc4go do",
+                    protocol_code,
+                    current,
+                )
+                protocol_code = current
         return self._driver_map[protocol_code]
 
     def get_driver_for_url(self, url: str) -> Type[PlcDriver]:
@@ -177,4 +192,4 @@ class PlcDriverManager:
         protocol_code = get_protocol_code(url)
 
         # Retrieve the driver class using the protocol code
-        return self._driver_map[protocol_code]
+        return self.get_driver(protocol_code)
