@@ -55,12 +55,13 @@ class KnxNetIpConfigurationTest {
         assertEquals(new File("/tmp/x.knxproj"), configuration.getKnxprojFilePath());
         assertEquals("pw", configuration.getKnxprojPassword());
         assertEquals(2, configuration.getGroupAddressNumLevels());
-        assertEquals("busmonitor", configuration.getConnectionType());
+        // Read in any case, and kept as knxnetip.options writes it, as plc4go does.
+        assertEquals("BUSMONITOR", configuration.getConnectionType());
         assertEquals(2500, configuration.getRequestTimeout());
         assertTrue(configuration.isNatMode());
         // The password is a secret: it never reaches a log line through toString().
         assertEquals("KnxNetIpConfiguration{knxprojFilePath=" + new File("/tmp/x.knxproj")
-                + ", knxprojPassword=<redacted>, groupAddressNumLevels=2, connectionType=busmonitor"
+                + ", knxprojPassword=<redacted>, groupAddressNumLevels=2, connectionType=BUSMONITOR"
                 + ", requestTimeout=2500, natMode=true}",
             configuration.toString());
     }

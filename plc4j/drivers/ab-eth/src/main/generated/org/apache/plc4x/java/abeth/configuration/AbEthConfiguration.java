@@ -19,6 +19,7 @@ package org.apache.plc4x.java.abeth.configuration;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
 /**
@@ -28,11 +29,18 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
  */
 public class AbEthConfiguration implements Configuration {
   @ConfigurationParameter("station")
+  @Specified(
+      min = 0,
+      max = 255
+  )
   @IntDefaultValue(0)
   @Description("Id of the station we want to connect to.")
   private int station = 0;
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(10000)
   @Description("Maximum time (in milliseconds) to wait for the gateway to acknowledge the connection request or for a read response.")
   private int requestTimeout = 10000;

@@ -21,6 +21,7 @@ package org.apache.plc4x.java.s7.context;
 import org.apache.plc4x.java.s7.readwrite.ControllerType;
 import org.apache.plc4x.java.s7.configuration.S7Configuration;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
+import org.apache.plc4x.java.spi.config.exceptions.ConfigurationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -127,8 +128,10 @@ class S7DriverContextTest {
     void unknownControllerTypeRejectedAtConfigParseTime() {
         // Field is enum-typed: ConfigurationFactory rejects unknown values up front
         // rather than silently falling back to ANY (the old String-based behaviour).
-        assertThrows(IllegalArgumentException.class, () -> new ConfigurationFactory()
+        ConfigurationException thrown = assertThrows(ConfigurationException.class, () -> new ConfigurationFactory()
             .createConfiguration(S7Configuration.class, "controller-type=not-a-real-type"));
+        assertEquals("Option 'controller-type' must be one of ANY, S7_200, S7_300, S7_400, S7_1200, S7_1500, LOGO,"
+            + " but was 'not-a-real-type'", thrown.getMessage());
     }
 
     @Test

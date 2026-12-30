@@ -20,6 +20,7 @@ package org.apache.plc4x.java.s7.configuration;
 
 import org.apache.plc4x.java.s7.readwrite.DeviceGroup;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
+import org.apache.plc4x.java.spi.config.exceptions.ConfigurationException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -124,7 +125,9 @@ class S7CotpTransportConfigurationTest {
 
     @Test
     void invalidDeviceGroupInConnectionStringFailsLoudly() {
-        assertThrows(IllegalArgumentException.class,
+        ConfigurationException thrown = assertThrows(ConfigurationException.class,
             () -> parse("local-device-group=NOT_A_GROUP"));
+        assertEquals("Option 'local-device-group' must be one of PG_OR_PC, OS, OTHERS, but was 'NOT_A_GROUP'",
+            thrown.getMessage());
     }
 }

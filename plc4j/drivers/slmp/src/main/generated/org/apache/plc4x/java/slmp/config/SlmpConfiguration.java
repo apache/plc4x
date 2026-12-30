@@ -19,6 +19,7 @@ package org.apache.plc4x.java.slmp.config;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
 /**
@@ -28,11 +29,18 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
  */
 public class SlmpConfiguration implements Configuration {
   @ConfigurationParameter("monitoring-timer")
+  @Specified(
+      min = 0,
+      max = 65535
+  )
   @IntDefaultValue(0)
   @Description("SLMP monitoring timer written into each 3E request frame (0 = wait infinitely).")
   private int monitoringTimer = 0;
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(5000)
   @Description("Client-side timeout in milliseconds awaiting a response.")
   private int requestTimeout = 5000;

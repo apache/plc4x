@@ -20,6 +20,7 @@ import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
@@ -30,38 +31,56 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
  */
 public class EIPConfiguration implements Configuration {
   @ConfigurationParameter("backplane")
+  @Specified(
+      min = -128,
+      max = 127
+  )
   @IntDefaultValue(1)
   @Description("Without using routing information the backplane defaults to 1. This is overridden if communication-path is provided.")
   private int backplane = 1;
 
   @ConfigurationParameter("slot")
+  @Specified(
+      min = -128,
+      max = 127
+  )
   @IntDefaultValue(0)
   @Description("The slot within the backplane the CPU is located.")
   private int slot = 0;
 
   @ConfigurationParameter("big-endian")
+  @Specified
   @BooleanDefaultValue(true)
   @Description("Configure if the connection should be set to transport data in Big-Endian format, or not.")
   private boolean bigEndian = true;
 
   @ConfigurationParameter("connection-serial-number")
+  @Specified(
+      min = 0,
+      max = 65535
+  )
   @IntDefaultValue(0)
   @Description("Connection serial number to use in Forward_Open. CIP wants this unique per connection, so the default of 0 means 'pick a random one per connection'. Set it explicitly only when the exchange has to be reproducible, e.g. in recorded tests.")
   @Since("1.0.0")
   private int connectionSerialNumber = 0;
 
   @ConfigurationParameter("force-unconnected-operation")
+  @Specified
   @BooleanDefaultValue(false)
   @Description("Forces the driver to use unconnected requests.")
   @Since("0.13.0")
   private boolean forceUnconnectedOperation = false;
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(10000)
   @Description("Default timeout for all types of requests.")
   private int requestTimeout = 10000;
 
   @ConfigurationParameter("communication-path")
+  @Specified
   @Description("The communication path allows for connection routing across multiple backplanes. It uses a common format found in Logix controllers.\n"
           + "It consists of pairs of values, each pair begins with either 1 (Backplane) or 2 (Ethernet), followed by a slot in the case of a backplane address, or if using Ethernet an ip address. e.g. [1,4,2,192.168.0.1,1,1] - Routes to the 4th slot in the first rack, which is an Ethernet module, it then connects to the address 192.168.0.1, then finds the module in slot 1.")
   private String communicationPath;

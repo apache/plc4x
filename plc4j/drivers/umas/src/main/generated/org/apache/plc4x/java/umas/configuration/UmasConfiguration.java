@@ -19,6 +19,7 @@ package org.apache.plc4x.java.umas.configuration;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
 /**
@@ -28,16 +29,27 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
  */
 public class UmasConfiguration implements Configuration {
   @ConfigurationParameter("unit-identifier")
+  @Specified(
+      min = 0,
+      max = 255
+  )
   @IntDefaultValue(0)
   @Description("Modbus unit identifier (slave address). UMAS typically uses 0.")
   private int unitIdentifier = 0;
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(4000)
   @Description("Timeout in milliseconds for UMAS requests.")
   private int requestTimeout = 4000;
 
   @ConfigurationParameter("max-frame-size")
+  @Specified(
+      min = 4,
+      max = 65535
+  )
   @IntDefaultValue(65535)
   @Description("Maximum UMAS frame size. The PLC reports its actual limit during InitComms.")
   private int maxFrameSize = 65535;

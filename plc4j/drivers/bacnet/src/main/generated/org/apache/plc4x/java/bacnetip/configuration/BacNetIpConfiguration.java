@@ -20,6 +20,7 @@ import java.io.File;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 
 /**
  * The connection options of {@code bacnet-ip}.
@@ -28,11 +29,13 @@ import org.apache.plc4x.java.spi.config.annotations.Description;
  */
 public class BacNetIpConfiguration implements Configuration {
   @ConfigurationParameter("ede-file-path")
+  @Specified
   @Description("Path to the location of a single EDE file, that contains the descriptor for the target device.\n"
           + "Not available in plc4go: plc4go has no EDE (Engineering Data Exchange) support")
   private File edeFilePath;
 
   @ConfigurationParameter("ede-directory-path")
+  @Specified
   @Description("Path to the directory used for storing multiple EDE files. These files contain the descriptors for the possible target devices.\n"
           + "Not available in plc4go: plc4go has no EDE (Engineering Data Exchange) support")
   private File edeDirectoryPath;

@@ -19,6 +19,7 @@ package org.apache.plc4x.java.iec608705104.configuration;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
 /**
@@ -28,11 +29,18 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
  */
 public class Iec608705014Configuration implements Configuration {
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(4000)
   @Description("Maximum time (in milliseconds) to wait for the test-frame and start-data-transfer handshake replies during connection setup.")
   private int requestTimeout = 4000;
 
   @ConfigurationParameter("ack-threshold")
+  @Specified(
+      min = 1,
+      max = 32767
+  )
   @IntDefaultValue(8)
   @Description("Acknowledgement window ('w' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767; keep it below the station's k (12 by default), the number of frames it sends before it waits for an acknowledgement.")
   private int ackThreshold = 8;

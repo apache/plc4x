@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
@@ -38,18 +39,26 @@ public class ModbusTcpConfiguration implements Configuration {
   public static final List<String> DEFAULT_PAYLOAD_BYTE_ORDER_VALUES = List.of("BIG_ENDIAN", "LITTLE_ENDIAN", "BIG_ENDIAN_BYTE_SWAP", "LITTLE_ENDIAN_BYTE_SWAP");
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(5000)
   @Description("Default timeout for all types of requests.\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   private int requestTimeout = 5000;
 
   @ConfigurationParameter("default-unit-identifier")
+  @Specified(
+      min = 0,
+      max = 255
+  )
   @IntDefaultValue(1)
   @Description("Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   private int defaultUnitIdentifier = 1;
 
   @ConfigurationParameter("ping-address")
+  @Specified
   @StringDefaultValue("4x00001:BOOL")
   @Description("Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).\n"
           + "Not available in plc4py: plc4py connections have no ping yet\n"
@@ -57,6 +66,9 @@ public class ModbusTcpConfiguration implements Configuration {
   private String pingAddress = "4x00001:BOOL";
 
   @ConfigurationParameter("default-payload-byte-order")
+  @Specified(
+      values = {"BIG_ENDIAN", "LITTLE_ENDIAN", "BIG_ENDIAN_BYTE_SWAP", "LITTLE_ENDIAN_BYTE_SWAP"}
+  )
   @StringDefaultValue("BIG_ENDIAN")
   @Description("Default encoding used for transporting register values (Defaults to BIG_ENDIAN).\n"
           + "Allowed values are: \n"
@@ -70,6 +82,10 @@ public class ModbusTcpConfiguration implements Configuration {
   private ModbusByteOrder defaultPayloadByteOrder = ModbusByteOrder.BIG_ENDIAN;
 
   @ConfigurationParameter("max-coils-per-request")
+  @Specified(
+      min = 0,
+      max = 65535
+  )
   @IntDefaultValue(2000)
   @Description("Maximum number of coils addressable in one request (Defaults to 2000)\n"
           + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds\n"
@@ -78,6 +94,10 @@ public class ModbusTcpConfiguration implements Configuration {
   private int maxCoilsPerRequest = 2000;
 
   @ConfigurationParameter("max-registers-per-request")
+  @Specified(
+      min = 0,
+      max = 65535
+  )
   @IntDefaultValue(125)
   @Description("Maximum number of registers addressable in one request (Defaults to 125)\n"
           + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds\n"
@@ -86,6 +106,7 @@ public class ModbusTcpConfiguration implements Configuration {
   private int maxRegistersPerRequest = 125;
 
   @ConfigurationParameter("single-coil-write")
+  @Specified
   @BooleanDefaultValue(false)
   @Description("Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")

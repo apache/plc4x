@@ -19,6 +19,7 @@ package org.apache.plc4x.java.firmata.configuration;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
 /**
@@ -28,6 +29,9 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
  */
 public class FirmataConfiguration implements Configuration {
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(10000)
   @Description("Maximum time (in milliseconds) to wait for the initial firmware-report reply during connection setup.")
   private int requestTimeout = 10000;

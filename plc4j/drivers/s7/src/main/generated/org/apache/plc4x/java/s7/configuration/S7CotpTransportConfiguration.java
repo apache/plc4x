@@ -20,6 +20,7 @@ import java.util.List;
 import org.apache.plc4x.java.s7.readwrite.DeviceGroup;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
 
@@ -40,36 +41,46 @@ public class S7CotpTransportConfiguration extends AbstractS7CotpTransportConfigu
   public static final List<String> REMOTE_DEVICE_GROUP_VALUES = List.of("PG_OR_PC", "OS", "OTHERS");
 
   @ConfigurationParameter("local-rack")
+  @Specified
   @IntDefaultValue(1)
   @Description("Rack value for the client (PLC4X device).\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int localRack = 1;
 
   @ConfigurationParameter("local-slot")
+  @Specified
   @IntDefaultValue(1)
   @Description("Slot value for the client (PLC4X device).\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int localSlot = 1;
 
   @ConfigurationParameter("local-device-group")
+  @Specified(
+      values = {"PG_OR_PC", "OS", "OTHERS"}
+  )
   @StringDefaultValue("OTHERS")
   @Description("Local Device Group.\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private DeviceGroup localDeviceGroup = DeviceGroup.OTHERS;
 
   @ConfigurationParameter("remote-rack")
+  @Specified
   @IntDefaultValue(0)
   @Description("Rack value for the remote main CPU (PLC).\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int remoteRack = 0;
 
   @ConfigurationParameter("remote-slot")
+  @Specified
   @IntDefaultValue(0)
   @Description("Slot value for the remote main CPU (PLC).\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int remoteSlot = 0;
 
   @ConfigurationParameter("remote-device-group")
+  @Specified(
+      values = {"PG_OR_PC", "OS", "OTHERS"}
+  )
   @StringDefaultValue("PG_OR_PC")
   @Description("Remote Device Group.\n"
           + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")

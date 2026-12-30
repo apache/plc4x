@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.ParameterConverter;
 import org.apache.plc4x.java.spi.config.annotations.Required;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
@@ -33,37 +34,55 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 public class AdsConfiguration extends AdsConfigurationBase implements Configuration {
   @ConfigurationParameter("target-ams-net-id")
   @ParameterConverter(AdsConfigurationBase.AmsNetIdConverter.class)
+  @Specified
   @Required
   @Description("AMS-Net-Id of the target. An AMS-Net-Id has the regular format of an IPv4 IP-Address, however with 6 segments instead of 4.")
   private AmsNetId targetAmsNetId;
 
   @ConfigurationParameter("target-ams-port")
+  @Specified(
+      min = 0,
+      max = 65535
+  )
   @Required
   @Description("AMS port of the target.")
   private int targetAmsPort;
 
   @ConfigurationParameter("source-ams-net-id")
   @ParameterConverter(AdsConfigurationBase.AmsNetIdConverter.class)
+  @Specified
   @Required
   @Description("AMS-Net-Id of the source. An AMS-Net-Id has the regular format of an IPv4 IP-Address, however with 6 segments instead of 4.")
   private AmsNetId sourceAmsNetId;
 
   @ConfigurationParameter("source-ams-port")
+  @Specified(
+      min = 0,
+      max = 65535
+  )
   @Required
   @Description("AMS port of the source.")
   private int sourceAmsPort;
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(4000)
   @Description("Default timeout for all types of requests.")
   private int requestTimeout = 4000;
 
   @ConfigurationParameter("max-data-type-table-depth")
+  @Specified(
+      min = 1,
+      max = 65535
+  )
   @IntDefaultValue(20)
   @Description("Maximum nesting depth accepted when parsing the data-type table uploaded from the device. An entry may contain further entries, so without a limit the depth of the tree is dictated by the device rather than by the driver, and a table of well under a megabyte can nest deeply enough to exhaust the parser's stack. Real type hierarchies are only a handful of levels deep, so the default is already generous; raise it for a device that is known to need more. Note that the JVM's own stack imposes a practical ceiling of a few thousand levels regardless of what is configured here.")
   private int maxDataTypeTableDepth = 20;
 
   @ConfigurationParameter("load-symbol-and-data-type-tables")
+  @Specified
   @BooleanDefaultValue(true)
   @Description("Configures, if when connecting the data-type- and symbol-table should be read. This is an optimization that can help in cases, where the PLC program is pretty large and downloading the full tables is causing problems. When disabled, reading and writing is limited to direct addresses (`{IndexGroup}/{IndexOffset}:{TYPE}`): symbolic addresses cannot be resolved without the tables and are rejected with a corresponding error. Browsing is unavailable for the same reason. Subscriptions are unaffected, as they resolve symbol handles on the device.")
   private boolean loadSymbolAndDataTypeTables = true;

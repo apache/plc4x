@@ -19,6 +19,7 @@ package org.apache.plc4x.java.cbus.configuration;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 
 /**
@@ -28,6 +29,7 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue
  */
 public class CBusConfiguration implements Configuration {
   @ConfigurationParameter("srchk")
+  @Specified
   @BooleanDefaultValue(true)
   @Description("Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up, so the PCI has to be set up as this option says (srchk=false for a PCI out of reset, which sends no checksums).")
   private boolean srchk = true;

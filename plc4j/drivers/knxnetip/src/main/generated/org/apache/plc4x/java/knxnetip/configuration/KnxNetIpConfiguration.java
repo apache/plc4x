@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
 import org.apache.plc4x.java.spi.config.annotations.Secret;
 import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
@@ -33,17 +34,23 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
  */
 public class KnxNetIpConfiguration extends KnxNetIpConfigurationBase implements Configuration {
   @ConfigurationParameter("knxproj-file-path")
+  @Specified
   @Description("Path to the `knxproj` file. The default KNXnet/IP protocol doesn't provide all the information needed to be able to fully decode the messages.\n"
           + "Not available in plc4go: plc4go cannot read ETS project files")
   private File knxprojFilePath;
 
   @ConfigurationParameter("knxproj-password")
+  @Specified
   @Secret
   @Description("Optional password needed to read the knxproj file.\n"
           + "Not available in plc4go: plc4go cannot read ETS project files")
   private String knxprojPassword;
 
   @ConfigurationParameter("group-address-num-levels")
+  @Specified(
+      min = 1,
+      max = 3
+  )
   @IntDefaultValue(3)
   @Description("KNX Addresses can be encoded in multiple ways. Which encoding is used, is too not provided by the protocol itself so it has to be provided externally:\n"
           + "\n"
@@ -55,6 +62,9 @@ public class KnxNetIpConfiguration extends KnxNetIpConfigurationBase implements 
   private int groupAddressNumLevels = 3;
 
   @ConfigurationParameter("connection-type")
+  @Specified(
+      values = {"LINK_LAYER", "RAW", "BUSMONITOR"}
+  )
   @StringDefaultValue("LINK_LAYER")
   @Description("Type of connection used to communicate. Possible values are:\n"
           + "\n"
@@ -64,11 +74,15 @@ public class KnxNetIpConfiguration extends KnxNetIpConfigurationBase implements 
   private String connectionType = "LINK_LAYER";
 
   @ConfigurationParameter("request-timeout-ms")
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(10000)
   @Description("Maximum time (in milliseconds) to wait for a reply during the KNXnet/IP search, connect and tunnelling exchanges.")
   private int requestTimeout = 10000;
 
   @ConfigurationParameter("nat-mode")
+  @Specified
   @BooleanDefaultValue(false)
   @Description("Use the NAT mode of KNXnet/IP: the requests name 0.0.0.0:0 as the client's endpoint, so the gateway answers to the address and port they came from instead of the client's local address. Needed when a NAT router sits between the client and the gateway.")
   @Since("1.1.0")
