@@ -108,3 +108,33 @@ func TestMessageCodec_sendLogsNoBody(t *testing.T) {
 		assert.NotContains(t, logged, encoded)
 	}
 }
+
+// The body of a message received stays out of the log at every level: the answer to
+// OpenSecureChannel carries the server nonce the keys of the channel are derived from.
+func TestMessageCodec_receiveLogsNoBody(t *testing.T) {
+	t.Skip("fails until the fix lands: the codec logs the body of every message received at debug level")
+	output := &lockedBuffer{}
+	log := zerolog.New(output).Level(zerolog.TraceLevel)
+	transportInstance := test.NewTransportInstance(test.NewTransport(), options.WithCustomLogger(zerolog.Nop()), test.WithSimulatedLatency(0))
+	codec := NewMessageCodec(transportInstance, options.WithCustomLogger(log))
+	require.NoError(t, transportInstance.Connect(t.Context()))
+
+	body := []byte("not-in-the-log-0123456789")
+	message := readWriteModel.NewOpcuaAPU(readWriteModel.NewOpcuaMessageResponse(
+		readWriteModel.ChunkType_FINAL,
+		readWriteModel.NewSecurityHeader(1, 2),
+		readWriteModel.NewBinaryPayload(readWriteModel.NewSequenceHeader(3, 3), body),
+	))
+	wire, err := message.Serialize()
+	require.NoError(t, err)
+	transportInstance.FillReadBuffer(wire)
+
+	received, err := codec.Receive(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, received)
+
+	logged := output.String()
+	for _, encoded := range []string{string(body), base64.StdEncoding.EncodeToString(body), hex.EncodeToString(body)} {
+		assert.NotContains(t, logged, encoded)
+	}
+}
