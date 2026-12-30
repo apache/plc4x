@@ -601,6 +601,11 @@ public class ModbusTcpConnection extends PollingSubscriptionConnectionBase<Modbu
     }
 
     private PlcResponseCode getErrorCode(ModbusPDUError errorResponse) {
+        if (errorResponse.getExceptionCode() == null) {
+            // An exception code ModbusErrorCode does not define parses to none at all.
+            LOGGER.warn("Device returned a Modbus exception frame with an unrecognized exception code; mapping to REMOTE_ERROR");
+            return PlcResponseCode.REMOTE_ERROR;
+        }
         return switch (errorResponse.getExceptionCode()) {
             case ILLEGAL_FUNCTION -> PlcResponseCode.UNSUPPORTED;
             case ILLEGAL_DATA_ADDRESS -> PlcResponseCode.INVALID_ADDRESS;

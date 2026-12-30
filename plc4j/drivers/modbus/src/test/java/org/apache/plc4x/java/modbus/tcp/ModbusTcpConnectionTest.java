@@ -180,6 +180,9 @@ class ModbusTcpConnectionTest {
         Method method = ModbusTcpConnection.class.getDeclaredMethod("getErrorCode", ModbusPDUError.class);
         method.setAccessible(true);
 
+        // An exception code the driver does not know parses to none; it used to throw here.
+        assertEquals(PlcResponseCode.REMOTE_ERROR, method.invoke(connection, new ModbusPDUError(null)));
+
         assertEquals(PlcResponseCode.UNSUPPORTED, method.invoke(connection,
             new ModbusPDUError(ModbusErrorCode.ILLEGAL_FUNCTION)));
         assertEquals(PlcResponseCode.INVALID_ADDRESS, method.invoke(connection,

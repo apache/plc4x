@@ -53,6 +53,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j Modbus: an exception response with an exception code
+  the driver does not know failed with a NullPointerException
+  (RTU and ASCII: in the checksum check; TCP: mapping the code)
+  and the request got no answer. The RTU and ASCII checksums are
+  now checked over the received bytes, and the request gets a
+  REMOTE_ERROR response.
+
 - plc4go ADS: a cyclic subscription was sent to the device as
   an on-change notification, so values came only when they
   changed instead of every interval. As in plc4j, a cyclic

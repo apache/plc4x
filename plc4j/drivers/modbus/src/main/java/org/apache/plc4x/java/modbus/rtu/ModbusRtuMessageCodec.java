@@ -21,6 +21,7 @@ package org.apache.plc4x.java.modbus.rtu;
 import org.apache.plc4x.java.modbus.readwrite.DriverType;
 import org.apache.plc4x.java.modbus.readwrite.ModbusADU;
 import org.apache.plc4x.java.modbus.readwrite.ModbusRtuADU;
+import org.apache.plc4x.java.modbus.readwrite.utils.StaticHelper;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased;
 import org.apache.plc4x.java.spi.drivers.MessageCodecBase;
@@ -158,8 +159,11 @@ public class ModbusRtuMessageCodec extends MessageCodecBase<ModbusRtuADU> {
                 byte[] frame = getTransportInstance().peekReadableBytes(expectedSize);
                 ModbusRtuADU message;
                 try {
-                    message = parseMessage(createReadBuffer(frame));
-                } catch (BufferException e) {
+                    message = parseFrame(frame);
+                } catch (BufferException | RuntimeException e) {
+                    // An unchecked failure out of the generated parser is a frame it could not
+                    // read like any other. Left to escape, it would leave the frame where it is,
+                    // and the next cycle would fail on it again.
                     skipOneByte("frame failed validation: " + e.getMessage());
                     continue;
                 }
@@ -170,6 +174,24 @@ public class ModbusRtuMessageCodec extends MessageCodecBase<ModbusRtuADU> {
         } catch (TransportException e) {
             throw new MessageCodecException("Failed to receive Modbus RTU message", e);
         }
+    }
+
+    /**
+     * Parses one framed response. An exception response with a code the driver does not know is
+     * the one frame the generated parser cannot check: its CRC is computed by serializing the
+     * parsed PDU again, and the unknown code parses to nothing that can be serialized. So its CRC
+     * is checked over the bytes as they arrived, and the request it answers still gets an error
+     * response rather than nothing.
+     */
+    private ModbusRtuADU parseFrame(byte[] frame) throws BufferException {
+        if (frame.length == EXCEPTION_RESPONSE_SIZE && StaticHelper.isUnknownExceptionResponse(frame[1], frame[2])) {
+            int crc = ((frame[3] & 0xFF) << 8) | (frame[4] & 0xFF);
+            if (crc != StaticHelper.rtuCrc(frame, 3)) {
+                throw new BufferException("CRC mismatch in an exception response");
+            }
+            return new ModbusRtuADU((short) (frame[0] & 0xFF), StaticHelper.parseExceptionResponse(frame[1], frame[2]));
+        }
+        return parseMessage(createReadBuffer(frame));
     }
 
     private void skipOneByte(String reason) throws TransportException {

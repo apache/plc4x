@@ -21,6 +21,7 @@ package org.apache.plc4x.java.modbus.ascii;
 import org.apache.plc4x.java.modbus.readwrite.DriverType;
 import org.apache.plc4x.java.modbus.readwrite.ModbusADU;
 import org.apache.plc4x.java.modbus.readwrite.ModbusAsciiADU;
+import org.apache.plc4x.java.modbus.readwrite.utils.StaticHelper;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased;
 import org.apache.plc4x.java.spi.buffers.bytebased.WriteBufferByteBased;
@@ -149,6 +150,18 @@ public class ModbusAsciiMessageCodec extends MessageCodecBase<ModbusAsciiADU> {
                 throw new BufferException("Invalid hex character in Modbus ASCII frame at position " + (hexStart + i * 2));
             }
             binaryData[i] = (byte) ((hi << 4) | lo);
+        }
+
+        // An exception response with a code the driver does not know parses to a PDU that cannot
+        // be serialized again, which is how the generated parser computes the LRC it checks. So
+        // that frame's LRC is checked over the bytes as they arrived, and the request it answers
+        // still gets an error response rather than nothing.
+        if (binaryData.length == 4 && StaticHelper.isUnknownExceptionResponse(binaryData[1], binaryData[2])) {
+            if ((binaryData[3] & 0xFF) != StaticHelper.asciiLrc(binaryData, 3)) {
+                throw new BufferException("LRC mismatch in an exception response");
+            }
+            return new ModbusAsciiADU((short) (binaryData[0] & 0xFF),
+                StaticHelper.parseExceptionResponse(binaryData[1], binaryData[2]));
         }
 
         // Parse the binary ADU

@@ -18,9 +18,11 @@
  */
 package org.apache.plc4x.java.modbus.readwrite.utils;
 
+import org.apache.plc4x.java.modbus.readwrite.ModbusErrorCode;
 import org.apache.plc4x.java.modbus.readwrite.ModbusPDU;
 import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
+import org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased;
 import org.apache.plc4x.java.spi.buffers.bytebased.WriteBufferByteBased;
 
 public class StaticHelper {
@@ -39,7 +41,15 @@ public class StaticHelper {
             throw new RuntimeException(e);
         }
         final byte[] bytes = writeBufferByteBased.getBytes();
+        return asciiLrc(bytes, bytes.length);
+    }
 
+    /**
+     * The LRC of the first {@code length} bytes, as {@link #asciiLrcCheck} computes it for a
+     * parsed PDU. For a frame whose PDU cannot be serialized again as it arrived, such as an
+     * exception response with a code the driver does not know.
+     */
+    public static short asciiLrc(byte[] bytes, int length) {
         // A procedure for generating an LRC is:
         // 1. Add all bytes in the message, (byte) excluding the starting 'colon' and ending
         //    CRLF. Add them into an 8-bit tag, (byte) so that carries will be discarded.
@@ -49,8 +59,8 @@ public class StaticHelper {
         // 4. Convert the 8 bit checksum into it's 16 bit (2 char) hex representation.
         //    (Handled in the transport layer)
         short lrc = 0;
-        for (byte aByte : bytes) {
-            lrc = (short) (lrc + aByte);
+        for (int i = 0; i < length; i++) {
+            lrc = (short) (lrc + bytes[i]);
         }
         lrc = (short) -lrc;
         return (short) (lrc & 0xFF);
@@ -70,16 +80,47 @@ public class StaticHelper {
             throw new RuntimeException(e);
         }
         final byte[] bytes = writeBufferByteBased.getBytes();
+        return rtuCrc(bytes, bytes.length);
+    }
 
+    /**
+     * The CRC of the first {@code length} bytes, as {@link #rtuCrcCheck} computes it for a parsed
+     * PDU. For a frame whose PDU cannot be serialized again as it arrived, such as an exception
+     * response with a code the driver does not know.
+     */
+    public static int rtuCrc(byte[] bytes, int length) {
         byte uchCRCHi = (byte) 0xFF;
         byte uchCRCLo = (byte) 0xFF;
         int uIndex;
-        for (byte aByte : bytes) {
-            uIndex = (uchCRCHi ^ aByte) & 0xFF;
+        for (int i = 0; i < length; i++) {
+            uIndex = (uchCRCHi ^ bytes[i]) & 0xFF;
             uchCRCHi = (byte) (uchCRCLo ^ auchCRCHi[uIndex]);
             uchCRCLo = auchCRCLo[uIndex];
         }
         return (((((int) uchCRCHi) << 8) & 0xFFFF) | ((int) uchCRCLo) & 0x00FF);
+    }
+
+    /**
+     * Whether a function byte and the byte after it are an exception response whose exception
+     * code {@link ModbusErrorCode} does not define. Such a PDU parses with a {@code null} code,
+     * which cannot be serialized again, so the checksum of the frame carrying it has to be
+     * computed over the bytes as they arrived ({@link #rtuCrc}, {@link #asciiLrc}) and the PDU
+     * parsed on its own ({@link #parseExceptionResponse}).
+     */
+    public static boolean isUnknownExceptionResponse(byte functionByte, byte exceptionCodeByte) {
+        return (functionByte & 0x80) != 0 && !ModbusErrorCode.isDefined((short) (exceptionCodeByte & 0xFF));
+    }
+
+    /**
+     * Parses the two bytes of an exception response PDU. The result keeps the function code that
+     * failed; its exception code is {@code null} when the driver does not know it.
+     */
+    public static ModbusPDU parseExceptionResponse(byte functionByte, byte exceptionCodeByte) throws BufferException {
+        return ModbusPDU.staticParse(new ReadBufferByteBased(new byte[]{functionByte, exceptionCodeByte},
+            WithOption.WithUnsignedIntegerEncoding("unsigned-binary"),
+            WithOption.WithSignedIntegerEncoding("twos-complement"),
+            WithOption.WithFloatEncoding("IEEE754"),
+            WithOption.WithStringEncoding("UTF8")), true);
     }
 
     static final byte[] auchCRCHi = {

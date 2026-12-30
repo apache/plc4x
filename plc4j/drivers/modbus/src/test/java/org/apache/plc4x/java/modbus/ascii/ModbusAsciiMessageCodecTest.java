@@ -103,4 +103,29 @@ class ModbusAsciiMessageCodecTest {
         assertEquals(-1, method.invoke(codec, new byte[9], stillPlausible.length),
             "a frame that could still be completed must be waited for");
     }
+
+    /**
+     * An exception code the driver does not know parses to no code at all, and the LRC check used
+     * to serialize that again and fail with a NullPointerException, so the request it answered got
+     * nothing.
+     */
+    @SuppressWarnings("unchecked")
+    @Test
+    void anExceptionResponseWithAnUnknownCodeIsParsedAsAnError() throws Exception {
+        ModbusAsciiMessageCodec codec = new ModbusAsciiMessageCodec(mock(TransportInstance.class), mock(Consumer.class));
+
+        // Unit 1, Read Holding Registers (0x03) failed with exception code 0x09; LRC 0x73.
+        byte[] frame = ":01830973\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        ModbusAsciiADU adu = codec.parseMessage(new org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased(frame));
+
+        assertEquals(1, adu.getAddress());
+        org.apache.plc4x.java.modbus.readwrite.ModbusPDUError error =
+            assertInstanceOf(org.apache.plc4x.java.modbus.readwrite.ModbusPDUError.class, adu.getPdu());
+        assertEquals(0x03, error.getFunctionFlag(), "the function code that failed is kept");
+        assertNull(error.getExceptionCode());
+
+        byte[] badLrc = ":01830900\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        assertThrows(org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException.class,
+            () -> codec.parseMessage(new org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased(badLrc)));
+    }
 }

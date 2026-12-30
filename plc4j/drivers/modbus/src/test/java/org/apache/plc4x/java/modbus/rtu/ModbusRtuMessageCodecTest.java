@@ -240,6 +240,46 @@ class ModbusRtuMessageCodecTest {
         assertEquals(5, received.get(1).getAddress());
     }
 
+    /**
+     * An exception code the driver does not know parses to no code at all, and the CRC check used
+     * to serialize that again and fail with a NullPointerException: the frame stayed where it was,
+     * and the request it answered got nothing.
+     */
+    @Test
+    void anExceptionResponseWithAnUnknownCodeIsDeliveredAsAnError() throws Exception {
+        ScriptedTransport transport = new ScriptedTransport();
+        List<ModbusRtuADU> received = new ArrayList<>();
+        ModbusRtuMessageCodec codec = new ModbusRtuMessageCodec(transport, received::add);
+
+        // Unit 1, Read Holding Registers (0x03) failed with exception code 0x09, CRC 81 36.
+        byte[] unknownCode = {0x01, (byte) 0x83, 0x09, (byte) 0x81, 0x36};
+        transport.deliver(concat(unknownCode, readResponseFrame(2, new byte[]{0x33, 0x44})));
+        codec.processIncomingData();
+
+        assertEquals(2, received.size(), "the exception response and the frame after it are both delivered");
+        assertEquals(1, received.get(0).getAddress());
+        ModbusPDUError error = assertInstanceOf(ModbusPDUError.class, received.get(0).getPdu());
+        assertTrue(error.getErrorFlag());
+        assertEquals(0x03, error.getFunctionFlag(), "the function code that failed is kept");
+        assertNull(error.getExceptionCode(), "a code the driver does not know has no constant");
+        assertEquals(2, received.get(1).getAddress());
+        assertEquals(0, transport.getNumBytesAvailable());
+    }
+
+    @Test
+    void anExceptionResponseWithAnUnknownCodeAndAWrongCrcIsSkipped() throws Exception {
+        ScriptedTransport transport = new ScriptedTransport();
+        List<ModbusRtuADU> received = new ArrayList<>();
+        ModbusRtuMessageCodec codec = new ModbusRtuMessageCodec(transport, received::add);
+
+        byte[] badCrc = {0x01, (byte) 0x83, 0x09, 0x00, 0x00};
+        transport.deliver(concat(badCrc, readResponseFrame(2, new byte[]{0x33, 0x44})));
+        codec.processIncomingData();
+
+        assertEquals(1, received.size(), "only the frame with a valid CRC is delivered");
+        assertEquals(2, received.get(0).getAddress());
+    }
+
     @Test
     void fileRecordResponseIsFramedCorrectly() throws Exception {
         // fc 0x14 (read file record) responses carry byteCount as the third
