@@ -535,6 +535,12 @@ Bug Fixes
   broken mspec built (and silently lost the rest of a line). It
   now fails with every syntax error of the file, each with file,
   line and column, also for expressions inside the mspec.
+- plc4j OPM: reading a whole entity (PlcEntityManager.read(),
+  connect(), and a non-getter method of a connected entity) failed
+  at the first tag the device rejected with "Unexpected error
+  during processing", after marking it as fetched. It now fills
+  and caches only the tags answered OK and throws one
+  OPMException naming every rejected tag with its response code.
 
 ==============================================================
 Apache PLC4X 1.0.0

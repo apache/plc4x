@@ -25,6 +25,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.plc4x.java.api.PlcConnection;
 import org.apache.plc4x.java.api.PlcConnectionFactory;
 import org.apache.plc4x.java.api.exceptions.PlcConnectionException;
+import org.apache.plc4x.java.api.exceptions.PlcInvalidTagException;
 import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.api.messages.*;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
@@ -71,6 +72,7 @@ public class PlcEntityInterceptor {
     private static final Configuration CONF = new SystemConfiguration();
     private static final long READ_TIMEOUT = CONF.getLong("org.apache.plc4x.java.opm.entity_manager.read_timeout", 1_000);
 
+    private static final String READ_REJECTED_MESSAGE = "Unable to read specified tag '%s', response code was '%s'";
     private static final String WRITE_REJECTED_MESSAGE = "Unable to write specified tag '%s', response code was '%s'";
 
     private PlcEntityInterceptor() {
@@ -224,6 +226,7 @@ public class PlcEntityInterceptor {
                 OpmUtils.getOrResolveAddress(registry, field.getAnnotation(PlcTag.class).value());
             }
         }
+        List<String> rejected = new ArrayList<>();
         try (PlcConnection connection = connectionFactory.getConnection(address)) {
             // Catch the exception, if no reader present (see below)
             // Build the query
@@ -245,23 +248,49 @@ public class PlcEntityInterceptor {
 
             PlcReadResponse response = getPlcReadResponse(request);
 
-            // Fill all requested tags
-            for (String fieldName : response.getTagNames()) {
-                // Fill into Cache
-                lastFetched.put(fieldName, Instant.now());
-
-                LOGGER.trace("Value for tag {}  is {}", fieldName, response.getObject(fieldName));
-                String clazzFieldName = StringUtils.substringAfterLast(fieldName, ".");
+            // Only a tag the device answered OK is filled and counts as fetched. A tag without a
+            // response code (missing from the response) was not answered either.
+            for (String tagName : request.getTagNames()) {
+                PlcResponseCode responseCode = getResponseCode(response, tagName);
+                if (responseCode == null) {
+                    rejected.add(String.format("Unable to read specified tag '%s', the response has no response code for it", tagName));
+                    continue;
+                }
+                if (responseCode != PlcResponseCode.OK) {
+                    rejected.add(String.format(READ_REJECTED_MESSAGE, tagName, responseCode));
+                    continue;
+                }
+                LOGGER.trace("Value for tag {}  is {}", tagName, response.getObject(tagName));
+                String clazzFieldName = StringUtils.substringAfterLast(tagName, ".");
                 try {
-                    setField(entityClass, proxy, response, clazzFieldName, fieldName);
+                    setField(entityClass, proxy, response, clazzFieldName, tagName);
                 } catch (NoSuchFieldException | IllegalAccessException e) {
                     throw new PlcRuntimeException(e);
                 }
+                // Fill into Cache
+                lastFetched.put(tagName, Instant.now());
             }
         } catch (PlcConnectionException e) {
             throw new OPMException("Problem during processing", e);
         } catch (Exception e) {
             throw new OPMException("Unexpected error during processing", e);
+        }
+        // Thrown after all tags were looked at, so the ones the device answered are filled and
+        // cached, and outside the try, so it is not wrapped as an unexpected error.
+        if (!rejected.isEmpty()) {
+            throw new OPMException(String.join("; ", rejected));
+        }
+    }
+
+    /**
+     * The response code of a tag, or null if the response has none for it (a read response
+     * throws for a tag it does not contain).
+     */
+    private static PlcResponseCode getResponseCode(PlcReadResponse response, String tagName) {
+        try {
+            return response.getResponseCode(tagName);
+        } catch (PlcInvalidTagException e) {
+            return null;
         }
     }
 
@@ -579,7 +608,7 @@ public class PlcEntityInterceptor {
     static Object getTyped(Class<?> clazz, Type genericType, PlcReadResponse response, String sourceFieldName) {
         LOGGER.debug("getTyped clazz: {}, response: {}, tagName: {}", clazz, response, sourceFieldName);
         if (response.getResponseCode(sourceFieldName) != PlcResponseCode.OK) {
-            throw new PlcRuntimeException(String.format("Unable to read specified tag '%s', response code was '%s'",
+            throw new PlcRuntimeException(String.format(READ_REJECTED_MESSAGE,
                 sourceFieldName, response.getResponseCode(sourceFieldName)));
         }
         // A tag reading several values (e.g. "input-register:1:UINT[2]") has to be assigned to an
