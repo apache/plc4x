@@ -1,0 +1,110 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package knxnetip
+
+import (
+	"bytes"
+	"context"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/transports"
+	"github.com/apache/plc4x/plc4go/spi/transports/udp"
+)
+
+func TestParseFromOptions_defaults(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+	assert.Equal(t, DefaultConfiguration(), configuration)
+	assert.Equal(t, uint8(3), configuration.groupAddressNumLevels)
+	assert.Equal(t, driverModel.KnxLayer_TUNNEL_LINK_LAYER, configuration.connectionType)
+	assert.Equal(t, 10*time.Second, configuration.requestTimeout)
+	assert.False(t, configuration.natMode)
+	assert.Nil(t, configuration.buildingKey)
+}
+
+func TestParseFromOptions_everyOption(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"group-address-num-levels": {"2"},
+		"connection-type":          {"busmonitor"},
+		"request-timeout-ms":       {"2500"},
+		"nat-mode":                 {"true"},
+		"buildingKey":              {"0a0b0c0d"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, uint8(2), configuration.groupAddressNumLevels)
+	assert.Equal(t, driverModel.KnxLayer_TUNNEL_BUSMONITOR, configuration.connectionType)
+	assert.Equal(t, 2500*time.Millisecond, configuration.requestTimeout)
+	assert.True(t, configuration.natMode)
+	assert.Equal(t, []byte{0x0a, 0x0b, 0x0c, 0x0d}, configuration.buildingKey)
+}
+
+// A value an option does not take used to be logged (or not even that) and replaced by the default,
+// so the connection ran with a setting nobody asked for. plc4j refuses all of these.
+func TestParseFromOptions_refusesWhatAnOptionDoesNotTake(t *testing.T) {
+	for name, options := range map[string]map[string][]string{
+		"group-address-num-levels not a number": {"group-address-num-levels": {"three"}},
+		"group-address-num-levels 0":            {"group-address-num-levels": {"0"}},
+		"group-address-num-levels 4":            {"group-address-num-levels": {"4"}},
+		"connection-type unknown":               {"connection-type": {"nonsense"}},
+		"request-timeout-ms not a number":       {"request-timeout-ms": {"soon"}},
+		"request-timeout-ms 0":                  {"request-timeout-ms": {"0"}},
+		"nat-mode not a boolean":                {"nat-mode": {"maybe"}},
+		"buildingKey not hex":                   {"buildingKey": {"secret"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseFromOptions(zerolog.Nop(), options)
+			require.Error(t, err)
+			for key := range options {
+				assert.Contains(t, err.Error(), key)
+			}
+		})
+	}
+}
+
+func TestParseFromOptions_reportsAnOptionNothingReads(t *testing.T) {
+	var logged bytes.Buffer
+	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"knxproj-file-path": {"/tmp/x.knxproj"},
+		"traceEnabled":      {"true"},
+		"buildingKey":       {"0a0b0c0d"},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, logged.String(), "knxproj-file-path")
+	assert.NotContains(t, logged.String(), "traceEnabled")
+	assert.NotContains(t, logged.String(), "buildingKey")
+}
+
+// The driver refuses a connection string with a bad option before it opens anything.
+func TestDriver_GetConnection_refusesABadOption(t *testing.T) {
+	driver := NewDriver()
+	transportUrl := url.URL{Scheme: "udp", Host: "127.0.0.1:3671"}
+	_, err := driver.GetConnection(context.Background(), transportUrl,
+		map[string]transports.Transport{"udp": udp.NewTransport()},
+		map[string][]string{"request-timeout-ms": {"soon"}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "request-timeout-ms")
+}

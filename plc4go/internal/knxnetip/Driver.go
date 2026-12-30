@@ -66,6 +66,11 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	if !ok {
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
+	// Refuse a connection string whose options do not parse, and report the ones nothing reads, before
+	// anything is opened.
+	if _, err := ParseFromOptions(connectionLog, driverOptions); err != nil {
+		return nil, errors.Wrap(err, "invalid connection options")
+	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
 	driverOptions["defaultUdpPort"] = []string{"3671"}
 	// Have the transport create a new transport-instance.

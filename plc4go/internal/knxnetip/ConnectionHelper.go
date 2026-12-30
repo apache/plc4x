@@ -26,8 +26,6 @@ import (
 	"net"
 	"runtime/debug"
 	"slices"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -253,66 +251,40 @@ func (m *Connection) resetConnection() {
 	m.log.Warn().Msg("Reset connection")
 }
 
+// configuration is what the connection string says about this connection (Configuration.go).
+//
+// It is read from the options on every call rather than kept: NewConnection's signature takes the
+// options, and the tests build connections without it and change their options after.
+func (m *Connection) configuration() Configuration {
+	return configurationOf(m.options)
+}
+
+// getGroupAddressNumLevels evaluates the "group-address-num-levels" connection option.
+// (Java: KnxNetIpConfiguration#groupAddressNumLevels)
 func (m *Connection) getGroupAddressNumLevels() uint8 {
-	if val, ok := m.options["group-address-num-levels"]; ok {
-		groupAddressNumLevels, err := strconv.ParseUint(val[0], 10, 8)
-		if err == nil {
-			return uint8(groupAddressNumLevels)
-		}
-	}
-	// TODO: document magic number
-	return 3
+	return m.configuration().groupAddressNumLevels
 }
 
 // getTunnelConnectionType evaluates the "connection-type" connection option and
 // maps it to the KnxLayer used in the ConnectionRequest.
 // (Java: KnxNetIpConfiguration#connectionType)
 func (m *Connection) getTunnelConnectionType() driverModel.KnxLayer {
-	if val, ok := m.options["connection-type"]; ok && len(val) > 0 {
-		switch strings.ToUpper(strings.TrimSpace(val[0])) {
-		case "LINK_LAYER", "TUNNEL_LINK_LAYER":
-			return driverModel.KnxLayer_TUNNEL_LINK_LAYER
-		case "RAW", "TUNNEL_RAW":
-			return driverModel.KnxLayer_TUNNEL_RAW
-		case "BUSMONITOR", "TUNNEL_BUSMONITOR":
-			return driverModel.KnxLayer_TUNNEL_BUSMONITOR
-		default:
-			m.log.Warn().Str("connection-type", val[0]).Msg("Invalid value for connection-type, falling back to LINK_LAYER")
-		}
-	}
-	return driverModel.KnxLayer_TUNNEL_LINK_LAYER
+	return m.configuration().connectionType
 }
 
 // getRequestTimeout evaluates the "request-timeout-ms" connection option (in
 // milliseconds) which limits how long we wait for a gateway reply.
 // (Java: KnxNetIpConfiguration#requestTimeout)
 func (m *Connection) getRequestTimeout() time.Duration {
-	if val, ok := m.options["request-timeout-ms"]; ok && len(val) > 0 {
-		requestTimeout, err := strconv.ParseUint(val[0], 10, 32)
-		if err == nil && requestTimeout > 0 {
-			return time.Duration(requestTimeout) * time.Millisecond
-		}
-		m.log.Warn().Str("request-timeout-ms", val[0]).Msg("Invalid value for request-timeout-ms, falling back to the default")
-	}
-	return defaultRequestTimeout
+	return m.configuration().requestTimeout
 }
 
 // getNatMode evaluates the "nat-mode" connection option (KNX Standard 3/8/2 §5.2.3).
 // When enabled, client HPAI endpoints carry 0.0.0.0:0 so the gateway routes replies
 // to the UDP source endpoint of incoming datagrams rather than the client's local
-// address behind NAT. When specified multiple times, the last value wins.
+// address behind NAT.
 func (m *Connection) getNatMode() bool {
-	if val, ok := m.options["nat-mode"]; ok && len(val) > 0 {
-		raw := val[len(val)-1]
-		natMode, err := strconv.ParseBool(strings.TrimSpace(raw))
-		if err == nil {
-			return natMode
-		}
-		if m.natModeWarned.CompareAndSwap(false, true) {
-			m.log.Warn().Str("nat-mode", raw).Msg("Invalid value for nat-mode, falling back to false")
-		}
-	}
-	return false
+	return m.configuration().natMode
 }
 
 // clientEndpoint returns the IPv4 address and UDP port to embed in client HPAI fields

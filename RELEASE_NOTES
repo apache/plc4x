@@ -1274,6 +1274,16 @@ Bug Fixes
   (connection-type=raw) failed the connection before. An unknown
   value is refused with a message that names the allowed ones.
 
+- plc4go KNXnet/IP: a connection option with a value it does not
+  take fails the connection, as in plc4j, before anything is
+  opened: group-address-num-levels other than 1, 2 or 3,
+  connection-type other than LINK_LAYER, RAW or BUSMONITOR,
+  request-timeout-ms that is not a number from 1, nat-mode that is
+  not a boolean, and buildingKey that is not hex. Before, the
+  default was used instead (with a warning for some of them), so
+  the connection ran with a setting nobody asked for. An option the
+  driver does not know is now reported with a warning.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

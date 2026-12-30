@@ -22,7 +22,6 @@ package knxnetip
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"fmt"
 	"runtime/debug"
 	"strconv"
@@ -249,7 +248,6 @@ type Connection struct {
 	channelInvalid    atomic.Bool
 	keepaliveFailures atomic.Int32
 	sessionGen        atomic.Uint64
-	natModeWarned     atomic.Bool
 }
 
 var (
@@ -321,12 +319,7 @@ func NewConnection(transportInstance transports.TransportInstance, connectionOpt
 		}
 	}
 	// If a building key was provided, save that in a dedicated variable
-	if buildingKey, ok := connectionOptions["buildingKey"]; ok {
-		bc, err := hex.DecodeString(buildingKey[0])
-		if err == nil {
-			connection.buildingKey = bc
-		}
-	}
+	connection.buildingKey = configurationOf(connectionOptions).buildingKey
 	connection.messageCodec = NewMessageCodec(transportInstance, connection.interceptIncomingMessage, _options...)
 	return connection
 }
