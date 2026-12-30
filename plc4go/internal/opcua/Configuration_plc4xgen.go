@@ -123,6 +123,10 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		return err
 	}
 
+	if err := writeBuffer.WriteUint32("minChannelLifetime", 32, d.MinChannelLifetime); err != nil {
+		return err
+	}
+
 	if err := writeBuffer.WriteString("keyStoreFile", uint32(len(d.KeyStoreFile)*8), d.KeyStoreFile, utils.WithEncoding("UTF-8")); err != nil {
 		return err
 	}

@@ -80,7 +80,8 @@ func TestParseFromOptions_securityPolicyAndMessageSecurity(t *testing.T) {
 	}
 }
 
-// channel-lifetime-ms is the lifetime asked for, by default the one of plc4j; 0 is refused.
+// channel-lifetime-ms is the lifetime asked for, min-channel-lifetime-ms the shortest one taken from
+// the server, both by default those of plc4j; 0 is refused.
 func TestParseFromOptions_channelLifetime(t *testing.T) {
 	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
 	require.NoError(t, err)
@@ -92,6 +93,13 @@ func TestParseFromOptions_channelLifetime(t *testing.T) {
 	assert.Error(t, err)
 	_, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"channel-lifetime-ms": {"4294967296"}})
 	assert.Error(t, err)
+
+	configuration, err = ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+	assert.Equal(t, uint32(5000), configuration.MinChannelLifetime, "plc4j's default")
+	configuration, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"min-channel-lifetime-ms": {"1000"}})
+	require.NoError(t, err)
+	assert.Equal(t, uint32(1000), configuration.MinChannelLifetime)
 }
 
 func pemBlock(blockType string, bytes []byte) []byte {

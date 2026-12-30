@@ -77,6 +77,8 @@ var (
 	PRODUCT_URI                 = readWriteModel.NewPascalString(new("urn:apache:plc4x:client"))
 	APPLICATION_TEXT            = readWriteModel.NewPascalString(new("OPCUA client for the Apache PLC4X:PLC4J project"))
 	DEFAULT_CONNECTION_LIFETIME = uint32(3600000) // ms, as plc4j's channel-lifetime-ms
+	// DEFAULT_MIN_CONNECTION_LIFETIME is plc4j's min-channel-lifetime-ms.
+	DEFAULT_MIN_CONNECTION_LIFETIME = uint32(5000)
 )
 
 //go:generate go tool plc4xGenerator -type=SecureChannel
@@ -1105,11 +1107,19 @@ func (s *SecureChannel) keepAlive() {
 	return
 }
 
-// adoptLifetime takes the lifetime the server gave the channel; a lifetime of 0 keeps the one asked for.
+// adoptLifetime takes the lifetime the server gave the channel; a lifetime of 0 keeps the one asked
+// for. One shorter than min-channel-lifetime-ms is raised to it, as in plc4j: the channel is renewed
+// after three quarters of its lifetime, and a server must not have it renewed over and over.
 func (s *SecureChannel) adoptLifetime(lifetime uint32) {
-	if lifetime > 0 {
-		s.lifetime.Store(lifetime)
+	if lifetime == 0 {
+		return
 	}
+	if minimum := s.configuration.MinChannelLifetime; lifetime < minimum {
+		s.log.Warn().Uint32("lifetime", lifetime).Uint32("minChannelLifetime", minimum).
+			Msg("the server gave the secure channel a lifetime shorter than min-channel-lifetime-ms; it is renewed as if it had that one")
+		lifetime = minimum
+	}
+	s.lifetime.Store(lifetime)
 }
 
 // stopKeepAlive ends the keepalive goroutine, if one runs, and waits for it.

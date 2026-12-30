@@ -190,10 +190,9 @@ var comparedDrivers = map[string]comparedDriver{
 			"browse-max-depth":               "plc4go's opcua has no browser",
 			"subscription-queue-size":        "plc4go's opcua subscriber does not set a server-side queue depth",
 			// Timings plc4go fixes rather than configures.
-			"min-channel-lifetime-ms": "no configurable lifetime here, so no floor to put under it",
-			"session-timeout-ms":      "plc4go's session timeout is not configurable",
-			"handshake-timeout-ms":    "plc4go does not bound the open-channel/create-session/close steps separately",
-			"request-timeout-ms":      "plc4go's opcua read/write/subscribe calls have no configurable timeout",
+			"session-timeout-ms":   "plc4go's session timeout is not configurable",
+			"handshake-timeout-ms": "plc4go does not bound the open-channel/create-session/close steps separately",
+			"request-timeout-ms":   "plc4go's opcua read/write/subscribe calls have no configurable timeout",
 			// Endpoint overrides for a server that advertises something other than the address it
 			// was reached on.
 			"endpoint-host": "plc4go builds the endpoint from the connection URL and cannot be told a different host",

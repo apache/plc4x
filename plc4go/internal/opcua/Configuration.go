@@ -59,6 +59,9 @@ type Configuration struct {
 	// ChannelLifetime (channel-lifetime-ms) is the lifetime of the secure channel the driver asks
 	// for, in ms; the channel is renewed before the one the server gives it ends.
 	ChannelLifetime uint32
+	// MinChannelLifetime (min-channel-lifetime-ms) is the shortest channel lifetime the driver
+	// takes from the server, in ms: one below it is raised to it, so the renewals stay apart.
+	MinChannelLifetime uint32
 	// KeyStoreFile (tls.keystore) is a PEM file with the client certificate, the certificates that
 	// issued it, and its RSA private key, unencrypted. plc4j's PKCS#12 and JKS stores are not read.
 	KeyStoreFile string
@@ -114,14 +117,15 @@ type Configuration struct {
 // Keys are lower-case; lookup lower-cases the option, which keeps the case-insensitive matching
 // this driver has always had.
 var fieldForOption = map[string]string{
-	"discovery":             "Discovery",
-	"username":              "Username",
-	"password":              "Password",
-	"security-policy":       "SecurityPolicy",
-	"message-security":      "MessageSecurity",
-	"channel-lifetime-ms":   "ChannelLifetime",
-	"tls.keystore":          "KeyStoreFile",
-	"tls.keystore-password": "KeyStorePassword",
+	"discovery":               "Discovery",
+	"username":                "Username",
+	"password":                "Password",
+	"security-policy":         "SecurityPolicy",
+	"message-security":        "MessageSecurity",
+	"channel-lifetime-ms":     "ChannelLifetime",
+	"min-channel-lifetime-ms": "MinChannelLifetime",
+	"tls.keystore":            "KeyStoreFile",
+	"tls.keystore-password":   "KeyStorePassword",
 	// No PLC4J counterpart: this binding generates its certificate into a directory rather than
 	// taking a key store, so the name is this binding's own - in the shared spelling.
 	"cert-directory":                     "CertDirectory",
@@ -421,9 +425,10 @@ func writeKeyStore(file string, ckp *CertificateKeyPair) error {
 
 func createDefaultConfiguration() Configuration {
 	return Configuration{
-		SecurityPolicy:  "None",
-		Verify:          true,
-		ChannelLifetime: DEFAULT_CONNECTION_LIFETIME,
+		SecurityPolicy:     "None",
+		Verify:             true,
+		ChannelLifetime:    DEFAULT_CONNECTION_LIFETIME,
+		MinChannelLifetime: DEFAULT_MIN_CONNECTION_LIFETIME,
 	}
 }
 

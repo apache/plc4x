@@ -599,6 +599,7 @@ func TestConnection_renewsTheChannel(t *testing.T) {
 	peer := newOpcuaPeer(t)
 	peer.lifetime = 400
 	connection, _, _ := newPeerConnection(t, peer)
+	connection.channel.configuration.MinChannelLifetime = 100
 	require.NoError(t, connection.Connect(ctx))
 	peer.lock.Lock()
 	peer.values["Int32"] = readWriteModel.NewVariantInt32(false, false, nil, nil, nil, []int32{7})
@@ -627,5 +628,21 @@ func TestConnection_connect_failsOnAnErrorMessage(t *testing.T) {
 	assert.Contains(t, err.Error(), "no certificate for provided thumbprint")
 	assert.Less(t, time.Since(start), 3*time.Second, "the connect does not run into its timeout")
 	assert.Eventually(t, func() bool { return !connection.messageCodec.IsRunning() }, 3*time.Second, 10*time.Millisecond, "the codec is stopped")
+	require.NoError(t, connection.Close())
+}
+
+// A lifetime the server gives that is shorter than min-channel-lifetime-ms is raised to it, as in
+// plc4j: the channel is not renewed over and over.
+func TestConnection_raisesAShortChannelLifetime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer := newOpcuaPeer(t)
+	peer.lifetime = 1
+	connection, _, _ := newPeerConnection(t, peer)
+	require.Equal(t, DEFAULT_MIN_CONNECTION_LIFETIME, connection.channel.configuration.MinChannelLifetime)
+	require.NoError(t, connection.Connect(ctx))
+	time.Sleep(300 * time.Millisecond)
+	assert.NotContains(t, peer.saw(), "RenewSecureChannel")
+	assert.Equal(t, DEFAULT_MIN_CONNECTION_LIFETIME, connection.channel.lifetime.Load())
 	require.NoError(t, connection.Close())
 }

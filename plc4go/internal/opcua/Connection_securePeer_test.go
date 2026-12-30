@@ -396,10 +396,11 @@ func TestConnection_secured_withAPeer(t *testing.T) {
 			peer := newSecurePeer(t, test.policy, test.mode)
 			peer.lifetime = 600
 			connection := newSecurePeerConnection(t, peer, map[string][]string{
-				"security-policy":  {test.policy.name},
-				"message-security": {messageSecurityOption(test.mode)},
-				"username":         {credentialsTestUser},
-				"password":         {credentialsTestPassword},
+				"security-policy":         {test.policy.name},
+				"message-security":        {messageSecurityOption(test.mode)},
+				"username":                {credentialsTestUser},
+				"password":                {credentialsTestPassword},
+				"min-channel-lifetime-ms": {"100"},
 			})
 			require.NoError(t, connection.Connect(ctx))
 			require.True(t, connection.IsConnected())
