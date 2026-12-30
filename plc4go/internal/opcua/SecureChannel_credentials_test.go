@@ -24,7 +24,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
+	"crypto/sha1"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
@@ -118,7 +118,7 @@ func TestSecureChannel_getIdentityToken_sendsThePasswordWithTheOptIn(t *testing.
 	assert.Equal(t, credentialsTestUser, *userNameToken.GetUserName().GetStringValue())
 	encrypted := userNameToken.GetPassword().GetStringValue()
 	assert.NotContains(t, string(encrypted), credentialsTestPassword, "the password is not sent in the clear")
-	decrypted, err := rsa.DecryptOAEP(sha256.New(), nil, key, encrypted, nil)
+	decrypted, err := rsa.DecryptOAEP(sha1.New(), nil, key, encrypted, nil)
 	require.NoError(t, err)
 	assert.Contains(t, string(decrypted), credentialsTestPassword, "encrypted to the server certificate")
 	assert.Contains(t, logged.String(), `"level":"warn"`, "the opt-in is reported")

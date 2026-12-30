@@ -58,15 +58,34 @@ type Configuration struct {
 	// a field whose contents must never be printed should say so where it is declared.
 	Ckp *CertificateKeyPair `secret:"true"`
 	// AllowUnverifiedSecurityPolicies is an explicit opt-in for security policies other than "None".
-	// The plc4go OPC UA secure-channel implementation does not verify server certificates or message
-	// signatures yet, so any other policy is refused unless this is set to true.
+	// The plc4go OPC UA secure-channel implementation does not verify message signatures yet, so any
+	// other policy is refused unless this is set to true. The server certificate is verified either
+	// way (Verify, TrustStore, ServerCertificateFile).
 	AllowUnverifiedSecurityPolicies bool
-	// AllowInsecureCredentials is an explicit opt-in for logging in with a username and password.
-	// The password is encrypted to the certificate the server presents in its CreateSession
-	// response, and this driver cannot verify that certificate: whoever answers the connection can
-	// present their own and decrypt the password. Without this, a connection configured with a
-	// username is refused before anything is sent. PLC4J declares the same option.
+	// AllowInsecureCredentials is an explicit opt-in for logging in with a username and password
+	// over a channel with security policy None when the server certificate is not trusted. The
+	// password is encrypted to the certificate the server presents in its CreateSession response,
+	// and on such a channel that certificate arrives unauthenticated: whoever answers the
+	// connection can present their own and decrypt the password. Unless the certificate is trusted
+	// (TrustStore, ServerCertificateFile, or Verify=false), the login is refused without this.
+	// PLC4J declares the same option.
 	AllowInsecureCredentials bool
+	// Verify (tls.verify, default true) verifies the server certificate. False trusts any
+	// certificate, as in plc4j.
+	Verify bool
+	// TrustStore (tls.trust-store) is a PEM or DER certificate file, or a directory of them, that
+	// the server certificate's chain is validated against.
+	TrustStore string
+	// TrustStoreType (tls.trust-store-type) is "pem" or "der"; both are recognised from the
+	// content anyway. plc4j's PKCS#12 and JKS stores are not read here.
+	TrustStoreType string
+	// ServerCertificateFile (server-certificate-file) is the server's own certificate, PEM or DER:
+	// trusted as it is (when no TrustStore is set) and used to open a secure channel to.
+	ServerCertificateFile string
+
+	// verifier judges the server certificate; built from the fields above by ParseFromOptions.
+	// Without one (a Configuration not made by ParseFromOptions), nothing is trusted.
+	verifier certificateVerifier
 
 	log zerolog.Logger
 }
@@ -92,6 +111,10 @@ var fieldForOption = map[string]string{
 	"cert-directory":                     "CertDirectory",
 	"allow-unverified-security-policies": "AllowUnverifiedSecurityPolicies",
 	"allow-insecure-credentials":         "AllowInsecureCredentials",
+	"tls.verify":                         "Verify",
+	"tls.trust-store":                    "TrustStore",
+	"tls.trust-store-type":               "TrustStoreType",
+	"server-certificate-file":            "ServerCertificateFile",
 }
 
 func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configuration, error) {
@@ -149,6 +172,11 @@ func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configur
 		}
 	}
 	configuration.log = log
+	verifier, err := newCertificateVerifier(log, &configuration)
+	if err != nil {
+		return Configuration{}, err
+	}
+	configuration.verifier = verifier
 	if err := configuration.validateSecurityPolicy(); err != nil {
 		return Configuration{}, err
 	}
@@ -159,34 +187,50 @@ func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configur
 }
 
 // validateSecurityPolicy refuses security policies the driver cannot actually enforce: the
-// secure-channel implementation performs no certificate or message-signature verification yet,
-// so requesting anything but "None" must fail closed unless the user explicitly opted in.
+// secure-channel implementation performs no message-signature verification yet, so requesting
+// anything but "None" must fail closed unless the user explicitly opted in.
 func (c *Configuration) validateSecurityPolicy() error {
 	if c.SecurityPolicy == "" || c.SecurityPolicy == "None" {
 		return nil
 	}
 	if !c.AllowUnverifiedSecurityPolicies {
-		return errors.Errorf("security-policy %s is not supported: the plc4go OPC UA driver does not verify server certificates or message signatures yet. "+
+		return errors.Errorf("security-policy %s is not supported: the plc4go OPC UA driver does not verify message signatures yet. "+
 			"Set allow-unverified-security-policies=true to connect anyway (NOT recommended for production use)", c.SecurityPolicy)
 	}
 	c.log.Warn().
 		Str("securityPolicy", c.SecurityPolicy).
-		Msg("allowUnverifiedSecurityPolicies is set: the requested security policy is used WITHOUT certificate or message-signature verification")
+		Msg("allowUnverifiedSecurityPolicies is set: the requested security policy is used WITHOUT message-signature verification")
 	return nil
 }
 
 // errInsecureCredentials is why a login with a username is refused without the opt-in.
-var errInsecureCredentials = errors.New("refusing to send the username and password: the plc4go OPC UA driver " +
-	"does not verify the server certificate, so the certificate the password would be encrypted to " +
-	"may not be the server's and the encryption does not protect it. " +
-	"Connect anonymously, or set allow-insecure-credentials=true to send them anyway")
+var errInsecureCredentials = errors.New("refusing to send the username and password: the channel has " +
+	"security policy None, so the server certificate the password would be encrypted to arrives " +
+	"unauthenticated, and it is not trusted - the encryption would not protect the password. " +
+	"Make the certificate trusted with tls.trust-store or server-certificate-file, connect anonymously, " +
+	"or set allow-insecure-credentials=true to send them anyway")
 
-// validateCredentials refuses a configured username unless allow-insecure-credentials is set. A
-// username selects the UserName identity token, which carries the password encrypted to a server
-// certificate this driver cannot verify (see AllowInsecureCredentials). Refusing here keeps the
-// connection from being opened at all; SecureChannel checks again before it builds the token.
+// hasTrustAnchor says whether a server certificate can be trusted at all: something to trust
+// is configured, or verification is turned off.
+func (c *Configuration) hasTrustAnchor() bool {
+	return !c.Verify || c.TrustStore != "" || c.ServerCertificateFile != ""
+}
+
+// certificateVerifier is the verifier ParseFromOptions built, or one that trusts nothing.
+func (c *Configuration) certificateVerifier() certificateVerifier {
+	if c.verifier == nil {
+		return rejectingVerifier{}
+	}
+	return c.verifier
+}
+
+// validateCredentials refuses a configured username when nothing could make the server
+// certificate trusted and allow-insecure-credentials is not set. A username selects the UserName
+// identity token, which carries the password encrypted to the server certificate (see
+// AllowInsecureCredentials). Refusing here keeps the connection from being opened at all;
+// SecureChannel checks the certificate itself before it builds the token.
 func (c *Configuration) validateCredentials() error {
-	if c.Username == "" || c.AllowInsecureCredentials {
+	if c.Username == "" || c.AllowInsecureCredentials || c.hasTrustAnchor() {
 		return nil
 	}
 	return errInsecureCredentials
@@ -227,6 +271,7 @@ func (c *Configuration) openKeyStore() error {
 func createDefaultConfiguration() Configuration {
 	return Configuration{
 		SecurityPolicy: "None",
+		Verify:         true,
 	}
 }
 

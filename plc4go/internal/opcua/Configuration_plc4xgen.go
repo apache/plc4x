@@ -138,6 +138,29 @@ func (d *Configuration) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	if err := writeBuffer.WriteBit("allowInsecureCredentials", d.AllowInsecureCredentials); err != nil {
 		return err
 	}
+
+	if err := writeBuffer.WriteBit("verify", d.Verify); err != nil {
+		return err
+	}
+
+	if err := writeBuffer.WriteString("trustStore", uint32(len(d.TrustStore)*8), d.TrustStore, utils.WithEncoding("UTF-8")); err != nil {
+		return err
+	}
+
+	if err := writeBuffer.WriteString("trustStoreType", uint32(len(d.TrustStoreType)*8), d.TrustStoreType, utils.WithEncoding("UTF-8")); err != nil {
+		return err
+	}
+
+	if err := writeBuffer.WriteString("serverCertificateFile", uint32(len(d.ServerCertificateFile)*8), d.ServerCertificateFile, utils.WithEncoding("UTF-8")); err != nil {
+		return err
+	}
+	{
+		_value := fmt.Sprintf("%v", d.verifier)
+
+		if err := writeBuffer.WriteString("verifier", uint32(len(_value)*8), _value, utils.WithEncoding("UTF-8")); err != nil {
+			return err
+		}
+	}
 	if err := writeBuffer.PopContext("Configuration"); err != nil {
 		return err
 	}

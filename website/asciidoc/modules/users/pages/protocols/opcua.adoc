@@ -54,12 +54,25 @@ against.
 
 The Go driver works over an unencrypted channel by default (`security-policy=None`); other
 security policies are refused unless the explicit `allow-unverified-security-policies=true`
-option is set, in which case server certificates and message signatures are still not verified.
-Because it cannot verify the server certificate a password is encrypted to, it refuses a
-connection with a `username` unless `allow-insecure-credentials=true` is set (then it logs a
-warning); anonymous access needs no option. It supports anonymous and username/password logins
-only. It does not browse, and it does not chunk messages - a request or response that exceeds one
-chunk is discarded.
+option is set, in which case message signatures are still not verified. It verifies server
+certificates as described in <<Certificate verification>>, with these differences from Java:
+
+* `tls.trust-store` names a file of PEM or DER certificates, or a directory whose `.pem`, `.crt`,
+`.cer` and `.der` files are read (an OPC UA `trusted/certs` folder); `tls.trust-store-type` is `pem`
+(the default) or `der`. It does not read PKCS#12 or JKS stores, so `tls.trust-store-password` is
+not read: export the trusted certificates as PEM instead. Chains signed with SHA-1 are refused.
+* A certificate pinned with `server-certificate-file` also has to be within its validity period.
+* On a channel with a security policy other than None it needs `server-certificate-file`: it does
+not take the server certificate from discovery.
+* It does not compare the server's host name or application URI with the certificate.
+
+A `username` login sends the password encrypted to the server certificate of the CreateSession
+response. On a channel with security policy None that certificate arrives unauthenticated, so the
+driver sends the password only when the certificate is trusted (`tls.trust-store`,
+`server-certificate-file`, or `tls.verify=false`); otherwise it refuses the connection unless
+`allow-insecure-credentials=true` is set (then it logs a warning). Anonymous access needs no option.
+It supports anonymous and username/password logins only. It does not browse, and it does not chunk
+messages - a request or response that exceeds one chunk is discarded.
 
 == Connection String
 

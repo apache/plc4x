@@ -20,9 +20,9 @@
 package opcua
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha1"
+	"crypto/x509"
 	"encoding/binary"
 	"math"
 	"math/rand"
@@ -81,23 +81,28 @@ var (
 
 //go:generate go tool plc4xGenerator -type=SecureChannel
 type SecureChannel struct {
-	sessionName               string
-	clientNonce               []byte
-	requestHandleGenerator    atomic.Uint32
-	policyId                  readWriteModel.PascalString
-	tokenType                 readWriteModel.UserTokenType `stringer:"true"`
-	discovery                 bool
-	certFile                  string
-	keyStoreFile              string
-	ckp                       CertificateKeyPair `secret:"true"` // the client's private key - see Configuration.Ckp
-	endpoint                  readWriteModel.PascalString
-	username                  string
-	password                  string `secret:"true"`
-	securityPolicy            string
-	publicCertificate         readWriteModel.PascalByteString
-	thumbprint                readWriteModel.PascalByteString
-	isEncrypted               bool
-	senderCertificate         []byte
+	sessionName            string
+	clientNonce            []byte
+	requestHandleGenerator atomic.Uint32
+	policyId               readWriteModel.PascalString
+	tokenType              readWriteModel.UserTokenType `stringer:"true"`
+	discovery              bool
+	certFile               string
+	keyStoreFile           string
+	ckp                    CertificateKeyPair `secret:"true"` // the client's private key - see Configuration.Ckp
+	endpoint               readWriteModel.PascalString
+	username               string
+	password               string `secret:"true"`
+	securityPolicy         string
+	publicCertificate      readWriteModel.PascalByteString
+	thumbprint             readWriteModel.PascalByteString
+	isEncrypted            bool
+	senderCertificate      []byte
+	// channelCertificateErr says why no certificate could be adopted for the secure channel.
+	channelCertificateErr error
+	// serverCertificateChain is the certificate of the CreateSession response, with any issuers
+	// sent along.
+	serverCertificateChain    []*x509.Certificate
 	senderNonce               []byte
 	certificateThumbprint     readWriteModel.PascalByteString
 	checkedEndpoints          bool
@@ -151,6 +156,11 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 		s.isEncrypted = true
 
 		s.thumbprint = configuration.Thumbprint
+		if s.senderCertificate != nil {
+			// From server-certificate-file: the channel is opened to it, so name it.
+			digest := sha1.Sum(s.senderCertificate)
+			s.thumbprint = readWriteModel.NewPascalByteString(int32(len(digest)), digest[:])
+		}
 	} else {
 		s.encryptionHandler = NewEncryptionHandler(s.log, ckp, s.senderCertificate, configuration.SecurityPolicy)
 		s.publicCertificate = NULL_BYTE_STRING
@@ -361,6 +371,14 @@ func (s *SecureChannel) onConnect(ctx context.Context, connection *Connection) e
 }
 
 func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error, response readWriteModel.OpcuaAcknowledgeResponse) {
+	if s.isEncrypted && s.senderCertificate == nil {
+		err := s.channelCertificateErr
+		if err == nil {
+			err = errors.New("no server certificate to open the secure channel to: set server-certificate-file")
+		}
+		connection.fireConnectionError(err, errChan)
+		return
+	}
 	transactionId := s.channelTransactionManager.getTransactionIdentifier()
 
 	requestHeader := readWriteModel.NewRequestHeader(
@@ -462,6 +480,10 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 			opcuaAPU := message.(readWriteModel.OpcuaAPU)
 			messagePDU := opcuaAPU.GetMessage()
 			opcuaOpenResponse := messagePDU.(readWriteModel.OpcuaOpenResponse)
+			if err := s.checkOpenResponseCertificate(opcuaOpenResponse); err != nil {
+				connection.fireConnectionError(err, errChan)
+				return nil
+			}
 			readBuffer := utils.NewReadBufferByteBased(opcuaOpenResponse.(readWriteModel.BinaryPayload).GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 			extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
 			if err != nil {
@@ -607,15 +629,11 @@ func (s *SecureChannel) onConnectCreateSessionRequest(ctx context.Context, conne
 }
 
 func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error, opcuaMessageResponse readWriteModel.CreateSessionResponse, sessionResponse readWriteModel.CreateSessionResponse) {
-	s.senderCertificate = sessionResponse.GetServerCertificate().GetStringValue()
-	certificate, err := s.encryptionHandler.getCertificateX509(s.senderCertificate)
-	if err != nil {
-		s.log.Error().Err(err).Msg("error getting certificate")
+	if err := s.adoptSessionCertificate(sessionResponse); err != nil {
+		s.log.Debug().Err(err).Msg("server certificate refused")
 		connection.fireConnectionError(err, errChan)
 		return
 	}
-	s.log.Debug().Interface("senderCertificate", certificate).Msg("working with senderCertificate")
-	s.encryptionHandler.setServerCertificate(certificate)
 	s.senderNonce = sessionResponse.GetServerNonce().GetStringValue()
 	endpoints := make([]string, 3)
 	if address, err := url.Parse(s.configuration.Host); err == nil {
@@ -1161,12 +1179,11 @@ func (s *SecureChannel) onDiscoverGetEndpointsRequest(ctx context.Context, codec
 					endpointDescription := endpoint.(readWriteModel.EndpointDescription)
 					if endpointDescription.GetEndpointUrl().GetStringValue() == (s.endpoint.GetStringValue()) && *endpointDescription.GetSecurityPolicyUri().GetStringValue() == (s.securityPolicy) {
 						s.log.Info().Str("stringValue", *s.endpoint.GetStringValue()).Msg("Found OPC UA endpoint")
-						s.configuration.SenderCertificate = endpointDescription.GetServerCertificate().GetStringValue()
+						if err := s.adoptDiscoveredCertificate(endpointDescription.GetServerCertificate().GetStringValue()); err != nil {
+							s.log.Error().Err(err).Msg("certificate of the discovered endpoint refused")
+						}
 					}
 				}
-
-				digest := sha1.Sum(s.configuration.SenderCertificate)
-				s.thumbprint = readWriteModel.NewPascalByteString(int32(len(digest)), digest[:])
 
 				go s.onDiscoverCloseSecureChannel(ctx, codec, response)
 			}
@@ -1370,6 +1387,10 @@ func (s *SecureChannel) keepAlive() {
 					opcuaAPU := message.(readWriteModel.OpcuaAPU)
 					messagePDU := opcuaAPU.GetMessage()
 					opcuaOpenResponse := messagePDU.(readWriteModel.OpcuaOpenResponse)
+					if err := s.checkOpenResponseCertificate(opcuaOpenResponse); err != nil {
+						s.log.Error().Err(err).Msg("the renewed secure channel is not adopted")
+						return err
+					}
 					readBuffer := utils.NewReadBufferByteBased(opcuaOpenResponse.(readWriteModel.BinaryPayload).GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
 					extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
 					if err != nil {
@@ -1522,10 +1543,11 @@ func (s *SecureChannel) hasIdentity(policies []readWriteModel.UserTokenPolicy) {
 //   - @param policyId 	 	 the policy id
 //   - @return returns an ExtensionObject with an IdentityToken, or an error when none may or can be built.
 //
-// A UserName token is refused unless allow-insecure-credentials is set: its password is encrypted
-// to the server certificate of the CreateSession response, which this driver does not verify, so
-// the encryption does not keep the password from whoever presented that certificate. The check
-// sits before the password is touched, so a refused token leaves nothing behind to send.
+// A UserName token's password is encrypted to the server certificate of the CreateSession
+// response. Unless that certificate is trusted (checkCertificateForCredentials), the token is
+// refused without allow-insecure-credentials: the encryption would not keep the password from
+// whoever presented that certificate. The check sits before the password is touched, so a refused
+// token leaves nothing behind to send.
 func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType, policyId *string) (readWriteModel.ExtensionObject, error) {
 	switch tokenType {
 	case readWriteModel.UserTokenType_userTokenTypeAnonymous:
@@ -1544,25 +1566,22 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 			anonymousIdentityToken,
 		), nil
 	case readWriteModel.UserTokenType_userTokenTypeUserName:
-		if !s.configuration.AllowInsecureCredentials {
-			return nil, errInsecureCredentials
+		if err := s.checkCertificateForCredentials(); err != nil {
+			if !s.configuration.AllowInsecureCredentials {
+				return nil, err
+			}
+			s.log.Warn().
+				Str("username", s.username).
+				Err(err).
+				Msg("allow-insecure-credentials is set: sending the password encrypted to a server certificate that is not trusted")
 		}
-		s.log.Warn().
-			Str("username", s.username).
-			Msg("allow-insecure-credentials is set: sending the password encrypted to a server certificate that is not verified")
-		//Encrypt the password using the server nonce and server public key
+		// Encrypt the length of password and server nonce (int32, little endian), the password and
+		// the server nonce to the server's public key, as plc4j does. binary.Write of a Go int
+		// fails, which left the length out before.
 		passwordBytes := []byte(s.password)
-		encodeableBuffer := new(bytes.Buffer)
-		var err error
-		err = binary.Write(encodeableBuffer, binary.LittleEndian, len(passwordBytes)+len(s.senderNonce))
-		s.log.Debug().Err(err).Msg("write")
-		err = binary.Write(encodeableBuffer, binary.LittleEndian, passwordBytes)
-		s.log.Debug().Err(err).Msg("write")
-		err = binary.Write(encodeableBuffer, binary.LittleEndian, s.senderNonce)
-		s.log.Debug().Err(err).Msg("write")
-		encodeablePassword := make([]byte, 4+len(passwordBytes)+len(s.senderNonce))
-		n, err := encodeableBuffer.Read(encodeablePassword)
-		s.log.Debug().Err(err).Int("n", n).Msg("read")
+		encodeablePassword := binary.LittleEndian.AppendUint32(nil, uint32(len(passwordBytes)+len(s.senderNonce)))
+		encodeablePassword = append(encodeablePassword, passwordBytes...)
+		encodeablePassword = append(encodeablePassword, s.senderNonce...)
 		encryptedPassword, err := s.encryptionHandler.encryptPassword(encodeablePassword)
 		if err != nil {
 			return nil, errors.Wrap(err, "error encrypting password")

@@ -179,15 +179,9 @@ var comparedDrivers = map[string]comparedDriver{
 			"protocol-code":    "not a device setting: plc4j lets the string restate the protocol code it was parsed from; plc4go takes it from the URL",
 			"transport-code":   "not a device setting: as protocol-code, for the transport",
 			"transport-config": "not a device setting: as protocol-code, for the transport's own configuration string",
-			// Certificate handling. plc4go's secure channel verifies no server certificate, which
-			// is why AllowUnverifiedSecurityPolicies exists; everything a trust store would feed
-			// has nothing to feed.
+			// Certificate handling.
 			"message-security":         "plc4go derives the message security mode from whether the policy encrypts (SignAndEncrypt or None) and cannot be told a different one",
-			"tls.trust-store":          "plc4go's opcua does not verify server certificates, so it has no trust store",
-			"tls.trust-store-type":     "no trust store here, so no type for one",
-			"tls.trust-store-password": "no trust store here, so no password for one",
-			"tls.verify":               "plc4go's opcua does not verify server certificates at all; the opt-in it does have is allow-unverified-security-policies",
-			"server-certificate-file":  "same: nothing here reads a server certificate to check against",
+			"tls.trust-store-password": "plc4go reads a trust store of PEM or DER certificates (tls.trust-store-type pem or der), which has no password",
 			"tls.keystore-type":        "plc4go reads a PEM key store only, so there is no type to choose",
 			"generated-key-size":       "plc4go's generated client key is a fixed 4096-bit RSA key (CertificateGenerator.go)",
 			// Features plc4go's opcua does not have.

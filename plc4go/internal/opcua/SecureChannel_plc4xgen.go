@@ -174,6 +174,41 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	if err := writeBuffer.WriteByteArray("senderCertificate", d.senderCertificate); err != nil {
 		return err
 	}
+
+	if d.channelCertificateErr != nil {
+		_errString := d.channelCertificateErr.Error()
+		if err := writeBuffer.WriteString("channelCertificateErr", uint32(len(_errString)*8), _errString, utils.WithEncoding("UTF-8")); err != nil {
+			return err
+		}
+	}
+	if err := writeBuffer.PushContext("serverCertificateChain", utils.WithRenderAsList(true)); err != nil {
+		return err
+	}
+	for _, elem := range d.serverCertificateChain {
+		var elem any = elem
+
+		if elem != nil {
+			if serializableField, ok := any(elem).(utils.Serializable); ok {
+				if err := writeBuffer.PushContext("value"); err != nil {
+					return err
+				}
+				if err := serializableField.SerializeWithWriteBuffer(ctx, writeBuffer); err != nil {
+					return err
+				}
+				if err := writeBuffer.PopContext("value"); err != nil {
+					return err
+				}
+			} else {
+				stringValue := fmt.Sprintf("%v", elem)
+				if err := writeBuffer.WriteString("value", uint32(len(stringValue)*8), stringValue, utils.WithEncoding("UTF-8")); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := writeBuffer.PopContext("serverCertificateChain", utils.WithRenderAsList(true)); err != nil {
+		return err
+	}
 	if err := writeBuffer.WriteByteArray("senderNonce", d.senderNonce); err != nil {
 		return err
 	}

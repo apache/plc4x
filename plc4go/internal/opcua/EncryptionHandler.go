@@ -24,6 +24,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/binary"
@@ -205,12 +206,14 @@ func (h *EncryptionHandler) getServerPublicKey() (*rsa.PublicKey, error) {
 	return publicKey, nil
 }
 
+// encryptPassword encrypts a UserName token secret with RSA-OAEP and SHA-1, the algorithm
+// PASSWORD_ENCRYPTION_ALGORITHM (http://www.w3.org/2001/04/xmlenc#rsa-oaep) names in the token.
 func (h *EncryptionHandler) encryptPassword(password []byte) ([]byte, error) {
 	publicKey, err := h.getServerPublicKey()
 	if err != nil {
 		return nil, err
 	}
-	encryptOAEP, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, publicKey, password, nil)
+	encryptOAEP, err := rsa.EncryptOAEP(sha1.New(), rand.Reader, publicKey, password, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "error EncryptOAEP")
 	}

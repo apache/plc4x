@@ -72,6 +72,21 @@ Bug Fixes
   such an array in an optional field still leaves the field
   absent. In plc4j a length above the int range is no longer
   narrowed to int before use.
+- plc4go OPC UA: the server certificate is verified, with the
+  option names of plc4j: tls.trust-store (PEM or DER certificates,
+  a file or a directory; tls.trust-store-type pem or der; PKCS#12
+  and JKS are not read), server-certificate-file and tls.verify.
+  On a channel with a security policy other than None, the
+  certificates of the OpenSecureChannel and CreateSession responses
+  and of the selected endpoint have to be the one of
+  server-certificate-file. A username login on a channel with
+  security policy None now needs a trusted certificate or, as
+  before, allow-insecure-credentials=true. Its password was
+  encrypted without the length prefix and with OAEP SHA-256 where
+  the token names RSA-OAEP (SHA-1); both are fixed. A connection
+  string with a trust store or server certificate file the Go
+  driver cannot read, which it ignored before, now fails.
+
 - plc4go OPC UA: serializing a request header panicked, as
   every request header carries a null audit entry id and an
   empty additional header: a null string, and a message built in
