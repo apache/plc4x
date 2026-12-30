@@ -29,6 +29,7 @@ import org.apache.plc4x.java.api.metadata.PlcDriverMetadata;
 import org.apache.plc4x.java.api.types.OptionType;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
+import org.apache.plc4x.java.spi.config.exceptions.ConfigurationException;
 import org.apache.plc4x.java.spi.config.annotations.*;
 import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.DoubleDefaultValue;
@@ -64,6 +65,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -196,8 +198,8 @@ public abstract class DriverBase implements PlcDriver, TransportManagerAware {
         // clear, actionable message. The 'allow-unsupported-transport' connection option intentionally
         // bypasses ONLY this driver-specific check; it does NOT bypass the 'is the transport registered
         // at all' lookup further below.
-        ConnectionControlConfiguration connectionControlConfiguration =
-            configurationFactory.createConfiguration(ConnectionControlConfiguration.class, paramString);
+        ConnectionControlConfiguration connectionControlConfiguration = readConfiguration(() ->
+            configurationFactory.createConfiguration(ConnectionControlConfiguration.class, paramString));
         if (!connectionControlConfiguration.isAllowUnsupportedTransport()) {
             List<String> supportedTransportCodes = getMetadata().getSupportedTransportCodes();
             if (!supportedTransportCodes.contains(transportCode)) {
@@ -215,12 +217,12 @@ public abstract class DriverBase implements PlcDriver, TransportManagerAware {
 
         // Initialize the configuration for the transport.
         Class<? extends TransportConfiguration> transportConfigType = getTransportConfigurationClass(transport);
-        TransportConfiguration transportConfiguration = configurationFactory.createPrefixedConfiguration(
-            transportConfigType, transportCode, paramString);
+        TransportConfiguration transportConfiguration = readConfiguration(() ->
+            configurationFactory.createPrefixedConfiguration(transportConfigType, transportCode, paramString));
 
         // Create and initialize the audit log.
-        AuditLogConfiguration auditLogConfiguration = configurationFactory.createPrefixedConfiguration(
-            AuditLogConfiguration.class, "log", paramString);
+        AuditLogConfiguration auditLogConfiguration = readConfiguration(() ->
+            configurationFactory.createPrefixedConfiguration(AuditLogConfiguration.class, "log", paramString));
 
         // Point out parameters nothing will ever read. The configuration factory ignores what it has
         // no field for, so a misspelt or misplaced parameter looks accepted and silently leaves the
@@ -241,7 +243,8 @@ public abstract class DriverBase implements PlcDriver, TransportManagerAware {
         // Create the configuration object for the protocol itself. It is read before the transport instance is
         // created: the driver may derive a value of the transport's configuration from it (configureTransport), and a
         // connection string the driver cannot read fails before any connection is opened.
-        Configuration configuration = configurationFactory.createConfiguration(getConfigurationClass(), paramString);
+        Configuration configuration = readConfiguration(() ->
+            configurationFactory.createConfiguration(getConfigurationClass(), paramString));
         if (configuration == null) {
             throw new PlcConnectionException("Unsupported configuration");
         }
@@ -267,6 +270,19 @@ public abstract class DriverBase implements PlcDriver, TransportManagerAware {
         // by this method but never propagated, so programmatic credentials were silently ignored.
         connection.setAuthentication(plcAuthentication);
         return connection;
+    }
+
+    /**
+     * Reads a configuration from the connection string. A value an option does not take (an option declared by an
+     * options specification, see {@link org.apache.plc4x.java.spi.config.annotations.Specified}) fails the connection
+     * here, before any transport is created, with the message that names the option, the value and what is allowed.
+     */
+    private static <T> T readConfiguration(Supplier<T> reading) throws PlcConnectionException {
+        try {
+            return reading.get();
+        } catch (ConfigurationException e) {
+            throw new PlcConnectionException(e.getMessage(), e);
+        }
     }
 
     /**

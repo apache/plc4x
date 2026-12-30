@@ -27,7 +27,10 @@ import org.apache.plc4x.java.spi.config.annotations.ComplexConfigurationParamete
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.ParameterConverter;
 import org.apache.plc4x.java.spi.config.annotations.Required;
+import org.apache.plc4x.java.spi.config.annotations.Secret;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.*;
+import org.apache.plc4x.java.spi.config.exceptions.ConfigurationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,6 +43,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static java.util.stream.Collectors.mapping;
@@ -55,6 +59,24 @@ import static java.util.stream.Collectors.toList;
 public class ConfigurationFactory {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ConfigurationFactory.class);
+
+    /**
+     * A whole number of a {@link Specified} option whose range allows a negative value, as PLC4Go's
+     * {@code ParseSigned} ({@code strconv.ParseInt}) reads it: ASCII digits, optionally signed.
+     */
+    private static final Pattern SIGNED = Pattern.compile("[+-]?[0-9]+");
+
+    /**
+     * A whole number of a {@link Specified} option whose range starts at 0 or above, as PLC4Go's
+     * {@code ParseUnsigned} ({@code strconv.ParseUint}) reads it: ASCII digits, no sign.
+     */
+    private static final Pattern UNSIGNED = Pattern.compile("[0-9]+");
+
+    /**
+     * A decimal number of a {@link Specified} option, as PLC4Go's {@code ParseDouble} reads it: no exponent, no
+     * {@code NaN}, no {@code Infinity}, no surrounding blanks (all of which {@link Double#parseDouble} takes).
+     */
+    private static final Pattern DECIMAL = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
 
     public <T extends Configuration> T createConfiguration(Class<T> pClazz, String paramString) {
         // Get a map of all parameters in the connection string.
@@ -78,10 +100,18 @@ public class ConfigurationFactory {
             }
         }
 
-        return createConfiguration(pClazz, filteredParamStringValues);
+        return createConfiguration(pClazz, filteredParamStringValues, prefix);
     }
 
     public <T> T createConfiguration(Class<T> pClazz, Map<String, List<String>> paramStringValues) {
+        return createConfiguration(pClazz, paramStringValues, "");
+    }
+
+    /**
+     * @param namePrefix the prefix the options of the class carry in the connection string ({@code cotp.} for a
+     *                   transport's), so an error names the option as the user wrote it
+     */
+    private <T> T createConfiguration(Class<T> pClazz, Map<String, List<String>> paramStringValues, String namePrefix) {
         // Get a map of all configuration parameter fields.
         // - Get a list of all fields in the given class.
         Map<String, Field> fields = Arrays.stream(FieldUtils.getAllFields(pClazz))
@@ -127,15 +157,19 @@ public class ConfigurationFactory {
                     }
                     // TODO: Ensure the field type is of the right type.
                     Class<Configuration> configType = (Class<Configuration>) field.getType();
-                    Configuration configValue = createConfiguration(configType, filteredParamStringValues);
+                    Configuration configValue = createConfiguration(configType, filteredParamStringValues,
+                        namePrefix + prefix);
                     FieldUtils.writeField(instance, field.getName(), configValue, true);
-                } else if (paramStringValues.containsKey(configName)) {
+                } else if (paramStringValues.containsKey(configName) && paramStringValues.get(configName).get(0) != null) {
                     String stringValue = paramStringValues.get(configName).get(0);
                     // As the arguments might be URL encoded, be sure it's decoded.
                     stringValue = URLDecoder.decode(stringValue, StandardCharsets.UTF_8);
-                    FieldUtils.writeField(instance, field.getName(), toFieldValue(field, stringValue), true);
+                    FieldUtils.writeField(instance, field.getName(),
+                        toFieldValue(field, namePrefix + configName, stringValue), true);
                     missingFieldNames.remove(configName);
                 } else {
+                    // Not given, or given without a value ("name" or "name="): the default, as in PLC4Go, where an
+                    // empty value is no value. Before, an empty value failed with a NullPointerException.
                     Object defaultValue = getDefaultValueFromAnnotation(field);
                     // TODO: Check if the default values type matches.
                     if (defaultValue != null) {
@@ -206,10 +240,11 @@ public class ConfigurationFactory {
      * Convert the string value from the parameter string into the type the field requires.
      *
      * @param field       field that should be set
+     * @param name        the option as the connection string names it
      * @param valueString string representation of the value
      * @return parsed value of the field in the type the field requires
      */
-    private static Object toFieldValue(Field field, String valueString) {
+    private static Object toFieldValue(Field field, String name, String valueString) {
         if (field == null) {
             throw new IllegalArgumentException("Field not defined");
         }
@@ -227,6 +262,9 @@ public class ConfigurationFactory {
                 throw new IllegalArgumentException("Could not initialize parameter converter", e);
             }
             throw new IllegalArgumentException("Unsupported field type " + field.getType() + " for converter " + converterClass);
+        }
+        if (field.getAnnotation(Specified.class) != null) {
+            return toSpecifiedValue(field, name, valueString);
         }
 
         if (field.getType() == String.class) {
@@ -260,6 +298,115 @@ public class ConfigurationFactory {
             return parseEnumValue(field, valueString);
         }
         throw new IllegalArgumentException("Unsupported property type " + field.getType().getName());
+    }
+
+    /**
+     * Reads the value of a {@link Specified} option the way its options specification spells it, and refuses
+     * anything else; see {@link Specified}. The rules and the messages are those of PLC4Go's {@code spi/options}.
+     */
+    private static Object toSpecifiedValue(Field field, String name, String value) {
+        Specified specified = field.getAnnotation(Specified.class);
+        Class<?> type = ClassUtils.primitiveToWrapper(field.getType());
+        // The value is part of the message, unless it is a secret.
+        String shown = field.getAnnotation(Secret.class) != null ? "<redacted>" : value;
+        if (type == Boolean.class) {
+            if ("true".equalsIgnoreCase(value)) {
+                return true;
+            }
+            if ("false".equalsIgnoreCase(value)) {
+                return false;
+            }
+            throw invalid(name, "true or false", shown);
+        }
+        if (type == Byte.class || type == Short.class || type == Integer.class || type == Long.class) {
+            long min = Math.max(specified.min(), typeMinimum(type));
+            long max = Math.min(specified.max(), typeMaximum(type));
+            long parsed;
+            try {
+                if (!(min < 0 ? SIGNED : UNSIGNED).matcher(value).matches()) {
+                    throw new NumberFormatException(value);
+                }
+                parsed = Long.parseLong(value);
+            } catch (NumberFormatException e) {
+                throw invalid(name, "a whole number from " + min + " to " + max, shown);
+            }
+            if (parsed < min || parsed > max) {
+                throw invalid(name, "a whole number from " + min + " to " + max, shown);
+            }
+            if (type == Byte.class) {
+                return (byte) parsed;
+            }
+            if (type == Short.class) {
+                return (short) parsed;
+            }
+            if (type == Integer.class) {
+                return (int) parsed;
+            }
+            return parsed;
+        }
+        if (type == Double.class || type == Float.class) {
+            if (!DECIMAL.matcher(value).matches()) {
+                throw invalid(name, "a decimal number", shown);
+            }
+            double parsed = Double.parseDouble(value);
+            if (type == Float.class ? Float.isInfinite((float) parsed) : Double.isInfinite(parsed)) {
+                throw invalid(name, "a decimal number", shown);
+            }
+            return type == Float.class ? (Object) (float) parsed : (Object) parsed;
+        }
+        List<String> values = List.of(specified.values());
+        if (type == String.class && !values.isEmpty()) {
+            // A string with values takes them in any case, and is stored as the specification writes it.
+            for (String candidate : values) {
+                if (candidate.equalsIgnoreCase(value)) {
+                    return candidate;
+                }
+            }
+            throw invalid(name, "one of " + String.join(", ", values), shown);
+        }
+        if (field.getType().isEnum()) {
+            // An enum takes its values exactly as written, as Enum.valueOf does.
+            if (values.isEmpty()) {
+                values = Arrays.stream(field.getType().getEnumConstants()).map(constant -> ((Enum<?>) constant).name())
+                    .toList();
+            }
+            if (!values.contains(value)) {
+                throw invalid(name, "one of " + String.join(", ", values), shown);
+            }
+            return parseEnumValue(field, value);
+        }
+        if (type == String.class) {
+            return value;
+        }
+        if (type == File.class) {
+            return new File(value);
+        }
+        throw new IllegalArgumentException("Unsupported property type " + field.getType().getName()
+            + " of option '" + name + "'");
+    }
+
+    private static ConfigurationException invalid(String name, String allowed, String value) {
+        return new ConfigurationException("Option '" + name + "' must be " + allowed + ", but was '" + value + "'");
+    }
+
+    private static long typeMinimum(Class<?> type) {
+        if (type == Byte.class) {
+            return Byte.MIN_VALUE;
+        }
+        if (type == Short.class) {
+            return Short.MIN_VALUE;
+        }
+        return type == Integer.class ? Integer.MIN_VALUE : Long.MIN_VALUE;
+    }
+
+    private static long typeMaximum(Class<?> type) {
+        if (type == Byte.class) {
+            return Byte.MAX_VALUE;
+        }
+        if (type == Short.class) {
+            return Short.MAX_VALUE;
+        }
+        return type == Integer.class ? Integer.MAX_VALUE : Long.MAX_VALUE;
     }
 
     public static Object getDefaultValueFromAnnotation(Field field) {

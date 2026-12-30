@@ -22,6 +22,7 @@ import org.apache.plc4x.java.api.exceptions.PlcConnectionException;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Required;
+import org.apache.plc4x.java.spi.config.annotations.Specified;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
@@ -56,9 +57,18 @@ class DriverBaseConfigureTransportTest {
         public String needed;
     }
 
+    /** An option generated from an options specification, as every one is marked. */
+    public static class SpecifiedDriverConfig implements Configuration {
+        @ConfigurationParameter("timeout-ms")
+        @IntDefaultValue(10)
+        @Specified(min = 1)
+        public int timeout;
+    }
+
     public static class StubTransportConfiguration implements TransportConfiguration {
         @ConfigurationParameter("given")
         @IntDefaultValue(0)
+        @Specified(min = 0, max = 100)
         public int given;
 
         /** Set by the driver, not from the connection string. */
@@ -143,6 +153,24 @@ class DriverBaseConfigureTransportTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
             () -> new StubDriver(RequiredDriverConfig.class, transport).getConnection("drv://host"));
         assertTrue(e.getMessage().contains("needed"), e.getMessage());
+        assertTrue(transport.created.isEmpty(), "no transport may be created for a configuration that fails");
+    }
+
+    @Test
+    void aValueAnOptionDoesNotTakeFailsTheConnectionBeforeTheTransportIsCreated() {
+        StubTransport transport = new StubTransport();
+        PlcConnectionException e = assertThrows(PlcConnectionException.class,
+            () -> new StubDriver(SpecifiedDriverConfig.class, transport).getConnection("drv://host?timeout-ms=0"));
+        assertEquals("Option 'timeout-ms' must be a whole number from 1 to 2147483647, but was '0'", e.getMessage());
+        assertTrue(transport.created.isEmpty(), "no transport may be created for a configuration that fails");
+    }
+
+    @Test
+    void aValueATransportOptionDoesNotTakeNamesItWithItsPrefix() {
+        StubTransport transport = new StubTransport();
+        PlcConnectionException e = assertThrows(PlcConnectionException.class,
+            () -> new StubDriver(SpecifiedDriverConfig.class, transport).getConnection("drv://host?stub.given=101"));
+        assertEquals("Option 'stub.given' must be a whole number from 0 to 100, but was '101'", e.getMessage());
         assertTrue(transport.created.isEmpty(), "no transport may be created for a configuration that fails");
     }
 }
