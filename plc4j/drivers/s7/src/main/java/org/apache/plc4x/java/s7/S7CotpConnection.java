@@ -86,6 +86,7 @@ import org.apache.plc4x.java.spi.values.PlcBOOL;
 import org.apache.plc4x.java.spi.values.PlcList;
 import org.apache.plc4x.java.spi.values.PlcRawByteArray;
 import org.apache.plc4x.java.spi.values.PlcValueHandler;
+import org.apache.plc4x.java.transport.cotp.config.CotpTransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLogEventType;
 import org.slf4j.Logger;
@@ -142,7 +143,12 @@ public class S7CotpConnection extends ConnectionBase<S7Configuration> {
     public S7CotpConnection(S7Configuration configuration, TransportInstance<?> transportInstance, AuditLog auditLog) {
         super(configuration, transportInstance, auditLog);
         this.driverContext = new S7DriverContext();
-        this.driverContext.applyConfiguration(configuration);
+        // An explicit cotp.tpdu-size keeps pdu-size as it is; otherwise S7Driver.configureTransport derived the
+        // TPDU size from pdu-size and the setup asks for what fits into it.
+        boolean tpduSizeGiven = transportInstance != null
+            && transportInstance.getConfiguration() instanceof CotpTransportConfiguration cotpConfiguration
+            && cotpConfiguration.isTpduSizeGiven();
+        this.driverContext.applyConfiguration(configuration, tpduSizeGiven);
     }
 
     @Override

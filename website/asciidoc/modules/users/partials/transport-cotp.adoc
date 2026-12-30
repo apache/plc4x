@@ -35,7 +35,7 @@
 5+|Config options:
 |`cotp.local-tsap` |INT |0| |Local TSAP (Transport Service Access Point) identifier.
 |`cotp.remote-tsap` |INT |0| |Remote TSAP (Transport Service Access Point) identifier.
-|`cotp.tpdu-size` |INT |8192| |COTP PDU size for data transmission. Valid values: 128, 256, 512, 1024, 2048, 4096, 8192.
+|`cotp.tpdu-size` |INT |0| |COTP TPDU size the connection request asks for. Valid values: 128, 256, 512, 1024, 2048, 4096, 8192. 0 (not set): the driver chooses (S7 derives it from pdu-size), 8192 when it does not.
 |`cotp.handshake-timeout-ms` |INT |5000| |Connection timeout for COTP handshake in milliseconds.
 |`cotp.protocol-class` |INT |0| |COTP protocol class to use. Class 0 is most commonly used (simple class, no flow control).
 |`cotp.connect-timeout-ms` |INT |5000| |Connection timeout in milliseconds.

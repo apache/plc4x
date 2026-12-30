@@ -57,7 +57,7 @@
               <reserved dataType="uint" bitLength="8">0</reserved>
               <maxAmqCaller dataType="uint" bitLength="16">8</maxAmqCaller>
               <maxAmqCallee dataType="uint" bitLength="16">8</maxAmqCallee>
-              <pduLength dataType="uint" bitLength="16">1024</pduLength>
+              <pduLength dataType="uint" bitLength="16">1008</pduLength>
               </S7ParameterSetupCommunication>
             </S7Parameter>
           </parameter>

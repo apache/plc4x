@@ -26,6 +26,7 @@ import org.apache.plc4x.java.api.messages.PlcDiscoveryRequest;
 import org.apache.plc4x.java.api.messages.PlcDiscoveryResponse;
 import org.apache.plc4x.java.s7.configuration.S7Configuration;
 import org.apache.plc4x.java.s7.configuration.S7Transports;
+import org.apache.plc4x.java.s7.context.S7DriverContext;
 import org.apache.plc4x.java.s7.discovery.S7PlcDiscoverer;
 import org.apache.plc4x.java.s7.tag.S7Tag;
 import org.apache.plc4x.java.s7.tag.S7PlcTagHandler;
@@ -36,6 +37,7 @@ import org.apache.plc4x.java.spi.drivers.functions.PlcDiscoverer;
 import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
+import org.apache.plc4x.java.transport.cotp.config.CotpTransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -108,6 +110,20 @@ public class S7Driver extends DriverBase implements PlcDiscoverer {
     @Override
     protected boolean canWrite() {
         return true;
+    }
+
+    /**
+     * Without an explicit {@code cotp.tpdu-size}, the COTP connection request asks for the smallest TPDU size that
+     * holds {@code pdu-size} (as plc4go does); {@link S7CotpConnection} then asks the PLC for that size minus 16 bytes.
+     */
+    @Override
+    protected void configureTransport(Configuration configuration, TransportConfiguration transportConfiguration) {
+        if (configuration instanceof S7Configuration s7Configuration
+            && transportConfiguration instanceof CotpTransportConfiguration cotpConfiguration
+            && !cotpConfiguration.isTpduSizeGiven()) {
+            cotpConfiguration.setDriverTpduSize(
+                S7DriverContext.tpduSizeFor(S7DriverContext.effectivePduSize(s7Configuration)));
+        }
     }
 
     @Override

@@ -43,17 +43,64 @@ public class S7DriverContext {
     private boolean userDataServicesSupported = false;
     private String articleNumber = "";
 
+    /** The TPDU sizes COTP knows, smallest first. */
+    private static final int[] TPDU_SIZES = {128, 256, 512, 1024, 2048, 4096, 8192};
+
+    /**
+     * What the S7 setup communication asks for less than the COTP TPDU size, so that an S7 PDU of
+     * the size the PLC grants fits into one TPDU with its COTP header.
+     */
+    static final int TPDU_OVERHEAD = 16;
+
+    /**
+     * The COTP TPDU size the driver asks for when {@code cotp.tpdu-size} is not given: the smallest
+     * of 128 to 8192 bytes that holds the given {@code pdu-size} (as plc4go does), 8192 for a
+     * larger one.
+     */
+    public static int tpduSizeFor(int pduSize) {
+        for (int tpduSize : TPDU_SIZES) {
+            if (tpduSize >= pduSize) {
+                return tpduSize;
+            }
+        }
+        return TPDU_SIZES[TPDU_SIZES.length - 1];
+    }
+
+    /**
+     * The {@code pdu-size} the driver works from: the configured one, except that a LOGO left at
+     * the default of 1024 gets 480, as the Siemens LOGO only supports a small PDU size.
+     */
+    public static int effectivePduSize(S7Configuration configuration) {
+        int pduSize = configuration.getPduSize();
+        if (configuration.getControllerType() == ControllerType.LOGO && pduSize == 1024) {
+            pduSize = 480;
+        }
+        return pduSize;
+    }
+
+    /**
+     * Applies the configuration as for a connection whose {@code cotp.tpdu-size} is not given.
+     */
     public void applyConfiguration(S7Configuration configuration) {
-        this.pduSize = configuration.getPduSize();
+        applyConfiguration(configuration, false);
+    }
+
+    /**
+     * @param tpduSizeGiven whether {@code cotp.tpdu-size} is given in the connection string. If it
+     *                      is, the setup communication asks for {@code pdu-size} as it is; if not,
+     *                      the COTP TPDU size is derived from {@code pdu-size} ({@link #tpduSizeFor})
+     *                      and the setup asks for that TPDU size minus 16 bytes, as plc4go does.
+     */
+    public void applyConfiguration(S7Configuration configuration, boolean tpduSizeGiven) {
         this.maxAmqCaller = configuration.getMaxAmqCaller();
         this.maxAmqCallee = configuration.getMaxAmqCallee();
         this.readTimeout = configuration.getReadTimeout();
         this.controllerType = configuration.getControllerType() == null
             ? ControllerType.ANY : configuration.getControllerType();
-        // The Siemens LOGO device only supports a small PDU size.
-        if (this.controllerType == ControllerType.LOGO && this.pduSize == 1024) {
-            this.pduSize = 480;
-        }
+        int configuredPduSize = effectivePduSize(configuration);
+        // The PDU size is theoretically not bound by the COTP TPDU size, but the driver sends every
+        // S7 message in one TPDU, so it asks for the largest PDU that fits into the TPDU it asks for.
+        this.pduSize = tpduSizeGiven ? configuredPduSize : tpduSizeFor(configuredPduSize) - TPDU_OVERHEAD;
     }
 
     public int getPduSize() { return pduSize; }

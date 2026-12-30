@@ -96,6 +96,13 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
     private boolean connected = false;
 
     /**
+     * The TPDU size the remote confirmed in its Connection Confirm (the one asked for when it named
+     * none). Kept here rather than written back into the configuration, so the configuration still
+     * says whether {@code tpdu-size} was given.
+     */
+    private int negotiatedTpduSize;
+
+    /**
      * The bytes of an over-long packet still to be dropped as they arrive. Its length says where
      * the next packet starts, but it can never be held, so it is skipped rather than waited for.
      */
@@ -236,19 +243,18 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
                         if (cotpPacket instanceof COTPPacketConnectionResponse) {
                             LOGGER.info("COTP connection established");
 
-                            // Update the Tpdu size to the negotiated value.
-                            cotpPacket.getParameters().stream()
+                            // Keep the Tpdu size the remote confirmed.
+                            negotiatedTpduSize = cotpPacket.getParameters().stream()
                                 .filter(COTPParameterTpduSize.class::isInstance)
                                 .map(COTPParameterTpduSize.class::cast)
                                 .findFirst()
-                                .ifPresent(p ->
-                                    getConfiguration().cotpTpduSize = p.getTpduSize().getSizeInBytes()
-                                );
+                                .map(p -> p.getTpduSize().getSizeInBytes())
+                                .orElse(getConfiguration().getTpduSize());
 
                             connected = true;
                             getAuditLog().write(AuditLogEventType.CONNECT, String.format(
                                 "COTP connection established (localTsap=0x%04X, remoteTsap=0x%04X, tpduSize=%d)",
-                                getConfiguration().getLocalTsap(), getConfiguration().getRemoteTsap(), getConfiguration().cotpTpduSize));
+                                getConfiguration().getLocalTsap(), getConfiguration().getRemoteTsap(), negotiatedTpduSize));
                             return;
                         } else if (cotpPacket instanceof COTPPacketTpduError) {
                             throw new TransportException("COTP connection rejected by remote");
@@ -263,7 +269,7 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
                 getConfiguration().cotpConnectionTimeout,
                 getConfiguration().getLocalTsap(),
                 getConfiguration().getRemoteTsap(),
-                getConfiguration().cotpTpduSize
+                getConfiguration().getTpduSize()
             );
             throw new TransportException(errorMsg);
 
@@ -274,7 +280,7 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
                 "Error: %s",
                 getConfiguration().getLocalTsap(),
                 getConfiguration().getRemoteTsap(),
-                getConfiguration().cotpTpduSize,
+                getConfiguration().getTpduSize(),
                 e.getMessage()
             );
             throw new TransportException(errorMsg, e);
@@ -305,7 +311,7 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
         parameters.add(new COTPParameterCalledTsap(dstTsapBytes));
 
         // TPDU Size parameter
-        COTPTpduSize tpduSize = COTPTpduSize.firstEnumForFieldSizeInBytes(getConfiguration().cotpTpduSize);
+        COTPTpduSize tpduSize = COTPTpduSize.firstEnumForFieldSizeInBytes(getConfiguration().getTpduSize());
         parameters.add(new COTPParameterTpduSize(tpduSize));
 
         // Protocol class
@@ -321,6 +327,14 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
             0x000F,       // Source reference
             protocolClass
         );
+    }
+
+    /**
+     * @return the TPDU size the remote confirmed in its Connection Confirm (the one asked for when
+     * it named none)
+     */
+    public int getNegotiatedTpduSize() {
+        return negotiatedTpduSize;
     }
 
     @Override

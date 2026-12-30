@@ -63,14 +63,27 @@ public class CotpTransportConfiguration extends TcpTransportConfiguration implem
     public int remoteTsap = 0;
 
     /**
-     * COTP PDU size for data transmission.
-     * Valid values: 128, 256, 512, 1024, 2048, 4096, 8192.
-     * Default is 8192 bytes.
+     * TPDU size the connection request asks for when neither {@code tpdu-size} nor the driver
+     * ({@link #setDriverTpduSize(int)}) sets one.
+     */
+    public static final int DEFAULT_TPDU_SIZE = 8192;
+
+    /**
+     * Raw COTP TPDU size override. Valid values: 128, 256, 512, 1024, 2048, 4096, 8192. A value
+     * of {@code 0} means "not set": the driver chooses (S7 derives it from its {@code pdu-size}),
+     * {@link #DEFAULT_TPDU_SIZE} when it does not. Always read the effective value via
+     * {@link #getTpduSize()} rather than this field directly.
      */
     @ConfigurationParameter("tpdu-size")
-    @Description("COTP PDU size for data transmission. Valid values: 128, 256, 512, 1024, 2048, 4096, 8192.")
-    @IntDefaultValue(8192)
-    public int cotpTpduSize = 8192;
+    @Description("COTP TPDU size the connection request asks for. Valid values: 128, 256, 512, 1024, 2048, 4096, 8192. 0 (not set): the driver chooses (S7 derives it from pdu-size), 8192 when it does not.")
+    @IntDefaultValue(0)
+    public int cotpTpduSize = 0;
+
+    /**
+     * The TPDU size the driver chooses when {@code tpdu-size} is not set. Not a connection-string
+     * parameter: the driver sets it from its own configuration before the transport connects.
+     */
+    private int driverTpduSize = DEFAULT_TPDU_SIZE;
 
     /**
      * Connection timeout for COTP handshake in milliseconds.
@@ -112,12 +125,37 @@ public class CotpTransportConfiguration extends TcpTransportConfiguration implem
         return remoteTsap != 0 ? remoteTsap : DEFAULT_REMOTE_TSAP;
     }
 
+    /**
+     * @return whether {@code tpdu-size} was set (to a non-zero value) in the connection string.
+     */
+    public boolean isTpduSizeGiven() {
+        return cotpTpduSize != 0;
+    }
+
+    /**
+     * @return the TPDU size the connection request asks for: the explicit {@code tpdu-size} when
+     * set, otherwise the one the driver chose ({@link #DEFAULT_TPDU_SIZE} if it chose none).
+     */
+    public int getTpduSize() {
+        return isTpduSizeGiven() ? cotpTpduSize : driverTpduSize;
+    }
+
+    /**
+     * Sets the TPDU size to ask for when {@code tpdu-size} is not set. A driver calls this before
+     * the transport connects; an explicit {@code tpdu-size} still wins.
+     *
+     * @param driverTpduSize one of 128, 256, 512, 1024, 2048, 4096, 8192
+     */
+    public void setDriverTpduSize(int driverTpduSize) {
+        this.driverTpduSize = driverTpduSize;
+    }
+
     @Override
     public String toString() {
         return "CotpTransportConfiguration{" +
             "localTsap=0x" + Integer.toHexString(getLocalTsap()) +
             ", remoteTsap=0x" + Integer.toHexString(getRemoteTsap()) +
-            ", cotpTpduSize=" + cotpTpduSize +
+            ", cotpTpduSize=" + getTpduSize() +
             ", cotpConnectionTimeout=" + cotpConnectionTimeout +
             ", protocolClass=" + protocolClass +
             ", tcp=" + super.toString() +

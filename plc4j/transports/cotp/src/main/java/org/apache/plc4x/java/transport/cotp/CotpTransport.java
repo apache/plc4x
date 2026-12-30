@@ -105,7 +105,7 @@ public class CotpTransport implements Transport<CotpTransportConfiguration> {
         LOGGER.debug("COTP Configuration: localTsap=0x{}, remoteTsap=0x{}, tpduSize={}",
             Integer.toHexString(cotpConfig.getLocalTsap()),
             Integer.toHexString(cotpConfig.getRemoteTsap()),
-            cotpConfig.cotpTpduSize);
+            cotpConfig.getTpduSize());
 
         return new CotpTransportInstance(host, port, cotpConfig, auditLog);
     }

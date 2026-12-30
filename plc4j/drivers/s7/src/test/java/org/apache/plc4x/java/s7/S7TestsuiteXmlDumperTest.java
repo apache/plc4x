@@ -41,7 +41,7 @@ class S7TestsuiteXmlDumperTest {
     void dumpTestsuiteMessages() throws Exception {
         // Setup communication request/response
         dump("01-setup-request", new S7MessageRequest(10,
-            new S7ParameterSetupCommunication(8, 8, 1024), null));
+            new S7ParameterSetupCommunication(8, 8, 1008), null));
         dump("02-setup-response", new S7MessageResponseData(10,
             new S7ParameterSetupCommunication(3, 3, 240), null, (short) 0, (short) 0));
 
