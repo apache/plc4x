@@ -114,11 +114,10 @@ public final class ValueEncoder {
         List<AdsDataTypeArrayInfo> rest = dims.subList(1, dims.size());
         for (PlcValue v : list.getList()) {
             if (rest.isEmpty()) {
-                if (v instanceof PlcList inner) {
-                    encodeArrayElement(wb, arrayDataType, inner);
-                } else {
-                    encodeLeafElement(wb, arrayDataType, v);
-                }
+                // One element, whatever its type: a list where the element is itself an array, as
+                // the decoder reads it. Spreading a list over the elements here wrote the inner
+                // array's values as elements of the outer one.
+                encodeLeafElement(wb, arrayDataType, v);
             } else {
                 if (!(v instanceof PlcList inner)) {
                     throw new PlcRuntimeException("Expected nested PlcList for multi-dim array");

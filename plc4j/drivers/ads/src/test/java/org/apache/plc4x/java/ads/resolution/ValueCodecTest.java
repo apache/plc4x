@@ -153,6 +153,26 @@ class ValueCodecTest {
         assertEquals(full, decode(t, encode(t, full)));
     }
 
+    /**
+     * ARRAY [0..1] OF ARR_INT3, whose element is itself an array: decoded as a list of lists, and
+     * written from the same list of lists, element after element.
+     */
+    @Test
+    void arrayOfArrays_roundtrip() throws Exception {
+        types.put("ARR_INT3",
+            array("ARR_INT3", "INT", 6, List.of(dim(1, 3))));
+        types.put("ARR_ARR",
+            array("ARR_ARR", "ARR_INT3", 12, List.of(dim(0, 2))));
+        ResolvedAdsTag t = tag("ARR_ARR", 12, PlcValueType.List, 0);
+        PlcValue v = new PlcList(List.of(
+            new PlcList(List.of(new PlcINT(1), new PlcINT(2), new PlcINT(3))),
+            new PlcList(List.of(new PlcINT(-4), new PlcINT(-5), new PlcINT(-6)))
+        ));
+        byte[] bytes = encode(t, v);
+        assertArrayEquals(new byte[]{1, 0, 2, 0, 3, 0, -4, -1, -5, -1, -6, -1}, bytes);
+        assertEquals(v, decode(t, bytes));
+    }
+
     @Test
     void struct_roundtrip_withPaddingAndStringField() throws Exception {
         // TPair { a: SINT @0, str: STRING(5) @1 }; size = 7 bytes (1 + 6).

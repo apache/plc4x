@@ -634,6 +634,11 @@ Bug Fixes
   read nor written: the value failed to decode or encode, which
   answered INTERNAL_ERROR. It is a list of the elements now.
 
+- plc4j ADS: writing an array whose elements are arrays (ARRAY
+  [0..1] OF ARRAY [1..3] OF INT) failed with INVALID_DATA, while
+  reading it worked. It is written from the same list of lists a
+  read returns.
+
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.
