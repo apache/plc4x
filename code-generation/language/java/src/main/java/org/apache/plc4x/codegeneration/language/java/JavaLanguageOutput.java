@@ -76,7 +76,14 @@ public class JavaLanguageOutput implements LanguageOutput {
             "configurationClassNames",
             // Output flavor "configuration": a hand-written class the transport configuration of a transport code
             // extends instead of the transport's own configuration class (it has to extend that one).
-            "transportConfigurationBases"));
+            "transportConfigurationBases",
+            // Output flavor "configuration": the hand-written class a driver's configuration class extends, by
+            // driver code.
+            "configurationSuperclasses",
+            // Output flavor "configuration": the Java type and the ConfigurationParameterConverter of a string
+            // option a converter turns into another type, each by option name.
+            "configurationValueTypes",
+            "configurationConverters"));
     }
 
     @Override
@@ -90,7 +97,10 @@ public class JavaLanguageOutput implements LanguageOutput {
             new ConfigurationGenerator(outputRootDir, protocolName, externalTypes,
                 (Map<String, String>) options.get("configurationPackages"),
                 (Map<String, String>) options.get("configurationClassNames"),
-                (Map<String, String>) options.get("transportConfigurationBases"))
+                (Map<String, String>) options.get("transportConfigurationBases"),
+                (Map<String, String>) options.get("configurationSuperclasses"),
+                (Map<String, String>) options.get("configurationValueTypes"),
+                (Map<String, String>) options.get("configurationConverters"))
                 .generate(OptionsSpecs.load(protocolName, getClass().getClassLoader()));
             return;
         }
