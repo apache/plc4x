@@ -1,0 +1,84 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// Connection options of the Modbus drivers: modbus-tcp, modbus-rtu and modbus-ascii.
+// Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
+
+// The languages whose configuration code is generated from this file and checked against it.
+[languages plc4j plc4go]
+
+[options modbus-tcp default-transport tcp
+    [option 'request-timeout-ms' duration default '5000' range '1..'
+        doc 'Default timeout for all types of requests.'
+    ]
+    [option 'default-unit-identifier' int default '1' range '0..255'
+        doc 'Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.'
+    ]
+    [option 'ping-address' string default '4x00001:BOOL'
+        doc 'Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).'
+    ]
+    [option 'default-payload-byte-order'
+        enum ModbusByteOrder values 'BIG_ENDIAN' 'LITTLE_ENDIAN' 'BIG_ENDIAN_BYTE_SWAP' 'LITTLE_ENDIAN_BYTE_SWAP'
+        default 'BIG_ENDIAN' since '0.13.0'
+        doc 'Default encoding used for transporting register values (Defaults to BIG_ENDIAN).'
+            'Allowed values are: '
+            ' - BIG_ENDIAN'
+            ' - LITTLE_ENDIAN'
+            ' - BIG_ENDIAN_BYTE_SWAP'
+            ' - LITTLE_ENDIAN_BYTE_SWAP'
+            ''
+    ]
+    [option 'max-coils-per-request' int default '2000' since '0.13.0'
+        doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
+        [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
+    ]
+    [option 'max-registers-per-request' int default '125' since '0.13.0'
+        doc 'Maximum number of registers addressable in one request (Defaults to 125)'
+        [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
+    ]
+    [option 'single-coil-write' boolean default 'false' since '1.1.0'
+        doc 'Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).'
+    ]
+
+    [transport tcp     port '502']
+    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport udp     port '502']
+]
+
+// Same options as modbus-tcp; only the timeout text differs, because a serial line queues requests.
+[options modbus-rtu extends modbus-tcp default-transport serial
+    [override 'request-timeout-ms'
+        doc 'Default timeout for all types of requests. The timeout covers the full time from submission including queueing; queued requests whose remaining budget falls below a small dispatch margin (at most a quarter of the timeout, capped at 50 ms) fail fast instead of being sent.'
+    ]
+
+    [transport serial]
+    [transport tcp     port '502']
+    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport udp     port '502']
+]
+
+[options modbus-ascii extends modbus-rtu default-transport serial
+    [transport serial]
+    [transport tcp     port '502']
+    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport udp     port '502']
+]

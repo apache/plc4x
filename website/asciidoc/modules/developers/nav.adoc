@@ -31,6 +31,7 @@
 
 ** xref:code-gen/index.adoc[]
 *** xref:code-gen/protocol/mspec.adoc[]
+*** xref:code-gen/protocol/options.adoc[]
 *** xref:code-gen/language/freemarker.adoc[]
 *** xref:code-gen/protocol/df1.adoc[]
 
