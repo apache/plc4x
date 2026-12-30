@@ -97,7 +97,7 @@ func TestSecureChannel_getIdentityToken_refusesAPasswordWithoutTheOptIn(t *testi
 	_, certificate := newServerCertificate(t)
 	channel := newCredentialsTestChannel(zerolog.Nop(), passwordConfiguration(false), certificate)
 
-	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"))
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
 
 	require.ErrorIs(t, err, errInsecureCredentials)
 	assert.Contains(t, err.Error(), "allow-insecure-credentials=true", "the error names the way out")
@@ -110,7 +110,7 @@ func TestSecureChannel_getIdentityToken_sendsThePasswordWithTheOptIn(t *testing.
 	var logged bytes.Buffer
 	channel := newCredentialsTestChannel(zerolog.New(&logged), passwordConfiguration(true), certificate)
 
-	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"))
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
 
 	require.NoError(t, err)
 	userNameToken, ok := token.GetBody().(readWriteModel.UserNameIdentityToken)
@@ -132,7 +132,7 @@ func TestSecureChannel_getIdentityToken_anonymousNeedsNoOptIn(t *testing.T) {
 	var logged bytes.Buffer
 	channel := newCredentialsTestChannel(zerolog.New(&logged), Configuration{SecurityPolicy: "None"}, certificate)
 
-	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeAnonymous, new("anonymous"))
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeAnonymous, new("anonymous"), securityPolicyNoneUri)
 
 	require.NoError(t, err)
 	_, ok := token.GetBody().(readWriteModel.AnonymousIdentityToken)
@@ -160,9 +160,18 @@ func (r *writeRecorder) get() []byte {
 }
 
 // createSessionResponse is what a server answers CreateSession with: its certificate and one
-// endpoint that offers the given user token policy.
-func createSessionResponse(certificate *x509.Certificate, tokenType readWriteModel.UserTokenType, policyId string) readWriteModel.CreateSessionResponse {
+// endpoint with security policy None that offers the given user token policies, each naming the
+// given security policy (none when empty).
+func createSessionResponse(certificate *x509.Certificate, tokenType readWriteModel.UserTokenType, policyId string, tokenSecurityPolicies ...string) readWriteModel.CreateSessionResponse {
 	nullString := readWriteModel.NewPascalString(nil)
+	var policies []readWriteModel.UserTokenPolicy
+	for _, tokenSecurityPolicy := range tokenSecurityPolicies {
+		securityPolicyUri := nullString
+		if tokenSecurityPolicy != "" {
+			securityPolicyUri = readWriteModel.NewPascalString(new(tokenSecurityPolicy))
+		}
+		policies = append(policies, readWriteModel.NewUserTokenPolicy(readWriteModel.NewPascalString(new(policyId)), tokenType, nullString, nullString, securityPolicyUri))
+	}
 	nullByteString := readWriteModel.NewPascalByteString(-1, nil)
 	server := readWriteModel.NewApplicationDescription(nullString, nullString,
 		readWriteModel.NewLocalizedText(false, false, nullString, nullString),
@@ -173,9 +182,7 @@ func createSessionResponse(certificate *x509.Certificate, tokenType readWriteMod
 		nullByteString,
 		readWriteModel.MessageSecurityMode_messageSecurityModeNone,
 		readWriteModel.NewPascalString(new("http://opcfoundation.org/UA/SecurityPolicy#None")),
-		[]readWriteModel.UserTokenPolicy{
-			readWriteModel.NewUserTokenPolicy(readWriteModel.NewPascalString(new(policyId)), tokenType, nullString, nullString, nullString),
-		},
+		policies,
 		nullString,
 		0,
 	)
@@ -233,7 +240,7 @@ func activateSession(t *testing.T, configuration Configuration, response readWri
 // the connect fails with the reason, and the transport is closed again.
 func TestSecureChannel_activateSession_refusesAPasswordWithoutTheOptIn(t *testing.T) {
 	_, certificate := newServerCertificate(t)
-	response := createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeUserName, "username")
+	response := createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeUserName, "username", basic256Sha256Uri)
 
 	written, connectErr, transportInstance := activateSession(t, passwordConfiguration(false), response)
 
@@ -247,7 +254,7 @@ func TestSecureChannel_activateSession_refusesAPasswordWithoutTheOptIn(t *testin
 // to be reported to the caller as a successful one.
 func TestSecureChannel_activateSession_failsWithoutAMatchingTokenPolicy(t *testing.T) {
 	_, certificate := newServerCertificate(t)
-	response := createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeAnonymous, "anonymous")
+	response := createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeAnonymous, "anonymous", "")
 
 	written, connectErr, _ := activateSession(t, passwordConfiguration(true), response)
 

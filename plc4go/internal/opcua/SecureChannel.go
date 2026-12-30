@@ -86,18 +86,21 @@ type SecureChannel struct {
 	requestHandleGenerator atomic.Uint32
 	policyId               readWriteModel.PascalString
 	tokenType              readWriteModel.UserTokenType `stringer:"true"`
-	discovery              bool
-	certFile               string
-	keyStoreFile           string
-	ckp                    CertificateKeyPair `secret:"true"` // the client's private key - see Configuration.Ckp
-	endpoint               readWriteModel.PascalString
-	username               string
-	password               string `secret:"true"`
-	securityPolicy         string
-	publicCertificate      readWriteModel.PascalByteString
-	thumbprint             readWriteModel.PascalByteString
-	isEncrypted            bool
-	senderCertificate      []byte
+	// userTokenSecurityPolicy is the security policy URI of the selected user token policy, which
+	// says how its secret is encrypted.
+	userTokenSecurityPolicy string
+	discovery               bool
+	certFile                string
+	keyStoreFile            string
+	ckp                     CertificateKeyPair `secret:"true"` // the client's private key - see Configuration.Ckp
+	endpoint                readWriteModel.PascalString
+	username                string
+	password                string `secret:"true"`
+	securityPolicy          string
+	publicCertificate       readWriteModel.PascalByteString
+	thumbprint              readWriteModel.PascalByteString
+	isEncrypted             bool
+	senderCertificate       []byte
 	// channelCertificateErr says why no certificate could be adopted for the secure channel.
 	channelCertificateErr error
 	// serverCertificateChain is the certificate of the CreateSession response, with any issuers
@@ -658,7 +661,7 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 		return
 	}
 
-	userIdentityToken, err := s.getIdentityToken(s.tokenType, s.policyId.GetStringValue())
+	userIdentityToken, err := s.getIdentityToken(s.tokenType, s.policyId.GetStringValue(), s.userTokenSecurityPolicy)
 	if err != nil {
 		s.log.Debug().Err(err).Msg("no identity token")
 		connection.fireConnectionError(err, errChan)
@@ -1457,6 +1460,10 @@ func (s *SecureChannel) getTokenId() uint32 {
 //   - @param sessionResponse - The CreateSessionResponse message returned by the server
 //   - @throws PlcRuntimeException - If no endpoint with a compatible policy is found raise and error.
 func (s *SecureChannel) selectEndpoint(sessionResponse readWriteModel.CreateSessionResponse) {
+	// Nothing from an earlier session carries over into the choice.
+	s.policyId = nil
+	s.tokenType = 0xffffffff
+	s.userTokenSecurityPolicy = ""
 	// Get a list of the endpoints which match ours.
 	var filteredEndpoints []readWriteModel.EndpointDescription
 	for _, endpoint := range sessionResponse.GetServerEndpoints() {
@@ -1472,7 +1479,7 @@ func (s *SecureChannel) selectEndpoint(sessionResponse readWriteModel.CreateSess
 		for i, definition := range endpoint.GetUserIdentityTokens() {
 			userIdentityTokens[i] = definition.(readWriteModel.UserTokenPolicy)
 		}
-		s.hasIdentity(userIdentityTokens)
+		s.hasIdentity(endpoint, userIdentityTokens)
 	}
 
 	if s.policyId == nil {
@@ -1524,31 +1531,78 @@ func (s *SecureChannel) isEndpoint(endpoint readWriteModel.EndpointDescription) 
 }
 
 // hasIdentity confirms that a policy that matches the connection string is available from
-//   - the returned endpoints. It sets the policyId and tokenType for the policy to use.
+//   - the returned endpoints. It sets the policyId, tokenType and userTokenSecurityPolicy for the policy to use.
+//   - A policy that encrypts the token is kept over a later one of the same type that does not, as plc4j
+//     prefers one (userTokenProtection).
+//   - @param endpoint - the endpoint description the policies belong to.
 //   - @param policies - A list of policies returned with the endpoint description.
-func (s *SecureChannel) hasIdentity(policies []readWriteModel.UserTokenPolicy) {
+func (s *SecureChannel) hasIdentity(endpoint readWriteModel.EndpointDescription, policies []readWriteModel.UserTokenPolicy) {
 	for _, identityToken := range policies {
-		if (identityToken.GetTokenType() == readWriteModel.UserTokenType_userTokenTypeAnonymous) && (s.username == "") {
-			s.policyId = identityToken.GetPolicyId()
-			s.tokenType = identityToken.GetTokenType()
-		} else if (identityToken.GetTokenType() == readWriteModel.UserTokenType_userTokenTypeUserName) && (s.username != "") {
-			s.policyId = identityToken.GetPolicyId()
-			s.tokenType = identityToken.GetTokenType()
+		anonymous := identityToken.GetTokenType() == readWriteModel.UserTokenType_userTokenTypeAnonymous && s.username == ""
+		userName := identityToken.GetTokenType() == readWriteModel.UserTokenType_userTokenTypeUserName && s.username != ""
+		if !anonymous && !userName {
+			continue
+		}
+		tokenSecurityPolicy := s.userTokenSecurityPolicyOf(endpoint, identityToken)
+		if s.policyId != nil && s.tokenType == identityToken.GetTokenType() &&
+			userTokenProtection(tokenSecurityPolicy) < userTokenProtection(s.userTokenSecurityPolicy) {
+			continue
+		}
+		s.policyId = identityToken.GetPolicyId()
+		s.tokenType = identityToken.GetTokenType()
+		s.userTokenSecurityPolicy = tokenSecurityPolicy
+	}
+}
+
+// userTokenProtection ranks user token security policies: one this driver encrypts with, then one
+// that encrypts in a way this driver does not support (taking it fails the connection rather than
+// sending the password in a weaker form than plc4j would), then None.
+func userTokenProtection(tokenSecurityPolicy string) int {
+	encryption, known := userTokenEncryptions[tokenSecurityPolicy]
+	switch {
+	case known && encryption.algorithm == "" && encryption.unsupported == "":
+		return 0
+	case !known || encryption.unsupported != "":
+		return 1
+	default:
+		return 2
+	}
+}
+
+// userTokenSecurityPolicyOf is the security policy governing a user identity token: the one its
+// policy names, or, when it names none (or one unknown here), the endpoint's, as in plc4j (OPC UA
+// Part 4, UserTokenPolicy). An endpoint naming none falls back to the channel's.
+func (s *SecureChannel) userTokenSecurityPolicyOf(endpoint readWriteModel.EndpointDescription, identityToken readWriteModel.UserTokenPolicy) string {
+	if uri := identityToken.GetSecurityPolicyUri(); uri != nil && uri.GetStringValue() != nil && *uri.GetStringValue() != "" {
+		if _, known := userTokenEncryptions[*uri.GetStringValue()]; known {
+			return *uri.GetStringValue()
+		}
+		s.log.Warn().Str("securityPolicy", *uri.GetStringValue()).Msg("Unknown user token security policy, falling back to the endpoint policy")
+	}
+	if endpoint != nil {
+		if uri := endpoint.GetSecurityPolicyUri(); uri != nil && uri.GetStringValue() != nil {
+			if _, known := userTokenEncryptions[*uri.GetStringValue()]; known {
+				return *uri.GetStringValue()
+			}
 		}
 	}
+	return s.securityPolicy
 }
 
 // getIdentityToken creates an IdentityToken to authenticate with a server.
 //   - @param tokenType      the token type
 //   - @param policyId 	 	 the policy id
+//   - @param tokenSecurityPolicy the security policy URI of the user token policy
 //   - @return returns an ExtensionObject with an IdentityToken, or an error when none may or can be built.
 //
-// A UserName token's password is encrypted to the server certificate of the CreateSession
-// response. Unless that certificate is trusted (checkCertificateForCredentials), the token is
-// refused without allow-insecure-credentials: the encryption would not keep the password from
-// whoever presented that certificate. The check sits before the password is touched, so a refused
-// token leaves nothing behind to send.
-func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType, policyId *string) (readWriteModel.ExtensionObject, error) {
+// A UserName token's password is encrypted as the security policy of the user token policy says
+// (userTokenEncryptions), to the server certificate of the CreateSession response, as plc4j does.
+// With security policy None it is sent as it is, which only allow-insecure-credentials allows. On a
+// channel with security policy None the certificate arrived unauthenticated: unless it is trusted
+// (checkCertificateForCredentials), the token is refused without allow-insecure-credentials, as the
+// encryption would not keep the password from whoever presented that certificate. The checks sit
+// before the password is touched, so a refused token leaves nothing behind to send.
+func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType, policyId *string, tokenSecurityPolicy string) (readWriteModel.ExtensionObject, error) {
 	switch tokenType {
 	case readWriteModel.UserTokenType_userTokenTypeAnonymous:
 		//If we aren't using authentication tell the server we would like to log in anonymously
@@ -1566,31 +1620,52 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 			anonymousIdentityToken,
 		), nil
 	case readWriteModel.UserTokenType_userTokenTypeUserName:
-		if err := s.checkCertificateForCredentials(); err != nil {
+		encryption, known := userTokenEncryptions[tokenSecurityPolicy]
+		if !known {
+			return nil, errors.Errorf("the user token security policy %q is not supported", tokenSecurityPolicy)
+		}
+		if encryption.unsupported != "" {
+			return nil, errors.Errorf("the user token security policy %s is not supported: %s", tokenSecurityPolicy, encryption.unsupported)
+		}
+		passwordBytes := []byte(s.password)
+		var tokenPassword []byte
+		encryptionAlgorithm := NULL_STRING
+		if encryption.algorithm == "" {
+			// Security policy None: the password goes as it is, without a length prefix or nonce.
 			if !s.configuration.AllowInsecureCredentials {
-				return nil, err
+				return nil, errPlaintextCredentials
 			}
 			s.log.Warn().
 				Str("username", s.username).
-				Err(err).
-				Msg("allow-insecure-credentials is set: sending the password encrypted to a server certificate that is not trusted")
-		}
-		// Encrypt the length of password and server nonce (int32, little endian), the password and
-		// the server nonce to the server's public key, as plc4j does. binary.Write of a Go int
-		// fails, which left the length out before.
-		passwordBytes := []byte(s.password)
-		encodeablePassword := binary.LittleEndian.AppendUint32(nil, uint32(len(passwordBytes)+len(s.senderNonce)))
-		encodeablePassword = append(encodeablePassword, passwordBytes...)
-		encodeablePassword = append(encodeablePassword, s.senderNonce...)
-		encryptedPassword, err := s.encryptionHandler.encryptPassword(encodeablePassword)
-		if err != nil {
-			return nil, errors.Wrap(err, "error encrypting password")
+				Msg("allow-insecure-credentials is set: sending the password unencrypted, as the user token policy has security policy None")
+			tokenPassword = passwordBytes
+		} else {
+			if err := s.checkCertificateForCredentials(); err != nil {
+				if !s.configuration.AllowInsecureCredentials {
+					return nil, err
+				}
+				s.log.Warn().
+					Str("username", s.username).
+					Err(err).
+					Msg("allow-insecure-credentials is set: sending the password encrypted to a server certificate that is not trusted")
+			}
+			// Encrypt the length of password and server nonce (int32, little endian), the password and
+			// the server nonce to the server's public key, as plc4j does.
+			encodeablePassword := binary.LittleEndian.AppendUint32(nil, uint32(len(passwordBytes)+len(s.senderNonce)))
+			encodeablePassword = append(encodeablePassword, passwordBytes...)
+			encodeablePassword = append(encodeablePassword, s.senderNonce...)
+			encryptedPassword, err := s.encryptionHandler.encryptPassword(encodeablePassword, encryption)
+			if err != nil {
+				return nil, errors.Wrap(err, "error encrypting password")
+			}
+			tokenPassword = encryptedPassword
+			encryptionAlgorithm = readWriteModel.NewPascalString(new(encryption.algorithm))
 		}
 		userNameIdentityToken := readWriteModel.NewUserNameIdentityToken(
 			readWriteModel.NewPascalString(policyId),
 			readWriteModel.NewPascalString(&s.username),
-			readWriteModel.NewPascalByteString(int32(len(encryptedPassword)), encryptedPassword),
-			readWriteModel.NewPascalString(new(PASSWORD_ENCRYPTION_ALGORITHM)),
+			readWriteModel.NewPascalByteString(int32(len(tokenPassword)), tokenPassword),
+			encryptionAlgorithm,
 		)
 		extExpandedNodeId := readWriteModel.NewExpandedNodeId(
 			false, //Namespace Uri Specified

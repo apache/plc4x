@@ -54,6 +54,15 @@ Incompatible changes
   bind; drivers in OSGi now resolve transports through the
   service registry (see Bug Fixes). This also drops the
   transports-api bundle's requirement on an SCR implementation.
+- plc4go OPC UA: a username login encrypts the password with the
+  algorithm of the security policy of the server's user token
+  policy (or of the endpoint, when the token policy names none),
+  as plc4j does, and names that algorithm in the token; before, it
+  always used RSA-OAEP with SHA-1. A user token policy with
+  security policy None now has the password sent unencrypted, and
+  only with allow-insecure-credentials=true; without it the
+  connection fails. A user token policy with Basic128Rsa15 is not
+  supported.
 - plc4j OPC UA: a server certificate pinned with
   server-certificate-file is trusted only within its validity
   period, as plc4go and a trust store check it. An expired

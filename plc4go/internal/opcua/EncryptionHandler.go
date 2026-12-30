@@ -28,6 +28,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/binary"
+	"hash"
 
 	"github.com/rs/zerolog"
 
@@ -206,14 +207,45 @@ func (h *EncryptionHandler) getServerPublicKey() (*rsa.PublicKey, error) {
 	return publicKey, nil
 }
 
-// encryptPassword encrypts a UserName token secret with RSA-OAEP and SHA-1, the algorithm
-// PASSWORD_ENCRYPTION_ALGORITHM (http://www.w3.org/2001/04/xmlenc#rsa-oaep) names in the token.
-func (h *EncryptionHandler) encryptPassword(password []byte) ([]byte, error) {
+// userTokenEncryption is how a security policy encrypts the secret of a user identity token: the
+// asymmetric encryption algorithm of the policy (OPC UA Part 7), with the hash OAEP uses.
+type userTokenEncryption struct {
+	// algorithm is the URI the token names as its encryptionAlgorithm; empty for security policy
+	// None, which sends the secret as it is.
+	algorithm string
+	// oaepHash makes the OAEP hash function.
+	oaepHash func() hash.Hash
+	// unsupported says why this driver does not encrypt with this policy.
+	unsupported string
+}
+
+const (
+	securityPolicyUriPrefix = "http://opcfoundation.org/UA/SecurityPolicy#"
+	securityPolicyNoneUri   = securityPolicyUriPrefix + "None"
+)
+
+var (
+	rsaOaepSha1   = userTokenEncryption{algorithm: PASSWORD_ENCRYPTION_ALGORITHM, oaepHash: sha1.New}
+	rsaOaepSha256 = userTokenEncryption{algorithm: "http://opcfoundation.org/UA/security#rsa-oaep-sha2-256", oaepHash: sha256.New}
+	// userTokenEncryptions are the security policies a user token may name, as plc4j knows them.
+	userTokenEncryptions = map[string]userTokenEncryption{
+		securityPolicyNoneUri:                             {},
+		securityPolicyUriPrefix + "Basic128Rsa15":         {unsupported: "it encrypts with RSA PKCS #1 v1.5, which this driver does not use"},
+		securityPolicyUriPrefix + "Basic256":              rsaOaepSha1,
+		securityPolicyUriPrefix + "Basic256Sha256":        rsaOaepSha1,
+		securityPolicyUriPrefix + "Aes128_Sha256_RsaOaep": rsaOaepSha1,
+		securityPolicyUriPrefix + "Aes256_Sha256_RsaPss":  rsaOaepSha256,
+	}
+)
+
+// encryptPassword encrypts a UserName token secret to the server certificate with the given
+// encryption, the one of the user token's security policy.
+func (h *EncryptionHandler) encryptPassword(password []byte, encryption userTokenEncryption) ([]byte, error) {
 	publicKey, err := h.getServerPublicKey()
 	if err != nil {
 		return nil, err
 	}
-	encryptOAEP, err := rsa.EncryptOAEP(sha1.New(), rand.Reader, publicKey, password, nil)
+	encryptOAEP, err := rsa.EncryptOAEP(encryption.oaepHash(), rand.Reader, publicKey, password, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "error EncryptOAEP")
 	}

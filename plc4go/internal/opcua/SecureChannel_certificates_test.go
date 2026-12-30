@@ -186,7 +186,7 @@ func TestSecureChannel_adoptSessionCertificate_checksNothingOnAChannelWithSecuri
 	channel = newCredentialsTestChannel(zerolog.Nop(), Configuration{SecurityPolicy: "None"}, nil)
 	assert.NoError(t, channel.adoptSessionCertificate(sessionResponse(nil, nil, basic256Sha256Uri)))
 	require.NoError(t, channel.adoptSessionCertificate(sessionResponse([]byte{1, 2, 3}, nil, basic256Sha256Uri)), "bytes that are no certificate")
-	_, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"))
+	_, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
 	assert.Error(t, err, "and no password is encrypted to them")
 
 	encrypted := encryptedChannel(zerolog.Nop(), trusting(server.certificate), server.certificate)
@@ -293,7 +293,7 @@ func TestSecureChannel_activateSession_sendsAPasswordToATrustedCertificate(t *te
 	configuration.verifier = trusting(certificate)
 
 	written, connectErr, _ := activateSession(t, configuration,
-		createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeUserName, "username"))
+		createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeUserName, "username", basic256Sha256Uri))
 
 	require.NoError(t, connectErr)
 	assert.NotEmpty(t, written)
@@ -324,7 +324,7 @@ func TestSecureChannel_getIdentityToken_sendsThePasswordToATrustedCertificate(t 
 	configuration.verifier = trusting(server.certificate)
 	channel := newCredentialsTestChannel(zerolog.New(&logged), configuration, server.certificate)
 
-	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"))
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
 
 	require.NoError(t, err)
 	encrypted := token.GetBody().(readWriteModel.UserNameIdentityToken).GetPassword().GetStringValue()
@@ -345,7 +345,7 @@ func TestSecureChannel_getIdentityToken_refusesAnUntrustedCertificate(t *testing
 	configuration.verifier = trusting(trusted.certificate)
 	channel := newCredentialsTestChannel(zerolog.Nop(), configuration, presented.certificate)
 
-	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"))
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
 
 	require.ErrorIs(t, err, errInsecureCredentials)
 	assert.Contains(t, err.Error(), "not trusted")
@@ -364,7 +364,7 @@ func TestSecureChannel_getIdentityToken_checksTheWholeChain(t *testing.T) {
 	require.NoError(t, channel.adoptSessionCertificate(sessionResponse(
 		append(append([]byte{}, server.certificate.Raw...), intermediate.certificate.Raw...), nil, basic256Sha256Uri)))
 
-	_, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"))
+	_, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
 
 	assert.NoError(t, err)
 }

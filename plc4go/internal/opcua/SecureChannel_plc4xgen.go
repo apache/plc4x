@@ -83,6 +83,10 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		return err
 	}
 
+	if err := writeBuffer.WriteString("userTokenSecurityPolicy", uint32(len(d.userTokenSecurityPolicy)*8), d.userTokenSecurityPolicy, utils.WithEncoding("UTF-8")); err != nil {
+		return err
+	}
+
 	if err := writeBuffer.WriteBit("discovery", d.discovery); err != nil {
 		return err
 	}

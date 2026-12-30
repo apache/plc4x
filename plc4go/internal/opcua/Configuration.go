@@ -68,7 +68,8 @@ type Configuration struct {
 	// and on such a channel that certificate arrives unauthenticated: whoever answers the
 	// connection can present their own and decrypt the password. Unless the certificate is trusted
 	// (TrustStore, ServerCertificateFile, or Verify=false), the login is refused without this.
-	// PLC4J declares the same option.
+	// A user token policy with security policy None has the password sent unencrypted; that, too,
+	// is refused without this. PLC4J declares the same option.
 	AllowInsecureCredentials bool
 	// Verify (tls.verify, default true) verifies the server certificate. False trusts any
 	// certificate, as in plc4j.
@@ -209,6 +210,12 @@ var errInsecureCredentials = errors.New("refusing to send the username and passw
 	"unauthenticated, and it is not trusted - the encryption would not protect the password. " +
 	"Make the certificate trusted with tls.trust-store or server-certificate-file, connect anonymously, " +
 	"or set allow-insecure-credentials=true to send them anyway")
+
+// errPlaintextCredentials is why a login with a username is refused without the opt-in when the
+// user token policy the server offers has security policy None.
+var errPlaintextCredentials = errors.New("refusing to send the username and password: the user token policy " +
+	"the server offers has security policy None, so the token would carry the password unencrypted. " +
+	"Connect anonymously, or set allow-insecure-credentials=true to send it anyway")
 
 // hasTrustAnchor says whether a server certificate can be trusted at all: something to trust
 // is configured, or verification is turned off.
