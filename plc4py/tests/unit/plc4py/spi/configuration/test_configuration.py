@@ -92,3 +92,51 @@ def test_configuration_standard_no_parameters():
     assert config.host == "127.0.0.1"
     assert config.port == None
     assert config.parameters["test"] == "plc4x"
+
+
+# The options are split as plc4go splits them (url.Values): '&' separates them, the first '='
+# separates name and value, both are percent-decoded, names keep their case, a bare name has an
+# empty value, and the first of a repeated name counts.
+
+
+def test_a_bare_name_has_an_empty_value_and_the_other_options_are_kept():
+    config = PlcConfiguration("modbus-tcp://127.0.0.1?flag&default-unit-identifier=5")
+    assert config.parameters == {"flag": "", "default-unit-identifier": "5"}
+
+
+def test_a_bare_name_at_the_end_is_kept():
+    config = PlcConfiguration("modbus-tcp://127.0.0.1?default-unit-identifier=5&flag")
+    assert config.parameters == {"default-unit-identifier": "5", "flag": ""}
+
+
+def test_the_first_of_a_repeated_name_counts():
+    config = PlcConfiguration("modbus-tcp://127.0.0.1?a=1&b=2&a=3")
+    assert config.parameters == {"a": "1", "b": "2"}
+    assert config.repeated_parameters == {"a"}
+
+
+def test_names_and_values_are_percent_decoded_and_split_at_the_first_equals_sign():
+    config = PlcConfiguration(
+        "modbus-tcp://127.0.0.1?ping-address=4x00001%3ABOOL&a=b=c"
+    )
+    assert config.parameters == {"ping-address": "4x00001:BOOL", "a": "b=c"}
+
+
+def test_names_keep_their_case():
+    config = PlcConfiguration("modbus-tcp://127.0.0.1?Request-Timeout-Ms=5")
+    assert config.parameters == {"Request-Timeout-Ms": "5"}
+
+
+def test_a_host_name_with_a_hyphen_is_kept_whole():
+    config = PlcConfiguration("modbus-tcp:tcp://plc-1.local:5020?a=1")
+    assert config.protocol == "modbus-tcp"
+    assert config.transport == "tcp"
+    assert config.host == "plc-1.local"
+    assert config.port == 5020
+    assert config.parameters == {"a": "1"}
+
+
+def test_the_host_keeps_its_case():
+    config = PlcConfiguration("modbus-tcp://PLC-1:502")
+    assert config.host == "PLC-1"
+    assert config.port == 502

@@ -70,7 +70,7 @@ class ModbusConfiguration(PlcConfiguration):
         self.transport = self.transport or MODBUS_TCP_DEFAULT_TRANSPORT
         self.port = self.port or MODBUS_TCP_DEFAULT_PORTS.get(self.transport.lower())
 
-        reader = OptionReader(self.parameters)
+        reader = OptionReader(self.parameters, self.repeated_parameters)
         self.options: ModbusTcpOptions = ModbusTcpOptions.parse(reader)
         self._apply_legacy_options(reader)
         reader.report_unknown("modbus-tcp", MODBUS_TCP_OPTION_DECLARATIONS)

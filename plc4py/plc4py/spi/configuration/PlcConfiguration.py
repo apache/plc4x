@@ -18,7 +18,13 @@
 #
 import re
 from dataclasses import InitVar, dataclass, field
-from typing import Dict, Optional
+from typing import Dict, Optional, Set
+from urllib.parse import unquote_plus
+
+# protocol[:transport]://authority[/path][?options]
+_CONNECTION_STRING = re.compile(
+    r"^(?P<protocol>[^:/?#]*)(:(?P<transport>[^:/?#]*))?://(?P<authority>[^/?#]*)[^?#]*(\?(?P<options>[^#]*))?"
+)
 
 
 @dataclass
@@ -29,33 +35,55 @@ class PlcConfiguration:
     host: Optional[str] = None
     port: Optional[int] = None
     parameters: Dict[str, str] = field(default_factory=lambda: {})
+    # The option names the connection string sets more than once; parameters holds the first value.
+    repeated_parameters: Set[str] = field(default_factory=set)
 
     def __post_init__(self, url):
         self._parse_configuration(url)
 
     def _parse_configuration(self, url):
-        regex = (
-            r"^(?P<protocol>[\w-]*)"
-            + r"(:(?P<transport>[\w-]*))?"
-            + r":\/\/(?P<host>[\w+.]*)"
-            + r"(:(?P<port>\d+))?"
-            + r"/?(?P<parameters>(([^&=]*={1}[^&=]*){1}&*)*)"
-        )
-        matches = re.search(regex, url)
+        matches = _CONNECTION_STRING.search(url)
+        if matches is None:
+            raise ValueError(f"Not a connection string: {url}")
 
         self.protocol = matches.group("protocol")
 
         if matches.group("transport") is not None:
             self.transport = matches.group("transport")
 
-        self.host = matches.group("host")
+        # host[:port], the host as written (plc4go keeps its case); an IPv6 address is in brackets
+        host, colon, port = matches.group("authority").rpartition(":")
+        if not colon or "]" in port:
+            host, port = matches.group("authority"), ""
+        self.host = host
+        if port != "":
+            if not port.isdigit():
+                raise ValueError(f"Invalid port {port!r} in connection string {url}")
+            self.port = int(port)
 
-        if matches.group("port") is not None:
-            self.port = int(matches.group("port"))
+        self.parameters, self.repeated_parameters = parse_options(
+            matches.group("options") or ""
+        )
 
-        parameters = matches.group("parameters")
-        if parameters is not None and parameters != "":
-            self.parameters = {
-                item.split("=")[0]: item.split("=")[1]
-                for item in parameters[1:].split("&")
-            }
+
+def parse_options(query: str):
+    """
+    Splits the options of a connection string as plc4go does (url.Values): '&' separates them, the
+    first '=' separates name and value, both are percent-decoded ('+' is a space), names keep their
+    case, a bare name has an empty value and the first of a repeated name counts.
+
+    :return: the options, first value per name, and the names that were given more than once.
+    """
+    parameters: Dict[str, str] = {}
+    repeated: Set[str] = set()
+    for item in query.split("&"):
+        if item == "":
+            continue
+        name, _, value = item.partition("=")
+        name = unquote_plus(name)
+        value = unquote_plus(value)
+        if name in parameters:
+            repeated.add(name)
+            continue
+        parameters[name] = value
+    return parameters, repeated

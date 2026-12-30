@@ -251,3 +251,32 @@ async def test_a_late_answer_to_a_request_that_timed_out_is_dropped():
     protocol.data_received(answer)
 
     assert 1 not in protocol.messages
+
+
+def test_a_repeated_option_is_reported_and_the_first_value_is_used(caplog):
+    with caplog.at_level(logging.WARNING):
+        config = ModbusConfiguration(
+            "modbus-tcp://127.0.0.1?default-unit-identifier=3&default-unit-identifier=4"
+        )
+
+    assert config.unit_identifier == 3
+    assert (
+        "Option 'default-unit-identifier' must be unique; the first value is used"
+        in caplog.text
+    )
+
+
+def test_options_after_a_bare_one_are_read_and_the_bare_one_reported(caplog):
+    with caplog.at_level(logging.WARNING):
+        config = ModbusConfiguration(
+            "modbus-tcp://127.0.0.1?flag&default-unit-identifier=5&unit-identifier=7"
+        )
+
+    assert config.unit_identifier == 5
+    assert "'flag' is not known to the modbus-tcp driver" in caplog.text
+    assert "'unit-identifier' is not known to the modbus-tcp driver" in caplog.text
+
+
+def test_a_bare_option_means_its_default():
+    config = ModbusConfiguration("modbus-tcp://127.0.0.1?default-unit-identifier")
+    assert config.unit_identifier == 1

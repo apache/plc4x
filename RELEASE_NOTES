@@ -133,6 +133,17 @@ New Features
 Incompatible changes
 --------------------
 
+- plc4py: connection-string options are split as plc4go and
+  plc4j split them. A bare option (?flag) has an empty value,
+  which means the option's default; before, it made plc4py drop
+  every option of the connection string without a word, or fail
+  with an IndexError when it came last. The first of a repeated
+  option counts and is reported as not unique (the last one
+  counted). Names and values are percent-decoded, a value keeps
+  every "=" after the first, and a host name with a hyphen
+  (plc-1.local) is read whole (it was cut at the hyphen and the
+  rest taken for an option).
+
 - plc4py Modbus: the options unit_identifier and byte_order are
   deprecated; they still work, with a warning, and the plc4j and
   plc4go names default-unit-identifier and

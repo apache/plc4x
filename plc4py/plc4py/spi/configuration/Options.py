@@ -21,15 +21,14 @@ What the options code generated from a protocol's options specification
 (protocols/<protocol>/src/main/resources/protocols/<protocol>/<protocol>.options) needs at runtime:
 the reader of the connection-string options, the value parsers and the declarations.
 
-The value parsers accept what plc4go's spi/options accepts, with the same messages. How the
-connection string itself is split into options (duplicate names, URL decoding) is up to
-PlcConfiguration and is not aligned by this module.
+The value parsers accept what plc4go's spi/options accepts, with the same messages. The connection
+string is split into options by PlcConfiguration, as plc4go splits it.
 """
 
 import logging
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Set
+from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 logger = logging.getLogger(__name__)
 
@@ -75,15 +74,23 @@ class OptionReader:
     asked for can be reported, as plc4j and plc4go do.
     """
 
-    def __init__(self, parameters: Dict[str, str]):
+    def __init__(self, parameters: Dict[str, str], repeated: Iterable[str] = ()):
+        """
+        :param parameters: the options, the first value of each name.
+        :param repeated: the names the connection string gives more than once.
+        """
         self._parameters = dict(parameters)
+        self._repeated: Set[str] = set(repeated)
         self._consumed: Set[str] = set()
 
     def get(self, name: str) -> Optional[str]:
         """
         The value of an option, or None when it was not supplied or is empty. Asking marks the
-        option as read, whether or not it was supplied.
+        option as read, whether or not it was supplied. A name given more than once is reported,
+        as plc4go reports it, and its first value is used.
         """
+        if name in self._repeated and name not in self._consumed:
+            logger.warning("Option '%s' must be unique; the first value is used", name)
         self._consumed.add(name)
         value = self._parameters.get(name)
         if value is None or value == "":

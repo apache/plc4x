@@ -73,8 +73,8 @@ def test_the_generated_module_is_generated_from_the_current_specification():
 class _RecordingReader(OptionReader):
     readers = []
 
-    def __init__(self, parameters):
-        super().__init__(parameters)
+    def __init__(self, parameters, repeated=()):
+        super().__init__(parameters, repeated)
         _RecordingReader.readers.append(self)
 
 
