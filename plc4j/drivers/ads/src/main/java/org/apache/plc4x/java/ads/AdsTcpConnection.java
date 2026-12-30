@@ -30,7 +30,6 @@ import org.apache.plc4x.java.ads.resolution.ResolvedAdsTag;
 import org.apache.plc4x.java.ads.resolution.TagResolver;
 import org.apache.plc4x.java.ads.resolution.ValueDecoder;
 import org.apache.plc4x.java.ads.resolution.ValueEncoder;
-import org.apache.plc4x.java.ads.tag.AdsTag;
 import org.apache.plc4x.java.ads.tag.AdsTagHandler;
 import org.apache.plc4x.java.ads.tag.DirectAdsStringTag;
 import org.apache.plc4x.java.ads.tag.DirectAdsTag;
@@ -94,8 +93,8 @@ import java.util.stream.Collectors;
  *
  * <p>Logic semantics (table loading, sum-up reads/writes, recursive subscribe/unsubscribe,
  * symbol/datatype invalidation on online-/symbol-version change, browse, route-setup) are
- * preserved from the original implementation, including its known TODOs around symbolic-tag
- * resolution.
+ * preserved from the original implementation. Reads, writes and subscriptions resolve a symbolic
+ * address against the loaded tables with {@link TagResolver}.
  */
 public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
 
@@ -106,7 +105,6 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     private final Map<Long, CompletableFuture<AmsTCPPacket>> pendingRequests = new ConcurrentHashMap<>();
 
     private final Map<DefaultPlcConsumerRegistration, Consumer<PlcSubscriptionEvent>> consumers = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<SymbolicAdsTag, CompletableFuture<Void>> pendingResolutionRequests = new ConcurrentHashMap<>();
 
     private String adsVersion;
     private String deviceName;
@@ -1001,23 +999,17 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
 
     @Override
     protected CompletableFuture<PlcSubscriptionResponse> onSubscribe(PlcSubscriptionRequest subscriptionRequest) {
-        List<PlcTag> innerTags = subscriptionRequest.getTags().stream()
-            .map(t -> ((PlcSubscriptionTag) t).getTag())
-            .collect(Collectors.toList());
-
-        return getDirectAddresses(innerTags).thenCompose(resolvedTags -> {
-            if (resolvedTags == null) {
-                return CompletableFuture.failedFuture(new PlcException("Tags are null"));
-            }
-            return executeSubscribe(subscriptionRequest, resolvedTags);
-        });
-    }
-
-    private CompletableFuture<PlcSubscriptionResponse> executeSubscribe(PlcSubscriptionRequest subscriptionRequest, Map<AdsTag, DirectAdsTag> resolvedTags) {
+        // Every tag is resolved as a read resolves it, against the tables loaded now: an element
+        // or a range of an array, a member, a global with a leading dot. Without the tables a
+        // symbolic address is refused here, as a read refuses it - nothing says where it lies or
+        // what type its value has.
+        TagResolver resolver = new TagResolver(symbolTable, dataTypeTable,
+            getConfiguration().isLoadSymbolAndDataTypeTables());
         // One packet per tag, in the order of the tag names; a tag that cannot be subscribed to
         // keeps its place with null and the response code it gets, so the tags after it are
         // matched with their own packets.
         List<AmsTCPPacket> amsTCPPackets = new ArrayList<>();
+        Map<String, ResolvedAdsTag> resolvedTags = new HashMap<>();
         Map<String, PlcResponseCode> notSubscribed = new HashMap<>();
         for (String tagName : subscriptionRequest.getTagNames()) {
             PlcSubscriptionTag t = subscriptionRequest.getTag(tagName);
@@ -1027,28 +1019,34 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             } catch (PlcException e) {
                 return CompletableFuture.failedFuture(e);
             }
-            // The address the tag was resolved to, looked up once: a table loaded meanwhile does
-            // not make the type and the address disagree.
-            DirectAdsTag directAdsTag = resolvedTags.get((AdsTag) t.getTag());
-            if (directAdsTag == null) {
+            ResolvedAdsTag resolved;
+            try {
+                resolved = resolveForReadOrWrite(resolver, t.getTag());
+            } catch (PlcInvalidTagException e) {
+                LOGGER.debug("Cannot resolve tag {}: {}", tagName, e.getMessage());
                 amsTCPPackets.add(null);
                 notSubscribed.put(tagName, PlcResponseCode.INVALID_ADDRESS);
                 continue;
-            }
-            Optional<AdsDataTypeTableEntry> dataTypeOpt = getDataTypeTableEntry(directAdsTag.getPlcDataType());
-            if (dataTypeOpt.isEmpty()) {
+            } catch (Exception e) {
+                LOGGER.warn("Error resolving tag {}", tagName, e);
                 amsTCPPackets.add(null);
                 notSubscribed.put(tagName, PlcResponseCode.INTERNAL_ERROR);
                 continue;
             }
-            AdsDataTypeTableEntry dataType = dataTypeOpt.get();
-            // TODO: We should implement multi-dimensional arrays here ...
-            int numberOfElements = (t.getArrayInfo().isEmpty()) ? 1 : t.getArrayInfo().getFirst().getSize();
+            if (resolved.sizeInBytes() <= 0) {
+                // A direct address of a type that is neither a primitive nor in the table: nothing
+                // says how much to watch.
+                LOGGER.warn("Cannot subscribe to tag {}: the size of its type {} is not known", tagName,
+                    resolved.dataTypeName());
+                amsTCPPackets.add(null);
+                notSubscribed.put(tagName, PlcResponseCode.INTERNAL_ERROR);
+                continue;
+            }
+            resolvedTags.put(tagName, resolved);
             amsTCPPackets.add(new AmsTCPPacket(new AdsAddDeviceNotificationRequest(
                 getConfiguration().getTargetAmsNetId(), getConfiguration().getTargetAmsPort(),
                 getConfiguration().getSourceAmsNetId(), getConfiguration().getSourceAmsPort(), ReturnCode.OK, getInvokeId(),
-                directAdsTag.getIndexGroup(), directAdsTag.getIndexOffset(),
-                dataType.getSize() * numberOfElements,
+                resolved.indexGroup(), resolved.indexOffset(), resolved.sizeInBytes(),
                 t.getPlcSubscriptionType() == PlcSubscriptionType.CYCLIC ? AdsTransMode.CYCLIC : AdsTransMode.ON_CHANGE,
                 0L,
                 cycleTime)));
@@ -1083,7 +1081,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
 
     private void subscribeRecursively(PlcSubscriptionRequest subscriptionRequest,
                                       Iterator<String> tagNames,
-                                      Map<AdsTag, DirectAdsTag> resolvedTags,
+                                      Map<String, ResolvedAdsTag> resolvedTags,
                                       Map<String, PlcResponseCode> notSubscribed,
                                       Map<String, PlcResponseItem<PlcSubscriptionHandle>> responses,
                                       CompletableFuture<PlcSubscriptionResponse> future,
@@ -1108,16 +1106,12 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
                 return;
             }
             if (response.getResult() == ReturnCode.OK) {
-                PlcSubscriptionTag subscriptionTag = subscriptionRequest.getTag(tagName);
-                String dataTypeName = resolvedTags.get((AdsTag) subscriptionTag.getTag()).getPlcDataType();
-                Optional<AdsDataTypeTableEntry> dt = getDataTypeTableEntry(dataTypeName);
-                if (dt.isEmpty()) {
-                    future.completeExceptionally(new PlcRuntimeException("Could not find data type: " + dataTypeName));
-                    return;
-                }
+                ResolvedAdsTag resolved = resolvedTags.get(tagName);
                 responses.put(tagName, new DefaultPlcResponseItem<>(
                     parsePlcResponseCode(response.getResult()),
-                    new AdsSubscriptionHandle(this, tagName, dt.get(), response.getNotificationHandle())));
+                    new AdsSubscriptionHandle(this, tagName,
+                        getDataTypeTableEntry(resolved.dataTypeName()).orElse(null), resolved,
+                        response.getNotificationHandle())));
                 if (!hasMorePackets) {
                     future.complete(new DefaultPlcSubscriptionResponse(subscriptionRequest, responses));
                     return;
@@ -1233,21 +1227,22 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     private Map<String, PlcResponseItem<PlcValue>> convertSampleToPlc4XResult(AdsSubscriptionHandle subscriptionHandle, byte[] data) {
         Map<String, PlcResponseItem<PlcValue>> values = new HashMap<>();
         values.put(subscriptionHandle.getTagName(),
-            decodeSample(dataTypeTable, subscriptionHandle.getTagName(), subscriptionHandle.getAdsDataType(), data));
+            decodeSample(dataTypeTable, subscriptionHandle.getTagName(), subscriptionHandle.getResolvedTag(), data));
         return values;
     }
 
     /**
-     * Decodes the data of one notification sample. A value that cannot be decoded fails only its
-     * own tag, as a read does, and not the other samples of the same notification.
+     * Decodes the data of one notification sample as a read decodes the same tag. A value that
+     * cannot be decoded fails only its own tag, as a read does, and not the other samples of the
+     * same notification.
      */
     static PlcResponseItem<PlcValue> decodeSample(Map<String, AdsDataTypeTableEntry> dataTypeTable,
-                                                  String tagName, AdsDataTypeTableEntry dataType, byte[] data) {
-        ReadBufferByteBased rb = new ReadBufferByteBased(data, WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
+                                                  String tagName, ResolvedAdsTag tag, byte[] data) {
+        ReadBufferByteBased rb = newLittleEndianBuffer(data);
         try {
             return new DefaultPlcResponseItem<>(PlcResponseCode.OK,
-                new ValueDecoder(dataTypeTable).decodeValueOf(rb, dataType));
-        } catch (BufferException e) {
+                new ValueDecoder(dataTypeTable).decode(rb, tag));
+        } catch (Exception e) {
             LOGGER.warn("Error decoding notification for tag {}", tagName, e);
             return new DefaultPlcResponseItem<>(PlcResponseCode.INTERNAL_ERROR, null);
         }
@@ -1306,201 +1301,8 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    // Symbolic resolution
+    // Data types
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-    private CompletableFuture<Map<AdsTag, DirectAdsTag>> getDirectAddresses(List<PlcTag> tags) {
-        CompletableFuture<Map<AdsTag, DirectAdsTag>> future = new CompletableFuture<>();
-
-        List<SymbolicAdsTag> referencedSymbolicTags = tags.stream()
-            .filter(SymbolicAdsTag.class::isInstance)
-            .map(SymbolicAdsTag.class::cast)
-            .toList();
-
-        List<SymbolicAdsTag> symbolicTagsNeedingResolution = referencedSymbolicTags.stream()
-            .filter(t -> getDirectAdsTagForSymbolicName(t) == null)
-            .toList();
-
-        if (!symbolicTagsNeedingResolution.isEmpty()) {
-            List<SymbolicAdsTag> requiredResolutionTags = symbolicTagsNeedingResolution.stream()
-                .filter(t -> !pendingResolutionRequests.containsKey(t))
-                .collect(Collectors.toList());
-            if (!requiredResolutionTags.isEmpty()) {
-                CompletableFuture<Void> resolutionFuture;
-                if (requiredResolutionTags.size() == 1) {
-                    SymbolicAdsTag t = requiredResolutionTags.getFirst();
-                    resolutionFuture = resolveSingleSymbolicAddress(t);
-                    pendingResolutionRequests.put(t, resolutionFuture);
-                } else {
-                    resolutionFuture = resolveMultipleSymbolicAddresses(requiredResolutionTags);
-                    for (SymbolicAdsTag t : requiredResolutionTags) {
-                        pendingResolutionRequests.put(t, resolutionFuture);
-                    }
-                }
-            }
-
-            CompletableFuture<Void> resolutionComplete = CompletableFuture.allOf(symbolicTagsNeedingResolution.stream()
-                .map(pendingResolutionRequests::get)
-                .toArray(CompletableFuture[]::new));
-
-            resolutionComplete.handleAsync((unused, throwable) -> {
-                Map<AdsTag, DirectAdsTag> mapping = new HashMap<>(tags.size());
-                for (PlcTag tag : tags) {
-                    if (tag instanceof SymbolicAdsTag) {
-                        if (pendingResolutionRequests.containsKey(tag) && pendingResolutionRequests.get(tag).isCompletedExceptionally()) {
-                            mapping.put((AdsTag) tag, null);
-                        } else {
-                            mapping.put((AdsTag) tag, getDirectAdsTagForSymbolicName(tag));
-                        }
-                    } else {
-                        mapping.put((AdsTag) tag, (DirectAdsTag) tag);
-                    }
-                }
-                return future.complete(mapping);
-            });
-        } else {
-            Map<AdsTag, DirectAdsTag> mapping = new HashMap<>(tags.size());
-            for (PlcTag tag : tags) {
-                if (tag instanceof SymbolicAdsTag) {
-                    mapping.put((AdsTag) tag, getDirectAdsTagForSymbolicName(tag));
-                } else {
-                    mapping.put((AdsTag) tag, (DirectAdsTag) tag);
-                }
-            }
-            future.complete(mapping);
-        }
-        return future;
-    }
-
-    private CompletableFuture<Void> resolveSingleSymbolicAddress(SymbolicAdsTag symbolicAdsTag) {
-        AmsPacket request = new AdsReadWriteRequest(
-            getConfiguration().getTargetAmsNetId(), getConfiguration().getTargetAmsPort(),
-            getConfiguration().getSourceAmsNetId(), getConfiguration().getSourceAmsPort(), ReturnCode.OK, getInvokeId(),
-            ReservedIndexGroups.ADSIGRP_SYM_HNDBYNAME.getValue(), 0L, 4L, null,
-            getNullByteTerminatedArray(symbolicAdsTag.getSymbolicAddress()));
-
-        return sendAmsRequest(request, AdsReadWriteResponse.class).thenCompose(response -> {
-            if (response.getResult() != ReturnCode.OK) {
-                return CompletableFuture.failedFuture(new PlcException(
-                    "Couldn't retrieve handle for symbolic tag " + symbolicAdsTag.getSymbolicAddress()
-                        + " got return code " + response.getResult().name()));
-            }
-            try {
-                ReadBuffer rb = new ReadBufferByteBased(response.getData(), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
-                long handle = rb.readUnsignedLong(32);
-                // TODO: Find out how to read the datatype for the given symbolic tag
-                //       (the original implementation doesn't actually populate the symbolic→direct
-                //        mapping after retrieving the handle, so subscribe-on-symbolic isn't fully
-                //        functional — preserved as-is.)
-                return CompletableFuture.completedFuture(null);
-            } catch (BufferException e) {
-                return CompletableFuture.failedFuture(e);
-            }
-        });
-    }
-
-    private CompletableFuture<Void> resolveMultipleSymbolicAddresses(List<SymbolicAdsTag> symbolicAdsTags) {
-        long expectedResponseDataSize = (long) symbolicAdsTags.size() * 12;
-        byte[] addressData = symbolicAdsTags.stream()
-            .map(SymbolicAdsTag::getSymbolicAddress).collect(Collectors.joining("")).getBytes();
-
-        AmsPacket request = new AdsReadWriteRequest(
-            getConfiguration().getTargetAmsNetId(), getConfiguration().getTargetAmsPort(),
-            getConfiguration().getSourceAmsNetId(), getConfiguration().getSourceAmsPort(), ReturnCode.OK, getInvokeId(),
-            ReservedIndexGroups.ADSIGRP_MULTIPLE_READ_WRITE.getValue(),
-            (long) symbolicAdsTags.size(), expectedResponseDataSize,
-            symbolicAdsTags.stream().map(t -> new AdsMultiRequestItemReadWrite(
-                ReservedIndexGroups.ADSIGRP_SYM_HNDBYNAME.getValue(), 0L, 4L, (long) t.getSymbolicAddress().length()))
-                .collect(Collectors.toList()),
-            addressData);
-
-        return sendAmsRequest(request, AdsReadWriteResponse.class).thenAccept(response -> {
-            ReadBuffer rb = new ReadBufferByteBased(response.getData(), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
-            Map<SymbolicAdsTag, Long> returnCodes = new HashMap<>();
-            symbolicAdsTags.forEach(t -> {
-                try {
-                    long returnCode = rb.readUnsignedLong(32);
-                    long itemLength = rb.readUnsignedLong(32);
-                    assert itemLength == 4;
-                    returnCodes.put(t, returnCode);
-                } catch (BufferException e) {
-                    throw new PlcRuntimeException(e);
-                }
-            });
-            symbolicAdsTags.forEach(t -> {
-                try {
-                    ReturnCode returnCode = ReturnCode.enumForValue(returnCodes.get(t));
-                    if (returnCode == ReturnCode.OK) {
-                        long handle = rb.readUnsignedLong(32);
-                        // TODO: Finish parsing of the response and possibly the reading of
-                        //       datatype information for the current tag (preserved as-is).
-                    } else if (returnCode == ReturnCode.ADSERR_DEVICE_SYMBOLNOTFOUND) {
-                        pendingResolutionRequests.put(t, CompletableFuture.failedFuture(
-                            new PlcInvalidTagException("Could not resolve tag " + t.getSymbolicAddress())));
-                    }
-                } catch (BufferException e) {
-                    throw new PlcRuntimeException(e);
-                }
-            });
-        });
-    }
-
-    private DirectAdsTag getDirectAdsTagForSymbolicName(PlcTag tag) {
-        if (tag instanceof DirectAdsTag d) {
-            return d;
-        }
-        SymbolicAdsTag symbolicAdsTag = (SymbolicAdsTag) tag;
-        String symbolicAddress = symbolicAdsTag.getSymbolicAddress();
-        String[] addressParts = symbolicAddress.split("\\.");
-
-        Map<String, AdsSymbolTableEntry> symbols = symbolTable;
-        if (addressParts.length < 2) {
-            AdsSymbolTableEntry entry = symbols.get(symbolicAddress);
-            if (entry == null) return null;
-            Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(entry.getDataTypeName());
-            if (opt.isEmpty()) return null;
-            AdsDataTypeTableEntry dataType = opt.get();
-            return new DirectAdsTag(entry.getGroup(), entry.getOffset(),
-                dataType.getMainName(), dataType.getArrayDimensions());
-        } else {
-            String symbolName = addressParts[0] + "." + addressParts[1];
-            AdsSymbolTableEntry entry = symbols.get(symbolName);
-            if (entry == null) return null;
-            Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(entry.getDataTypeName());
-            if (opt.isEmpty()) return null;
-            AdsDataTypeTableEntry dataType = opt.get();
-            return resolveDirectAdsTagForSymbolicNameFromDataType(
-                Arrays.asList(addressParts).subList(2, addressParts.length),
-                entry.getGroup(), entry.getOffset(), dataType);
-        }
-    }
-
-    private DirectAdsTag resolveDirectAdsTagForSymbolicNameFromDataType(List<String> remainingAddressParts, long currentGroup, long currentOffset, AdsDataTypeTableEntry adsDataTypeTableEntry) {
-        if (remainingAddressParts.isEmpty()) {
-            // TODO: Implement Array support
-            if (adsDataTypeTableEntry.getDataType().getValue() == AdsDataType.CHAR.getValue()) {
-                int stringLength = (int) adsDataTypeTableEntry.getSize() - 1;
-                return new DirectAdsStringTag(currentGroup, currentOffset, adsDataTypeTableEntry.getMainName(), stringLength, 1);
-            } else if (adsDataTypeTableEntry.getDataType().getValue() == AdsDataType.WCHAR.getValue()) {
-                int stringLength = (int) (adsDataTypeTableEntry.getSize() - 2) / 2;
-                return new DirectAdsStringTag(currentGroup, currentOffset, adsDataTypeTableEntry.getMainName(), stringLength, 1);
-            } else {
-                return new DirectAdsTag(currentGroup, currentOffset, adsDataTypeTableEntry.getMainName(), 1);
-            }
-        }
-        AdsDataTypeTableEntry child = TagResolver.childByName(adsDataTypeTableEntry, remainingAddressParts.getFirst());
-        if (child != null) {
-            Optional<AdsDataTypeTableEntry> opt = getDataTypeTableEntry(child.getSecondaryName());
-            if (opt.isEmpty()) {
-                throw new PlcRuntimeException("Could not resolve data type " + child.getSecondaryName());
-            }
-            return resolveDirectAdsTagForSymbolicNameFromDataType(
-                remainingAddressParts.subList(1, remainingAddressParts.size()),
-                currentGroup, currentOffset + child.getOffset(), opt.get());
-        }
-        throw new PlcRuntimeException(String.format("Couldn't find child with name '%s' for type '%s'",
-            remainingAddressParts.getFirst(), adsDataTypeTableEntry.getMainName()));
-    }
 
     private Optional<AdsDataTypeTableEntry> getDataTypeTableEntry(String name) {
         AdsDataTypeTableEntry entry = dataTypeTable.get(name);
@@ -1574,13 +1376,6 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             case LREAL, DOUBLE -> AdsDatatypeId.ADST_REAL64;
             default -> AdsDatatypeId.enumForValue(adsDataType.getValue());
         };
-    }
-
-    private byte[] getNullByteTerminatedArray(String value) {
-        byte[] valueBytes = value.getBytes();
-        byte[] nullTerminatedBytes = new byte[valueBytes.length + 1];
-        System.arraycopy(valueBytes, 0, nullTerminatedBytes, 0, valueBytes.length);
-        return nullTerminatedBytes;
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -634,6 +634,24 @@ Bug Fixes
   read nor written: the value failed to decode or encode, which
   answered INTERNAL_ERROR. It is a list of the elements now.
 
+- plc4j ADS: a subscription to an element or a range of an array
+  by symbolic address (MAIN.arr[1], .CURRENTPASSWORDS[1..2]) was
+  answered INVALID_ADDRESS after the device was asked for a symbol
+  handle, which was never released. A subscription resolves its
+  tags as a read does now and is sent the element or range it
+  names; a member that does not exist is answered INVALID_ADDRESS
+  instead of failing the whole request with an exception. A
+  direct address with a selection (0x4040/0[0..3]:INT) is
+  delivered as the list of its elements, as a read returns it,
+  where only the first element was delivered.
+
+- plc4j ADS: with load-symbol-and-data-type-tables=false, a
+  subscription to a symbolic address asked the device for a symbol
+  handle and then answered INVALID_ADDRESS anyway. It is answered
+  INVALID_ADDRESS at once now, without a request, as a read or a
+  write of a symbolic address is; direct addresses are subscribed
+  to as before.
+
 - plc4j ADS: reading a direct address with a selection
   (0x4040/0[0..3]:INT) answered INTERNAL_ERROR and writing it
   INVALID_DATA, and a direct address naming an enum or alias of

@@ -20,7 +20,12 @@ package org.apache.plc4x.java.ads;
 
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
 import org.apache.plc4x.java.ads.readwrite.AdsDatatypeId;
+import org.apache.plc4x.java.ads.resolution.AdsTableFixtures;
+import org.apache.plc4x.java.ads.resolution.ResolvedAdsTag;
+import org.apache.plc4x.java.ads.resolution.TagResolver;
+import org.apache.plc4x.java.ads.tag.SymbolicAdsTag;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
+import org.apache.plc4x.java.api.types.PlcValueType;
 import org.apache.plc4x.java.api.value.PlcValue;
 import org.apache.plc4x.java.spi.drivers.messages.items.PlcResponseItem;
 import org.junit.jupiter.api.Test;
@@ -46,8 +51,12 @@ class AdsNotificationSampleTest {
         AdsDataTypeTableEntry enumType = entry("E_Mode", "INT", 2, AdsDatatypeId.ADST_INT16);
         dataTypeTable.put(intType.getMainName(), intType);
         dataTypeTable.put(enumType.getMainName(), enumType);
+        // Resolved as a subscription resolves it.
+        ResolvedAdsTag tag = new TagResolver(
+            Map.of("MAIN.mode", AdsTableFixtures.symbol("MAIN.mode", "E_Mode", 0x4040, 0, 2)), dataTypeTable)
+            .resolve(new SymbolicAdsTag("MAIN.mode", null, Collections.emptyList()));
 
-        PlcResponseItem<PlcValue> item = AdsTcpConnection.decodeSample(dataTypeTable, "mode", enumType,
+        PlcResponseItem<PlcValue> item = AdsTcpConnection.decodeSample(dataTypeTable, "mode", tag,
             new byte[]{0x64, 0x00});
 
         assertEquals(PlcResponseCode.OK, item.getResponseCode());
@@ -55,12 +64,12 @@ class AdsNotificationSampleTest {
     }
 
     @Test
-    void sampleOfATypeThatCannotBeDecodedFailsOnlyItsTag() {
-        // A type without members whose name and type id say nothing about its encoding.
-        AdsDataTypeTableEntry unknown = entry("FB_Unknown", "", 3, AdsDatatypeId.ADST_BIGTYPE);
-        dataTypeTable.put(unknown.getMainName(), unknown);
+    void sampleThatCannotBeDecodedFailsOnlyItsTag() {
+        // A struct the data type table no longer holds, as after the tables were loaded again.
+        ResolvedAdsTag tag = new ResolvedAdsTag(0x4040, 0, 3, "ST_Gone", PlcValueType.Struct, 0,
+            Collections.emptyList());
 
-        PlcResponseItem<PlcValue> item = AdsTcpConnection.decodeSample(dataTypeTable, "block", unknown,
+        PlcResponseItem<PlcValue> item = AdsTcpConnection.decodeSample(dataTypeTable, "block", tag,
             new byte[]{1, 2, 3});
 
         assertEquals(PlcResponseCode.INTERNAL_ERROR, item.getResponseCode());

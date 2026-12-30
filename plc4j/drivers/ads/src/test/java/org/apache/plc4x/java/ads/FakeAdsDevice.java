@@ -86,8 +86,15 @@ final class FakeAdsDevice implements AutoCloseable {
     final AtomicInteger dataTypeUploads = new AtomicInteger();
     final AtomicInteger notificationsAdded = new AtomicInteger();
     final AtomicInteger writes = new AtomicInteger();
-    /** The notification handles handed out, and what each watches: "online", "symbol" or "other". */
-    private final Map<Long, String> handles = new ConcurrentHashMap<>();
+    /**
+     * The notification handles handed out, and what each watches: "online", "symbol" or "other",
+     * and where.
+     */
+    private final Map<Long, Watch> handles = new ConcurrentHashMap<>();
+
+    /** What one notification handle watches. */
+    private record Watch(String kind, long group, long offset, long length) {
+    }
     private final AtomicLong nextHandle = new AtomicLong(1);
     private volatile AmsPacket lastRequest;
 
@@ -214,7 +221,7 @@ final class FakeAdsDevice implements AutoCloseable {
             long handle = nextHandle.getAndIncrement();
             String watches = add.getIndexGroup() == ReservedIndexGroups.ADSIGRP_SYM_VERSION.getValue() ? "symbol"
                 : add.getIndexGroup() == APP_INFO_GROUP && add.getIndexOffset() == APP_INFO_OFFSET ? "online" : "other";
-            handles.put(handle, watches);
+            handles.put(handle, new Watch(watches, add.getIndexGroup(), add.getIndexOffset(), add.getLength()));
             send(new AdsAddDeviceNotificationResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId, ReturnCode.OK, handle));
         } else if (request instanceof AdsDeleteDeviceNotificationRequest) {
@@ -254,22 +261,38 @@ final class FakeAdsDevice implements AutoCloseable {
      * device does when the version changes.
      */
     void notifyVersions() throws Exception {
-        AmsPacket request = lastRequest;
-        for (Map.Entry<Long, String> handle : handles.entrySet()) {
-            byte[] data = switch (handle.getValue()) {
+        for (Map.Entry<Long, Watch> handle : handles.entrySet()) {
+            byte[] data = switch (handle.getValue().kind()) {
                 case "online" -> uint32(onlineVersion);
                 case "symbol" -> new byte[]{(byte) symbolVersion};
                 default -> null;
             };
-            if (data == null) {
-                continue;
+            if (data != null) {
+                sendNotification(handle.getKey(), data);
             }
-            AdsNotificationSample sample = new AdsNotificationSample(handle.getKey(), (long) data.length, data);
-            AdsStampHeader stamp = new AdsStampHeader(BigInteger.valueOf(133_000_000_000_000_000L), 1L, List.of(sample));
-            long length = stamp.getLengthInBytes() + 4L;
-            send(new AdsDeviceNotificationRequest(request.getSourceAmsNetId(), request.getSourceAmsPort(),
-                request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, 0L, length, 1L, List.of(stamp)));
         }
+    }
+
+    /**
+     * Sends a notification to every subscription of a value, with what the watched location
+     * holds now, as a device does when the value changes.
+     */
+    void notifyValues() throws Exception {
+        for (Map.Entry<Long, Watch> handle : handles.entrySet()) {
+            Watch watch = handle.getValue();
+            if (watch.kind().equals("other")) {
+                sendNotification(handle.getKey(), read(watch.group(), watch.offset(), watch.length()));
+            }
+        }
+    }
+
+    private void sendNotification(long handle, byte[] data) throws Exception {
+        AmsPacket request = lastRequest;
+        AdsNotificationSample sample = new AdsNotificationSample(handle, (long) data.length, data);
+        AdsStampHeader stamp = new AdsStampHeader(BigInteger.valueOf(133_000_000_000_000_000L), 1L, List.of(sample));
+        long length = stamp.getLengthInBytes() + 4L;
+        send(new AdsDeviceNotificationRequest(request.getSourceAmsNetId(), request.getSourceAmsPort(),
+            request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, 0L, length, 1L, List.of(stamp)));
     }
 
     private byte[] dataTypeTable() throws Exception {

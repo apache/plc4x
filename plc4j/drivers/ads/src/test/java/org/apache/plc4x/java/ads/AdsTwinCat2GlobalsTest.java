@@ -26,6 +26,7 @@ import org.apache.plc4x.java.api.messages.PlcBrowseItem;
 import org.apache.plc4x.java.api.messages.PlcBrowseResponse;
 import org.apache.plc4x.java.api.messages.PlcReadRequest;
 import org.apache.plc4x.java.api.messages.PlcReadResponse;
+import org.apache.plc4x.java.api.messages.PlcSubscriptionEvent;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionResponse;
 import org.apache.plc4x.java.api.messages.PlcWriteResponse;
 import org.apache.plc4x.java.api.types.PlcResponseCode;
@@ -39,6 +40,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import static org.apache.plc4x.java.ads.resolution.AdsTableFixtures.*;
@@ -208,6 +211,8 @@ class AdsTwinCat2GlobalsTest {
                 .addChangeOfStateTagAddress("int", ".ISAYAC")
                 .addChangeOfStateTagAddress("string", ".CURRENTUSERNAME")
                 .addChangeOfStateTagAddress("lowerCase", ".rSayac")
+                .addChangeOfStateTagAddress("element", ".CURRENTPASSWORDS[1]")
+                .addChangeOfStateTagAddress("range", ".currentPasswords[1..2]")
                 .build().execute().get(5, TimeUnit.SECONDS);
             for (String tagName : response.getTagNames()) {
                 assertEquals(PlcResponseCode.OK, response.getResponseCode(tagName), tagName);
@@ -218,7 +223,19 @@ class AdsTwinCat2GlobalsTest {
                 .map(r -> Long.toHexString(r.getIndexGroup()) + "/" + Long.toHexString(r.getIndexOffset())
                     + ":" + r.getLength())
                 .toList();
-            assertEquals(List.of("4040/3e:2", "4040/bf:41", "4040/40:4"), watched);
+            assertEquals(List.of("4040/3e:2", "4040/bf:41", "4040/40:4", "4040/12b:21", "4040/12b:42"), watched);
+
+            putString(device, PASSWORDS + PASSWORD_SIZE, "FIRST");
+            putString(device, PASSWORDS + 2 * PASSWORD_SIZE, "SECOND");
+            Map<String, PlcValue> values = new ConcurrentHashMap<>();
+            for (String tagName : List.of("element", "range")) {
+                response.getSubscriptionHandle(tagName).register((PlcSubscriptionEvent event) ->
+                    event.getTagNames().forEach(name -> values.put(name, event.getPlcValue(name))));
+            }
+            device.notifyValues();
+            AdsTableReloadTest.settle(values::size, 2);
+            assertEquals("FIRST", values.get("element").getString());
+            assertEquals(List.of("FIRST", "SECOND"), strings(values.get("range").getList()));
         }
     }
 
@@ -296,11 +313,11 @@ class AdsTwinCat2GlobalsTest {
     }
 
     /**
-     * Without the tables the device looks the name up itself: the name it is asked for is the
-     * address as written, leading dot included.
+     * Without the tables nothing says where a global lies or what type it has: it is refused at
+     * once, as a read refuses it, and no name is looked up on the device.
      */
     @Test
-    void withoutTablesTheDeviceIsAskedForTheNameAsWritten() throws Exception {
+    void withoutTablesAGlobalIsRefusedAtOnce() throws Exception {
         try (PlcConnection connection = new AdsPlcDriver().getConnection(
                  AdsTableReloadTest.URL + "&load-symbol-and-data-type-tables=false");
              FakeAdsDevice device = new FakeAdsDevice(
@@ -308,15 +325,15 @@ class AdsTwinCat2GlobalsTest {
             device.majorVersion = 2;
             connection.connect();
 
-            connection.subscriptionRequestBuilder()
+            PlcSubscriptionResponse subscription = connection.subscriptionRequestBuilder()
                 .addChangeOfStateTagAddress("int", ".ISAYAC")
                 .build().execute().get(5, TimeUnit.SECONDS);
-            AdsReadWriteRequest handleByName = device.requests.stream()
-                .filter(AdsReadWriteRequest.class::isInstance)
-                .map(AdsReadWriteRequest.class::cast)
-                .filter(r -> r.getIndexGroup() == ReservedIndexGroups.ADSIGRP_SYM_HNDBYNAME.getValue())
-                .findFirst().orElseThrow();
-            assertArrayEquals(".ISAYAC\0".getBytes(StandardCharsets.US_ASCII), handleByName.getData());
+            assertEquals(PlcResponseCode.INVALID_ADDRESS, subscription.getResponseCode("int"));
+            PlcReadResponse read = connection.readRequestBuilder()
+                .addTagAddress("int", ".ISAYAC")
+                .build().execute().get(5, TimeUnit.SECONDS);
+            assertEquals(PlcResponseCode.INVALID_ADDRESS, read.getResponseCode("int"));
+            assertTrue(device.requests.stream().noneMatch(AdsReadWriteRequest.class::isInstance));
         }
     }
 

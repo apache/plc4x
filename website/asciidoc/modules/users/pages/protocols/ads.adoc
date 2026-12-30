@@ -43,10 +43,9 @@ Specification for ADS devices: https://infosys.beckhoff.com/english.php?content=
 
 |
 | `subscribe`
-| Subscribes to a symbolic handle resolved on the device. Works whether or not
-`load-symbol-and-data-type-tables` is enabled. The Go driver resolves a symbolic address
-against the symbol table instead, so with the option disabled it subscribes to direct
-addresses only.
+| Subscribes to one or more tags, addressed directly, as a string, or symbolically. A symbolic
+address is resolved against the symbol table, as for a read, so with
+`load-symbol-and-data-type-tables` disabled only direct addresses can be subscribed to.
 
 |
 | `browse`
@@ -132,10 +131,9 @@ names it with a leading dot and no list name (`.ISAYAC`, `.CURRENTPASSWORDS[1]`,
 Symbolic addresses are resolved against the symbol- and data-type-table, so they require
 `load-symbol-and-data-type-tables` to be enabled (the default). With that option disabled the
 tables are never fetched and a symbolic address is rejected with an error saying so - use a
-direct address instead. Subscriptions are the exception: they resolve symbol handles on the
-device and work either way. Only the last dimension of a selection may be a range; an
-interior segment may only carry a bare index, since a range there would name several
-disjoint elements at once rather than one contiguous read.
+direct address instead. This holds for subscriptions as well. Only the last dimension of a
+selection may be a range; an interior segment may only carry a bare index, since a range there
+would name several disjoint elements at once rather than one contiguous read.
 
 CAUTION: Java caps a direct address's index group and index offset at 8 hex digits or 10
 decimal digits; Go's port dropped that cap, so an address with more digits than a 32-bit

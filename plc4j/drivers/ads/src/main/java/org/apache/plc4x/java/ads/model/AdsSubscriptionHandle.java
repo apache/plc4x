@@ -19,6 +19,7 @@
 package org.apache.plc4x.java.ads.model;
 
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
+import org.apache.plc4x.java.ads.resolution.ResolvedAdsTag;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionEvent;
 import org.apache.plc4x.java.api.model.PlcConsumerRegistration;
 import org.apache.plc4x.java.api.model.PlcSubscriptionHandle;
@@ -33,12 +34,21 @@ public class AdsSubscriptionHandle implements PlcSubscriptionHandle {
     private final PlcSubscriber plcSubscriber;
     private final String tagName;
     private final AdsDataTypeTableEntry adsDataType;
+    private final ResolvedAdsTag resolvedTag;
     private final Long notificationHandle;
 
-    public AdsSubscriptionHandle(PlcSubscriber plcSubscriber, String tagName, AdsDataTypeTableEntry adsDataType, Long notificationHandle) {
+    /**
+     * @param adsDataType the data type table entry of the watched value's type, or {@code null}
+     *                    if the table has none for it
+     * @param resolvedTag where the watched value lies and how a sample of it is decoded: as a
+     *                    read of the same tag decodes it
+     */
+    public AdsSubscriptionHandle(PlcSubscriber plcSubscriber, String tagName, AdsDataTypeTableEntry adsDataType,
+                                 ResolvedAdsTag resolvedTag, Long notificationHandle) {
         this.plcSubscriber = plcSubscriber;
         this.tagName = tagName;
         this.adsDataType = adsDataType;
+        this.resolvedTag = resolvedTag;
         this.notificationHandle = notificationHandle;
     }
 
@@ -48,6 +58,10 @@ public class AdsSubscriptionHandle implements PlcSubscriptionHandle {
 
     public AdsDataTypeTableEntry getAdsDataType() {
         return adsDataType;
+    }
+
+    public ResolvedAdsTag getResolvedTag() {
+        return resolvedTag;
     }
 
     public Long getNotificationHandle() {
