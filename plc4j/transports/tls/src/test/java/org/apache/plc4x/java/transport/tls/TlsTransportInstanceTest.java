@@ -950,6 +950,20 @@ class TlsTransportInstanceTest {
                 new IOException("No subject alternative certificate names"), addr);
             assertTrue(certResult.contains("certificate not trusted"));
 
+            // Certificate issued for another name or address branch
+            String nameResult = (String) method.invoke(instance,
+                new IOException("No subject alternative names matching IP address 10.0.0.1 found"), addr);
+            assertTrue(nameResult.contains("was not issued for testhost"), nameResult);
+            assertTrue(nameResult.contains("tls.ignore-common-name"), nameResult);
+            assertTrue(((String) method.invoke(instance,
+                new IOException("No name matching testhost found"), addr)).contains("was not issued for"));
+            assertTrue(((String) method.invoke(instance,
+                new IOException("No subject alternative DNS name matching testhost found."), addr))
+                .contains("was not issued for"));
+            // An IP address checked against a certificate that names a host in its common name only
+            assertTrue(((String) method.invoke(instance,
+                new IOException("No subject alternative names present"), addr)).contains("was not issued for"));
+
             // Handshake error branch
             String handshakeResult = (String) method.invoke(instance,
                 new IOException("handshake_failure"), addr);

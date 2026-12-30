@@ -85,7 +85,7 @@ public class TlsTransportInstance extends BaseTransportInstance<TlsTransportConf
 
         auditLog.write(AuditLogEventType.SYSTEM, String.format(
             "TLS configuration: target=%s:%d, verify=%s, version=%s, connect-timeout-ms=%d, read-timeout-ms=%d",
-            remoteAddress.getHostName(), remoteAddress.getPort(),
+            remoteAddress.getHostString(), remoteAddress.getPort(),
             configuration.isVerifySsl(),
             configuration.getTlsVersion() != null ? configuration.getTlsVersion() : "auto (TLSv1.3/TLSv1.2)",
             configuration.connectTimeout, configuration.readTimeout));
@@ -128,17 +128,21 @@ public class TlsTransportInstance extends BaseTransportInstance<TlsTransportConf
             // Connect with timeout
             auditLog.write(AuditLogEventType.SYSTEM, String.format(
                 "TCP connecting to %s:%d (timeout=%dms)",
-                remoteAddress.getHostName(), remoteAddress.getPort(), configuration.connectTimeout));
+                remoteAddress.getHostString(), remoteAddress.getPort(), configuration.connectTimeout));
             plainSocket.connect(remoteAddress, configuration.connectTimeout);
             auditLog.write(AuditLogEventType.SYSTEM, String.format(
                 "TCP connected, local=%s:%d -> remote=%s:%d",
                 plainSocket.getLocalAddress().getHostAddress(), plainSocket.getLocalPort(),
-                remoteAddress.getHostName(), remoteAddress.getPort()));
+                remoteAddress.getHostString(), remoteAddress.getPort()));
 
-            // Wrap in SSLSocket
+            // Wrap in SSLSocket. The host handed over is what the certificate is checked against
+            // and what goes out as server name (SNI): exactly what was configured, never a name
+            // looked up for it. For an IP address that is the literal, which the JDK matches against
+            // the certificate's IP addresses and does not send as server name; a reverse lookup
+            // would instead let whoever answers for that address choose the name to check.
             this.sslSocket = (SSLSocket) socketFactory.createSocket(
                 plainSocket,
-                remoteAddress.getHostName(),
+                remoteAddress.getHostString(),
                 remoteAddress.getPort(),
                 true // auto-close underlying socket
             );
@@ -168,7 +172,7 @@ public class TlsTransportInstance extends BaseTransportInstance<TlsTransportConf
             if (configuration.ignoreCommonName) {
                 LOGGER.warn("ignore-common-name is set: a certificate issued for any other host "
                     + "will be accepted for {}, which is what a machine in the middle needs",
-                    remoteAddress.getHostName());
+                    remoteAddress.getHostString());
                 auditLog.write(AuditLogEventType.SYSTEM,
                     "TLS host verification disabled by ignore-common-name");
             } else {
@@ -191,15 +195,15 @@ public class TlsTransportInstance extends BaseTransportInstance<TlsTransportConf
 
             // Start reader thread for async support
             this.readerThread = new Thread(this::runReaderLoop,
-                "TLS-Reader-" + remoteAddress.getHostName() + ":" + remoteAddress.getPort());
+                "TLS-Reader-" + remoteAddress.getHostString() + ":" + remoteAddress.getPort());
             this.readerThread.start();
 
-            LOGGER.info("TLS connection established to {}:{}", remoteAddress.getHostName(), remoteAddress.getPort());
+            LOGGER.info("TLS connection established to {}:{}", remoteAddress.getHostString(), remoteAddress.getPort());
 
             SSLSession session = sslSocket.getSession();
             auditLog.write(AuditLogEventType.CONNECT, String.format(
                 "TLS connected to: %s:%d (protocol=%s, cipher=%s, session-id=%s)",
-                remoteAddress.getHostName(), remoteAddress.getPort(),
+                remoteAddress.getHostString(), remoteAddress.getPort(),
                 session.getProtocol(), session.getCipherSuite(),
                 bytesToHex(session.getId())));
 
@@ -337,18 +341,27 @@ public class TlsTransportInstance extends BaseTransportInstance<TlsTransportConf
             message = e.getClass().getSimpleName();
         }
 
-        if (message.contains("PKIX") || message.contains("certificate")) {
+        if (message.contains("No name matching") || message.contains("No subject alternative names matching")
+            || message.contains("No subject alternative DNS name matching")
+            || message.contains("No subject alternative names present")) {
+            // The certificate is trusted but was issued for another name or address than the one
+            // configured. An IP address is matched against the IP addresses the certificate lists,
+            // a host name against its DNS names, each exactly as written.
+            return String.format("Server certificate for %s:%d was not issued for %s: connect by a name or"
+                    + " address the certificate lists, or set tls.ignore-common-name=true. Error: %s",
+                remoteAddress.getHostString(), remoteAddress.getPort(), remoteAddress.getHostString(), message);
+        } else if (message.contains("PKIX") || message.contains("certificate")) {
             return String.format("Server certificate not trusted for %s:%d. Use tls.verify=false for self-signed certificates. Error: %s",
-                remoteAddress.getHostName(), remoteAddress.getPort(), message);
+                remoteAddress.getHostString(), remoteAddress.getPort(), message);
         } else if (message.contains("handshake") || message.contains("Handshake")) {
             return String.format("TLS handshake failed with %s:%d. Server may not support TLS on this port. Error: %s",
-                remoteAddress.getHostName(), remoteAddress.getPort(), message);
+                remoteAddress.getHostString(), remoteAddress.getPort(), message);
         } else if (message.contains("Connection refused")) {
             return String.format("Connection refused to %s:%d. Server may not be listening for TLS connections.",
-                remoteAddress.getHostName(), remoteAddress.getPort());
+                remoteAddress.getHostString(), remoteAddress.getPort());
         } else {
             return String.format("Failed to establish TLS connection to %s:%d - %s",
-                remoteAddress.getHostName(), remoteAddress.getPort(), message);
+                remoteAddress.getHostString(), remoteAddress.getPort(), message);
         }
     }
 

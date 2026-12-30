@@ -51,6 +51,12 @@ plant network wants. Point `tls.trust-store` at a keystore holding the certifica
 willing to trust instead, and `tls.keystore` at your own certificate and private key when the
 device asks the client to authenticate as well (mutual TLS).
 
+The certificate also has to be issued for the address exactly as it is written in the connection
+string: a host name is matched against the DNS names the certificate lists (and, if it contains a
+dot, sent as server name), an IP address against the IP addresses it lists. No name is looked up for an IP address, so
+a device reached by IP address needs that address in its certificate - or connect by a name the
+certificate lists.
+
 CAUTION: `tls.verify=false` turns TLS into encryption without authentication - it stops
 eavesdropping but not an attacker who can redirect your traffic. `tls.ignore-common-name=true` is
 the narrower escape hatch for the common case of a device whose certificate was issued for a name

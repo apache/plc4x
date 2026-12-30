@@ -155,6 +155,12 @@ Bug Fixes
   secured channel. Such logins without tls.trust-store or
   server-certificate-file now fail; allow-insecure-credentials=
   true sends them anyway. Anonymous access is unchanged.
+- plc4j TLS transport: for an address given as an IP address,
+  the server certificate was checked against the name a reverse
+  DNS lookup returned for it. It is now checked against the IP
+  address itself. A device whose certificate lists only a name
+  is now refused when reached by IP address; connect by that
+  name, or set tls.ignore-common-name=true.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is
