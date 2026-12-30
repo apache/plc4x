@@ -17,7 +17,7 @@
 
 = The options specification
 
-Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go and Python configuration code from
+Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code from
 `modbus.options`; the other protocols and languages still declare their options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
@@ -274,10 +274,17 @@ declare" is checked by tests, and the generated code is made the only way in:
   declared `not-in plc4py`, when a hand-written file of the driver reads an option by name, and when a transport
   declared `not-in plc4py` is not refused with its reason. The digest check is what Java and Go get from
   regenerating in CI; PLC4Py's build does not regenerate.
+* *C#*: CI regenerates `ModbusOptions.cs` (`generate_protocol_models.py --check`, run by the
+  `check-generated-code` profile of `plc4net/pom.xml`), and the driver's tests
+  (`plc4net/test/modbus-test/ModbusOptionsParityTests.cs`) fail when the checked-in file is not what the generator
+  makes of the specification (also its SHA-256), when the generated parser does not read exactly the options
+  declared for PLC4Net, when a hand-written file of the driver names a declared option, when a connection does not
+  parse its own driver's options, and when a driver's default transport, transports and default ports are not the
+  declared ones or a transport declared `not-in plc4net` is accepted.
 * *Docs*: the website tables are still generated from the Java annotations. The Java generator appends an
   option-level `not-in` to the description ("Not available in plc4py: ..."), for each language that has the
   driver, which needs no change to the website generator. The reasons of `in` deviations and of transports a
-  language lacks are in the specification and in the generated Go and Python code, not on the website yet.
+  language lacks are in the specification and in the generated Go, Python and C# code, not on the website yet.
 
 == Where generation runs
 
@@ -384,6 +391,29 @@ What it replaced in the Modbus driver: the hand-written parsing in `ModbusConfig
 `unit_identifier` and `byte_order` (still accepted with a warning), and the hard-coded transport and port.
 Mapping the byte order to the codec's `ByteOrder` stays hand-written, with a test that every value is mapped.
 
+=== Generated C#
+
+PLC4Net does not use the Maven plugin: `plc4net/tools/code-gen` has its own reader of the format
+(`options/OptionsParser.cs`, a port of the Java `OptionsParser` with the same messages) and generator
+(`options/CSharpOptionsGenerator.cs`), so the .NET build needs no JDK. `plc4net-code-gen --options <file>
+<output.cs> <namespace>` writes one file; `tools/code-gen/generate_protocol_models.py` runs it after the models
+(and in `--check` mode compares it): Modbus goes to `plc4net/drivers/modbus/model/ModbusOptions.cs`, in the
+driver's namespace `org.apache.plc4net.drivers.modbus`. The runtime part, `plc4net/spi/drivers/options/Options.cs`,
+is hand-written: `OptionReader`, `OptionParsers` (the parsers of Go's `spi/options`, with its messages, throwing
+`PlcConnectionException`) and the declaration records. For each `options` block PLC4Net has:
+
+* a record `ModbusTcpOptions` with one `init` property per option PLC4Net reads, named as in Java and Go
+  (`RequestTimeout`, a `TimeSpan`; an `int` whose range fits is a `byte` or a `ushort`), its default as the
+  initializer, a `ToString()` that shows a `secret` option as `<redacted>`, and `ModbusTcpOptions.Parse(reader)`;
+* `Declarations`, `Transports`, `DefaultTransport` and `DefaultPorts`, as in the Python module;
+* once per file, the enums of `enum` options (`ModbusByteOrder.BigEndian` for `BIG_ENDIAN`, with
+  `ModbusByteOrderNames.Name()` and `.Parse()` for the specified strings), and `ModbusOptionsSpecification` with
+  `Sha256` and `DriversNotHere`.
+
+The C# reader accepts what the Java one does: `plc4net/test/code-gen-test/OptionsParserTests.cs` has the cases of
+`OptionsParserTest` and reads `modbus.options` and `test.options`. The generated `ModbusByteOrder` replaced the
+hand-written enum of the same name and members.
+
 === Tests of the generators
 
 `code-generation/protocol-test` carries `test.options`, which uses every part of the format (every type, a
@@ -403,16 +433,21 @@ the way a driver uses it:
   and runs `pytest` on it (`tests/test_test_options.py`): every type, defaults, refused values, a missing required
   option, the redaction of a secret, options of other languages, the declarations, the transports and a driver
   PLC4Py does not have (`test-serial`). It runs under the same condition as the Go one.
+* C#: `generate_protocol_models.py` writes `plc4net/test/code-gen-test/generated/TestOptions.cs`, checked in and
+  compared in CI like the models, and `GeneratedOptionsTests.cs` tests it with the rest of the PLC4Net tests:
+  every type, defaults, refused values with the messages of PLC4Go, a missing required option, the redaction of a
+  secret, the options of other languages, the declarations and ports, the extending driver, and that the
+  checked-in file is current.
 
 The parser itself has unit tests in `protocol-base-mspec` (`OptionsParserTest`), one per rule it checks.
 
 == Worked example: `modbus.options`
 
 The complete file; the defaults and texts are those of the PLC4J annotations, so the generated tables equal
-those of before, apart from the lines that say what PLC4Py does not have.
+those of before, apart from the lines that say what PLC4Py and PLC4Net do not have.
 
 ----
-[languages plc4j plc4go plc4py]
+[languages plc4j plc4go plc4py plc4net]
 
 [options modbus-tcp default-transport tcp
     [option 'request-timeout-ms' duration default '5000' range '1..'
@@ -424,6 +459,7 @@ those of before, apart from the lines that say what PLC4Py does not have.
     [option 'ping-address' string default '4x00001:BOOL'
         doc 'Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).'
         [not-in plc4py reason 'plc4py connections have no ping yet']
+        [in plc4net default 'holding-register:1:INT' reason 'plc4net cannot read a holding register as BOOL yet, so it pings with the same register read as INT']
     ]
     [option 'default-payload-byte-order'
         enum ModbusByteOrder values 'BIG_ENDIAN' 'LITTLE_ENDIAN' 'BIG_ENDIAN_BYTE_SWAP' 'LITTLE_ENDIAN_BYTE_SWAP'
@@ -439,11 +475,13 @@ those of before, apart from the lines that say what PLC4Py does not have.
     [option 'max-coils-per-request' int default '2000' range '0..65535' since '0.13.0'
         doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
         [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
+        [in plc4net reason 'uses the default for 0 and 2000 for anything above 2000, without a warning; plc4j passes the value on unchecked']
         [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
     ]
     [option 'max-registers-per-request' int default '125' range '0..65535' since '0.13.0'
         doc 'Maximum number of registers addressable in one request (Defaults to 125)'
         [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
+        [in plc4net reason 'uses the default for 0 and 125 for anything above 125, without a warning; plc4j passes the value on unchecked']
         [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
     ]
     [option 'single-coil-write' boolean default 'false' since '1.1.0'
@@ -452,7 +490,8 @@ those of before, apart from the lines that say what PLC4Py does not have.
 
     [transport tcp     port '502']
     [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']]
-    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']
+        [not-in plc4net reason 'plc4net has no TLS-PSK transport']]
     [transport udp     port '502' [not-in plc4py reason 'plc4py has no UDP transport']]
 ]
 
@@ -467,7 +506,7 @@ those of before, apart from the lines that say what PLC4Py does not have.
     [transport serial]
     [transport tcp     port '502']
     [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
-    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4net reason 'plc4net has no TLS-PSK transport']]
     [transport udp     port '502']
 ]
 
@@ -477,7 +516,7 @@ those of before, apart from the lines that say what PLC4Py does not have.
     [transport serial]
     [transport tcp     port '502']
     [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
-    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4net reason 'plc4net has no TLS-PSK transport']]
     [transport udp     port '502']
 ]
 ----
@@ -502,10 +541,11 @@ Each line becomes a deviation, a fix, or a decision when the protocol is migrate
 | |behaves differently |`max-coils-per-request`, `max-registers-per-request` (Go clamps); `single-coil-write`
 (Java: any other value is `false`; Go refuses it); `default-unit-identifier` above 255 and
 `request-timeout-ms=0` (Go refuses, Java accepts)
-| |other languages |PLC4Net also accepts `unit-identifier` and `request-timeout` and has its own
-`subscription-polling-interval-ms` (default 1000); PLC4C reads none. PLC4Py read `unit_identifier` and
-`byte_order` and none of the documented names; it reads the documented ones since it generates its options, and
-the old two with a warning
+| |other languages |PLC4C reads none. PLC4Py read `unit_identifier` and `byte_order` and none of the documented
+names; it reads the documented ones since it generates its options, and the old two with a warning. PLC4Net also
+accepted `unit-identifier` and `request-timeout`, allowed only 1 to 247 as the unit identifier of RTU and ASCII,
+took the byte order in any case and wrote one coil with 0x05; since it generates its options it does what PLC4J
+and PLC4Go do. It keeps its own `subscription-polling-interval-ms` (default 1000), which only PLC4Net has
 
 |OPC UA |only Java |`protocol-code`, `transport-code`, `transport-config` (PLC4J plumbing, not device settings);
 `message-security`; `tls.keystore-type`; `tls.trust-store-password`; `generated-key-size`; `browse-max-references-per-node`,
@@ -571,3 +611,10 @@ Later, not part of the pilot:
   has no ping (`ping-address`) and no read optimizer (`max-coils-per-request`, `max-registers-per-request`), and
   only the `tcp` transport. Its old option names `unit_identifier` and `byte_order` are accepted with a warning
   until they are removed.
+. *PLC4Net Modbus.* It pings `holding-register:1:INT` instead of `4x00001:BOOL` (declared with `in plc4net`)
+  because it cannot read a holding register as `BOOL` yet; it has no `tls-psk` transport. It cuts
+  `max-*-per-request` to the protocol ceiling as PLC4Go does, but without the warning: a PLC4Net connection gets
+  its logger only after it is opened. It does not report unknown options yet, and it matches option names
+  regardless of case (its `ConnectionString` does that for every driver). `subscription-polling-interval-ms` is
+  read by hand, as it is in the S7 and SLMP drivers. A request to a unit identifier outside 1 to 247 over RTU or
+  ASCII is refused, although the option accepts 0 to 255.
