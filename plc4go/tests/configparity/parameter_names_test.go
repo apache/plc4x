@@ -522,6 +522,14 @@ type specifiedDriver struct {
 // specifiedDrivers are the drivers migrated to an options specification. The key is the driver's
 // directory under plc4j/drivers.
 var specifiedDrivers = map[string]specifiedDriver{
+	"eip": {
+		parse: wrap(eip.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{
+			eip.EipOptionsDeclarations,
+			eip.LogixOptionsDeclarations,
+		},
+		goDir: "../../internal/eip",
+	},
 	"modbus": {
 		parse: modbusParse,
 		declarations: [][]spiOptions.Declaration{

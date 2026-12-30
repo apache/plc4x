@@ -59,7 +59,7 @@ func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 		log:      customLogger,
 		_options: _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "eip", "EthernetIP", "tcp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "eip", "EthernetIP", EipDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -79,7 +79,7 @@ func NewLogixDriver(_options ...options.WithOption) plc4go.PlcDriver {
 		log:      customLogger,
 		_options: _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "logix", "Logix CIP", "tcp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "logix", "Logix CIP", LogixDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -99,7 +99,10 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultTcpPort"] = []string{"44818"}
+	// eip.options declares the same transports and ports for eip and logix (TestTheTwoDriversDeclareTheSameOptions).
+	for key, value := range EipDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,

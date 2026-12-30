@@ -20,6 +20,7 @@
 package eip
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -134,4 +135,60 @@ func TestParseFromOptionsRefusesABadBackplaneSlotInTheCommunicationPath(t *testi
 		require.NoError(t, err, path)
 		assert.Equal(t, path, configuration.communicationPath)
 	}
+}
+
+// The eip and logix drivers parse their options with one ParseFromOptions, so eip.options has to
+// declare the same options, transport and ports for both.
+func TestTheTwoDriversDeclareTheSameOptions(t *testing.T) {
+	assert.Equal(t, EipOptionsDeclarations, LogixOptionsDeclarations)
+	assert.Equal(t, EipDefaultTransport, LogixDefaultTransport)
+	assert.Equal(t, EipDefaultPortOptions(), LogixDefaultPortOptions())
+	assert.Equal(t, map[string][]string{"defaultTcpPort": {"44818"}}, EipDefaultPortOptions())
+}
+
+func TestTheDefaultsAreValid(t *testing.T) {
+	configuration, err := configurationFrom(DefaultEipOptions())
+	require.NoError(t, err)
+	parsed, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+	assert.Equal(t, parsed, configuration)
+}
+
+// backplane and slot travel as an int 8; eip.options holds them to that range, as this driver did.
+func TestParseFromOptionsBackplaneAndSlotRange(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"backplane": {"-128"}, "slot": {"127"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int8(-128), configuration.backplane)
+	assert.Equal(t, int8(127), configuration.slot)
+	for _, name := range []string{"backplane", "slot"} {
+		for _, value := range []string{"128", "-129", "x"} {
+			_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{name: {value}})
+			assert.Error(t, err, "%s=%s", name, value)
+		}
+	}
+	_, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"connection-serial-number": {"65536"}})
+	assert.Error(t, err)
+}
+
+// The camel-case spellings plc4j never read still work, with a warning that names the declared
+// spelling, and are not reported as unknown. The caller's options are left as they are.
+func TestTheCamelCaseSpellingsAreDeprecated(t *testing.T) {
+	var logged bytes.Buffer
+	options := map[string][]string{"bigEndian": {"false"}}
+	configuration, err := ParseFromOptions(zerolog.New(&logged), options)
+	require.NoError(t, err)
+	assert.False(t, configuration.bigEndian)
+	assert.Contains(t, logged.String(), "deprecated")
+	assert.Contains(t, logged.String(), `"use":"big-endian"`)
+	assert.NotContains(t, logged.String(), "not known")
+	assert.Equal(t, map[string][]string{"bigEndian": {"false"}}, options)
+
+	// An empty camel-case value leaves the declared spelling in charge, as it did.
+	configuration, err = ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"bigEndian": {""}, "big-endian": {"false"},
+	})
+	require.NoError(t, err)
+	assert.False(t, configuration.bigEndian)
 }

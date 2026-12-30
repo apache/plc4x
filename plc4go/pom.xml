@@ -725,6 +725,20 @@
                   <outputDir>${project.basedir}/protocols</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/eip/.../eip.options -->
+              <execution>
+                <id>generate-driver-eip-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>eip</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/eip</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-firmata</id>
                 <phase>generate-sources</phase>

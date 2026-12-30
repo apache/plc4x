@@ -41,6 +41,14 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4go EIP, Logix: the connection options are read by code
+  generated from eip.options, as in plc4j. The camel-case
+  spellings bigEndian, forceUnconnectedOperation,
+  communicationPath and connectionSerialNumber, which plc4j never
+  read, still work and are deprecated: each logs a warning naming
+  the declared spelling (big-endian, ...), and they will be removed
+  in a later release.
+
 - plc4go EIP, Logix: how long a read or write waits for the
   device can be set with the request-timeout-ms connection option,
   as in plc4j. It defaults to 10 seconds, plc4j's default; before,
