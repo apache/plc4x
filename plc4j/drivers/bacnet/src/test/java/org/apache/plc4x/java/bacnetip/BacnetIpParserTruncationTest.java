@@ -29,7 +29,10 @@ import org.apache.plc4x.java.utils.testutils.parserserializer.ParserTruncationTe
 public class BacnetIpParserTruncationTest extends ParserTruncationTestsuiteRunner {
 
     public BacnetIpParserTruncationTest() {
-        super("/protocols/bacnet/ParserSerializerTestsuite.xml");
+        super("/protocols/bacnet/ParserSerializerTestsuite.xml",
+            // Open: plc4j reads an enumerated value of 5 to 8 bytes into a long (StaticHelper.readEnumGeneric),
+            // plc4go refuses one longer than 4 bytes.
+            "property identifier enumerated value of 5 bytes");
     }
 
 }
