@@ -187,6 +187,10 @@ class OptionsParserTest {
         an option name in camel case       | [option 'requestTimeout' int doc 'A.']                                   | is not lower case words
         an override without extends        | [override 'a' doc 'A.']                                                  | only possible in a driver that extends another
         a port out of range                | [transport tcp port '70000']                                             | is not a number from 1 to 65535
+        an option name with a leading digit | [option '2nd-try' int doc 'A.']                                         | is not lower case words
+        an enum value that is no name      | [option 'a' enum E values 'big-endian' doc 'A.']                         | enum value 'big-endian' is not a name
+        two options with one identifier    | [option 'a-b' int doc 'A.'] [option 'a.b' int doc 'B.']                  | would get the same name 'aB'
+        a declared test transport          | [transport test]                                                         | the 'test' transport is supported by every driver
         """)
     void refusesAContradictoryDeclaration(String description, String declaration, String expectedMessage) {
         String spec = "[languages plc4j plc4go]\n[options demo\n    " + declaration + "\n]\n";
@@ -225,5 +229,23 @@ class OptionsParserTest {
         OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(spec, "bad.options"));
 
         assertThat(exception.getMessage()).contains("bad.options:2:16: 'group' is part of the format but not supported yet");
+    }
+
+    @Test
+    void refusesADefaultTransportThatALanguageDoesNotHave() {
+        String spec = "[languages plc4j plc4go]\n[options demo default-transport tls\n"
+            + "    [transport tls [not-in plc4go reason 'no TLS']]\n]\n";
+        OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(spec, "bad.options"));
+
+        assertThat(exception.getMessage()).contains("bad.options:2:33: default transport 'tls' is not available in every language");
+    }
+
+    @Test
+    void refusesADurationAndAnIntWithOneIdentifier() {
+        String spec = "[languages plc4j]\n[options demo\n    [option 'timeout-ms' duration doc 'A.']\n"
+            + "    [option 'timeout' int doc 'B.']\n]\n";
+        OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(spec, "bad.options"));
+
+        assertThat(exception.getMessage()).contains("bad.options:4:13: option 'timeout' and option 'timeout-ms' would get the same name 'timeout'");
     }
 }

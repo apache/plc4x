@@ -24,6 +24,7 @@ import org.apache.plc4x.plugins.codegenerator.protocol.Protocol;
 import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.InputStream;
 import java.util.ServiceLoader;
 
@@ -63,7 +64,7 @@ public final class OptionsSpecs {
                 return new OptionsParser().parse(stream, sourceName);
             } catch (OptionsSpecException e) {
                 throw new GenerationException(e.getMessage(), e);
-            } catch (IOException e) {
+            } catch (IOException | UncheckedIOException e) {
                 throw new GenerationException("Error reading " + sourceName, e);
             }
         }

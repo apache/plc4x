@@ -75,6 +75,11 @@ class ModbusTcpDriverTest {
 
         Set<Integer> unknownPorts = driver.defaultPorts("serial");
         assertTrue(unknownPorts.isEmpty());
+
+        // Transport codes are matched regardless of case, and no code means no default port.
+        assertTrue(driver.defaultPorts("TCP").contains(Constants.MODBUSTCPDEFAULTPORT));
+        assertTrue(driver.defaultPorts("udp").contains(Constants.MODBUSUDPDEFAULTPORT));
+        assertTrue(driver.defaultPorts(null).isEmpty());
     }
 
     @Test

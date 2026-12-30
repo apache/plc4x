@@ -271,11 +271,10 @@ public class ConfigurationGenerator {
             .addJavadoc("The port used for a transport when the connection string names none, empty if it has none.\n")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .addParameter(String.class, "transportCode")
-            .returns(ParameterizedTypeName.get(Set.class, Integer.class))
-            .addStatement("$T code = transportCode.toLowerCase($T.ROOT)", String.class, Locale.class);
+            .returns(ParameterizedTypeName.get(Set.class, Integer.class));
         for (Transport transport : transports) {
             if (transport.port() != null) {
-                defaultPorts.beginControlFlow("if ($S.equals(code))", transport.code())
+                defaultPorts.beginControlFlow("if ($S.equalsIgnoreCase(transportCode))", transport.code())
                     .addStatement("return $T.of($L)", Set.class, transport.port())
                     .endControlFlow();
             }

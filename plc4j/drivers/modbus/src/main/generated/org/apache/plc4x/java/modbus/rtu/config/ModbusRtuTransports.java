@@ -17,7 +17,6 @@
 package org.apache.plc4x.java.modbus.rtu.config;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
@@ -49,17 +48,16 @@ public final class ModbusRtuTransports {
    * The port used for a transport when the connection string names none, empty if it has none.
    */
   public static Set<Integer> defaultPorts(String transportCode) {
-    String code = transportCode.toLowerCase(Locale.ROOT);
-    if ("tcp".equals(code)) {
+    if ("tcp".equalsIgnoreCase(transportCode)) {
       return Set.of(502);
     }
-    if ("tls".equals(code)) {
+    if ("tls".equalsIgnoreCase(transportCode)) {
       return Set.of(802);
     }
-    if ("tls-psk".equals(code)) {
+    if ("tls-psk".equalsIgnoreCase(transportCode)) {
       return Set.of(802);
     }
-    if ("udp".equals(code)) {
+    if ("udp".equalsIgnoreCase(transportCode)) {
       return Set.of(502);
     }
     return Set.of();

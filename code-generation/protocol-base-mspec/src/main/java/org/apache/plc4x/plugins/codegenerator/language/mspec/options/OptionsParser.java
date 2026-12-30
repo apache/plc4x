@@ -27,6 +27,7 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpecException.Problem;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -51,9 +52,11 @@ import java.util.regex.Pattern;
  */
 public class OptionsParser {
 
-    private static final Pattern OPTION_NAME = Pattern.compile("[a-z0-9]+([.-][a-z0-9]+)*");
+    private static final Pattern OPTION_NAME = Pattern.compile("[a-z][a-z0-9]*([.-][a-z0-9]+)*");
     private static final Pattern CODE = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
     private static final Pattern ENUM_NAME = Pattern.compile("[A-Z][A-Za-z0-9]*");
+    // An enum value becomes a constant of the generated code in every language.
+    private static final Pattern ENUM_VALUE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
     private static final Pattern RANGE = Pattern.compile("(-?[0-9]+)?\\.\\.(-?[0-9]+)?");
     private static final Pattern INTEGER = Pattern.compile("-?[0-9]+");
     private static final Pattern DECIMAL = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
@@ -66,7 +69,7 @@ public class OptionsParser {
         try {
             text = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("Error reading " + sourceName, e);
+            throw new UncheckedIOException("Error reading " + sourceName, e);
         }
         return parse(text, sourceName);
     }
@@ -583,6 +586,14 @@ public class OptionsParser {
                         + (driver.extendsCode() != null ? " (use 'override' to change the doc of an inherited option)" : ""));
                     continue;
                 }
+                // The generated code names a field after the option; two options must not end up with one name.
+                Option clash = options.values().stream()
+                    .filter(other -> other.identifier().equals(option.identifier())).findFirst().orElse(null);
+                if (clash != null) {
+                    problem(rawOption.name(), "option '" + option.name() + "' and option '" + clash.name()
+                        + "' would get the same name '" + option.identifier() + "' in the generated code");
+                    continue;
+                }
                 options.put(option.name(), option);
             }
             List<Transport> transports = new ArrayList<>();
@@ -590,6 +601,10 @@ public class OptionsParser {
                 String transportCode = rawTransport.code().text();
                 if (!CODE.matcher(transportCode).matches()) {
                     problem(rawTransport.code(), "transport code '" + transportCode + "' is not lower case words separated by '-'");
+                }
+                if ("test".equals(transportCode)) {
+                    problem(rawTransport.code(), "the 'test' transport is supported by every driver for its tests and is not declared");
+                    continue;
                 }
                 if (transports.stream().anyMatch(transport -> transport.code().equals(transportCode))) {
                     problem(rawTransport.code(), "transport '" + transportCode + "' is declared twice for '" + code + "'");
@@ -614,8 +629,12 @@ public class OptionsParser {
                 transports.add(new Transport(transportCode, port, deviations));
             }
             String defaultTransport = driver.defaultTransport() == null ? null : driver.defaultTransport().text();
-            if (defaultTransport != null && transports.stream().noneMatch(transport -> transport.code().equals(defaultTransport))) {
+            Transport declaredDefault = defaultTransport == null ? null : transports.stream()
+                .filter(transport -> transport.code().equals(defaultTransport)).findFirst().orElse(null);
+            if (defaultTransport != null && declaredDefault == null) {
                 problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not one of the transports of '" + code + "'");
+            } else if (declaredDefault != null && !declaredDefault.deviations().isEmpty()) {
+                problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not available in every language");
             }
             Driver result = new Driver(code, defaultTransport, List.copyOf(options.values()), List.copyOf(transports));
             resolved.put(code, result);
@@ -642,6 +661,13 @@ public class OptionsParser {
             }
             List<String> values = texts(raw.values());
             checkUnique(raw.values(), "value");
+            if (type == Type.ENUM) {
+                for (Token value : raw.values()) {
+                    if (!ENUM_VALUE.matcher(value.text()).matches()) {
+                        problem(value, "enum value '" + value.text() + "' is not a name of letters, digits and '_'");
+                    }
+                }
+            }
             Range range = null;
             if (raw.range() != null) {
                 range = checkRange(raw.range(), type);
