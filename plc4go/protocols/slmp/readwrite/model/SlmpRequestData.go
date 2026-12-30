@@ -34,8 +34,9 @@ import (
 
 // SlmpRequestData is the corresponding interface of SlmpRequestData
 // Request data, dispatched by command: Batch Read (0x0401), Random Read (0x0403),
-// Batch Read Multiple Blocks (0x0406) and Batch Write (0x1401) are modelled here,
-// all in word units (subcommand 0x0000).
+// Batch Read Multiple Blocks (0x0406), Batch Write (0x1401), Random Write
+// (0x1402) and Batch Write Multiple Blocks (0x1406) are modelled here.
+// Batch Read/Write use subcommand 0x0000 for word units or 0x0001 for bit units.
 type SlmpRequestData interface {
 	SlmpRequestDataContract
 	SlmpRequestDataRequirements
@@ -98,6 +99,10 @@ type SlmpRequestDataBuilder interface {
 	AsSlmpMultiBlockReadRequest() SlmpMultiBlockReadRequestBuilder
 	// AsSlmpWriteRequest converts this build to a subType of SlmpRequestData. It is always possible to return to current builder using Done()
 	AsSlmpWriteRequest() SlmpWriteRequestBuilder
+	// AsSlmpRandomWriteRequest converts this build to a subType of SlmpRequestData. It is always possible to return to current builder using Done()
+	AsSlmpRandomWriteRequest() SlmpRandomWriteRequestBuilder
+	// AsSlmpMultiBlockWriteRequest converts this build to a subType of SlmpRequestData. It is always possible to return to current builder using Done()
+	AsSlmpMultiBlockWriteRequest() SlmpMultiBlockWriteRequestBuilder
 	// Build builds the SlmpRequestData or returns an error if something is wrong
 	PartialBuild() (SlmpRequestDataContract, error)
 	// MustBuild does the same as Build but panics on error
@@ -188,6 +193,26 @@ func (b *_SlmpRequestDataBuilder) AsSlmpWriteRequest() SlmpWriteRequestBuilder {
 	return cb
 }
 
+func (b *_SlmpRequestDataBuilder) AsSlmpRandomWriteRequest() SlmpRandomWriteRequestBuilder {
+	if cb, ok := b.childBuilder.(SlmpRandomWriteRequestBuilder); ok {
+		return cb
+	}
+	cb := NewSlmpRandomWriteRequestBuilder().(*_SlmpRandomWriteRequestBuilder)
+	cb.parentBuilder = b
+	b.childBuilder = cb
+	return cb
+}
+
+func (b *_SlmpRequestDataBuilder) AsSlmpMultiBlockWriteRequest() SlmpMultiBlockWriteRequestBuilder {
+	if cb, ok := b.childBuilder.(SlmpMultiBlockWriteRequestBuilder); ok {
+		return cb
+	}
+	cb := NewSlmpMultiBlockWriteRequestBuilder().(*_SlmpMultiBlockWriteRequestBuilder)
+	cb.parentBuilder = b
+	b.childBuilder = cb
+	return cb
+}
+
 func (b *_SlmpRequestDataBuilder) Build() (SlmpRequestData, error) {
 	v, err := b.PartialBuild()
 	if err != nil {
@@ -260,13 +285,13 @@ func (m *_SlmpRequestData) GetLengthInBytes(ctx context.Context) uint64 {
 	return m._SubType.GetLengthInBits(ctx) / 8
 }
 
-func SlmpRequestDataParse[T SlmpRequestData](ctx context.Context, theBytes []byte, command uint16) (T, error) {
-	return SlmpRequestDataParseWithBuffer[T](ctx, utils.NewReadBufferByteBased(theBytes), command)
+func SlmpRequestDataParse[T SlmpRequestData](ctx context.Context, theBytes []byte, command uint16, subCommand uint16) (T, error) {
+	return SlmpRequestDataParseWithBuffer[T](ctx, utils.NewReadBufferByteBased(theBytes), command, subCommand)
 }
 
-func SlmpRequestDataParseWithBufferProducer[T SlmpRequestData](command uint16) func(ctx context.Context, readBuffer utils.ReadBuffer) (T, error) {
+func SlmpRequestDataParseWithBufferProducer[T SlmpRequestData](command uint16, subCommand uint16) func(ctx context.Context, readBuffer utils.ReadBuffer) (T, error) {
 	return func(ctx context.Context, readBuffer utils.ReadBuffer) (T, error) {
-		v, err := SlmpRequestDataParseWithBuffer[T](ctx, readBuffer, command)
+		v, err := SlmpRequestDataParseWithBuffer[T](ctx, readBuffer, command, subCommand)
 		if err != nil {
 			var zero T
 			return zero, err
@@ -275,8 +300,8 @@ func SlmpRequestDataParseWithBufferProducer[T SlmpRequestData](command uint16) f
 	}
 }
 
-func SlmpRequestDataParseWithBuffer[T SlmpRequestData](ctx context.Context, readBuffer utils.ReadBuffer, command uint16) (T, error) {
-	v, err := (new(_SlmpRequestData)).parse(ctx, readBuffer, command)
+func SlmpRequestDataParseWithBuffer[T SlmpRequestData](ctx context.Context, readBuffer utils.ReadBuffer, command uint16, subCommand uint16) (T, error) {
+	v, err := (new(_SlmpRequestData)).parse(ctx, readBuffer, command, subCommand)
 	if err != nil {
 		var zero T
 		return zero, err
@@ -289,7 +314,7 @@ func SlmpRequestDataParseWithBuffer[T SlmpRequestData](ctx context.Context, read
 	return vc, nil
 }
 
-func (m *_SlmpRequestData) parse(ctx context.Context, readBuffer utils.ReadBuffer, command uint16) (__slmpRequestData SlmpRequestData, err error) {
+func (m *_SlmpRequestData) parse(ctx context.Context, readBuffer utils.ReadBuffer, command uint16, subCommand uint16) (__slmpRequestData SlmpRequestData, err error) {
 	positionAware := readBuffer
 	_ = positionAware
 	if pullErr := readBuffer.PullContext("SlmpRequestData"); pullErr != nil {
@@ -302,20 +327,28 @@ func (m *_SlmpRequestData) parse(ctx context.Context, readBuffer utils.ReadBuffe
 	var _child SlmpRequestData
 	switch {
 	case command == 0x0401: // SlmpReadRequest
-		if _child, err = new(_SlmpReadRequest).parse(ctx, readBuffer, m, uint16(command)); err != nil {
+		if _child, err = new(_SlmpReadRequest).parse(ctx, readBuffer, m, uint16(command), uint16(subCommand)); err != nil {
 			return nil, errors.Wrap(err, "Error parsing sub-type SlmpReadRequest for type-switch of SlmpRequestData")
 		}
 	case command == 0x0403: // SlmpRandomReadRequest
-		if _child, err = new(_SlmpRandomReadRequest).parse(ctx, readBuffer, m, uint16(command)); err != nil {
+		if _child, err = new(_SlmpRandomReadRequest).parse(ctx, readBuffer, m, uint16(command), uint16(subCommand)); err != nil {
 			return nil, errors.Wrap(err, "Error parsing sub-type SlmpRandomReadRequest for type-switch of SlmpRequestData")
 		}
 	case command == 0x0406: // SlmpMultiBlockReadRequest
-		if _child, err = new(_SlmpMultiBlockReadRequest).parse(ctx, readBuffer, m, uint16(command)); err != nil {
+		if _child, err = new(_SlmpMultiBlockReadRequest).parse(ctx, readBuffer, m, uint16(command), uint16(subCommand)); err != nil {
 			return nil, errors.Wrap(err, "Error parsing sub-type SlmpMultiBlockReadRequest for type-switch of SlmpRequestData")
 		}
 	case command == 0x1401: // SlmpWriteRequest
-		if _child, err = new(_SlmpWriteRequest).parse(ctx, readBuffer, m, uint16(command)); err != nil {
+		if _child, err = new(_SlmpWriteRequest).parse(ctx, readBuffer, m, uint16(command), uint16(subCommand)); err != nil {
 			return nil, errors.Wrap(err, "Error parsing sub-type SlmpWriteRequest for type-switch of SlmpRequestData")
+		}
+	case command == 0x1402: // SlmpRandomWriteRequest
+		if _child, err = new(_SlmpRandomWriteRequest).parse(ctx, readBuffer, m, uint16(command), uint16(subCommand)); err != nil {
+			return nil, errors.Wrap(err, "Error parsing sub-type SlmpRandomWriteRequest for type-switch of SlmpRequestData")
+		}
+	case command == 0x1406: // SlmpMultiBlockWriteRequest
+		if _child, err = new(_SlmpMultiBlockWriteRequest).parse(ctx, readBuffer, m, uint16(command), uint16(subCommand)); err != nil {
+			return nil, errors.Wrap(err, "Error parsing sub-type SlmpMultiBlockWriteRequest for type-switch of SlmpRequestData")
 		}
 	default:
 		return nil, errors.Errorf("Unmapped type for parameters [command=%v]", command)

@@ -58,7 +58,7 @@ type SlmpRequestFrame3E interface {
 	// 0x0401 = Batch Read
 	GetSubCommand() uint16
 	// GetRequestData returns RequestData (property field)
-	// 0x0000 = word units
+	// 0x0000 = word units, 0x0001 = bit units
 	GetRequestData() SlmpRequestData
 	// IsSlmpRequestFrame3E is a marker method to prevent unintentional type checks (interfaces of same signature)
 	IsSlmpRequestFrame3E()
@@ -406,7 +406,7 @@ func (m *_SlmpRequestFrame3E) parse(ctx context.Context, readBuffer utils.ReadBu
 	}
 	m.SubCommand = subCommand
 
-	requestData, err := ReadSimpleField[SlmpRequestData](ctx, "requestData", ReadComplex[SlmpRequestData](SlmpRequestDataParseWithBufferProducer[SlmpRequestData]((uint16)(command)), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.LittleEndian))
+	requestData, err := ReadSimpleField[SlmpRequestData](ctx, "requestData", ReadComplex[SlmpRequestData](SlmpRequestDataParseWithBufferProducer[SlmpRequestData]((uint16)(command), (uint16)(subCommand)), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.LittleEndian))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'requestData' field"))
 	}

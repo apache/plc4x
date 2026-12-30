@@ -42,12 +42,9 @@ type SlmpWriteRequest interface {
 	utils.Copyable
 	SlmpRequestData
 	// GetHeadDeviceNumber returns HeadDeviceNumber (property field)
-	// Batch Write in word units (SH-080008 section 8.2 "Batch Read and Write"): the same
-	// device addressing as SlmpReadRequest (0x0401), followed by the data to write.
-	// numberOfPoints is the number of 16-bit words; writeData is exactly that many
-	// little-endian words carried as raw bytes (2 * numberOfPoints). Typed encoding
-	// (INT/WORD/DINT/REAL) is owned by the driver layer, symmetric with how the read
-	// response leaves responseData as raw bytes for the driver to decode.
+	// Batch Write (SH-080008 section 8.2): device addressing followed by raw write
+	// data. Word-unit writes carry two bytes per point; bit-unit writes carry two
+	// 4-bit point values per byte, with the low nibble zero when point count is odd.
 	GetHeadDeviceNumber() uint32
 	// GetDeviceCode returns DeviceCode (property field)
 	GetDeviceCode() SlmpDeviceCode
@@ -286,7 +283,7 @@ func (m *_SlmpWriteRequest) GetLengthInBytes(ctx context.Context) uint64 {
 	return m.GetLengthInBits(ctx) / 8
 }
 
-func (m *_SlmpWriteRequest) parse(ctx context.Context, readBuffer utils.ReadBuffer, parent *_SlmpRequestData, command uint16) (__slmpWriteRequest SlmpWriteRequest, err error) {
+func (m *_SlmpWriteRequest) parse(ctx context.Context, readBuffer utils.ReadBuffer, parent *_SlmpRequestData, command uint16, subCommand uint16) (__slmpWriteRequest SlmpWriteRequest, err error) {
 	m.SlmpRequestDataContract = parent
 	parent._SubType = m
 	positionAware := readBuffer
@@ -315,7 +312,7 @@ func (m *_SlmpWriteRequest) parse(ctx context.Context, readBuffer utils.ReadBuff
 	}
 	m.NumberOfPoints = numberOfPoints
 
-	writeData, err := readBuffer.ReadByteArray("writeData", int(int32(numberOfPoints)*int32(int32(2))))
+	writeData, err := readBuffer.ReadByteArray("writeData", int(utils.InlineIf(bool((subCommand) == (1)), func() any { return int32(int32((int32(numberOfPoints) + int32(int32(1)))) / int32(int32(2))) }, func() any { return int32(int32(numberOfPoints) * int32(int32(2))) }).(int32)))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'writeData' field"))
 	}
