@@ -25,6 +25,7 @@ from plc4py.api.exceptions.exceptions import PlcDataTypeNotFoundException
 from plc4py.drivers.umas.UmasConfiguration import UmasConfiguration
 from plc4py.drivers.umas.UmasDevice import UmasDevice
 from plc4py.drivers.umas.UmasVariables import (
+    _ARRAY_COMPILED,
     MAX_TYPE_NESTING_DEPTH,
     UmasArrayVariable,
     UmasCustomVariable,
@@ -187,6 +188,25 @@ def test_an_array_type_name_gives_its_bounds():
 def test_an_array_type_name_may_start_below_zero():
     array = array_symbol_tree("ARRAY[-2..3] OF INT")
     assert (array.start_index, array.end_index) == (-2, 3)
+
+
+@pytest.mark.parametrize(
+    "type_name, element_type",
+    [
+        # An underscore belongs to the element type's name,
+        ("ARRAY[1..10] OF MY_TYPE", "MY_TYPE"),
+        # the characters between Z and a in ASCII do not.
+        ("ARRAY[1..10] OF INT[X", "INT"),
+        ("ARRAY[1..10] OF INT\\X", "INT"),
+        ("ARRAY[1..10] OF INT]X", "INT"),
+        ("ARRAY[1..10] OF INT^X", "INT"),
+        ("ARRAY[1..10] OF INT`X", "INT"),
+    ],
+)
+def test_an_array_type_name_gives_its_element_type(type_name, element_type):
+    match = _ARRAY_COMPILED.match(type_name)
+    assert match is not None
+    assert match.group("data_type") == element_type
 
 
 @pytest.mark.parametrize(
