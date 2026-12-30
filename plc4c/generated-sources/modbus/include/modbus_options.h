@@ -22,6 +22,8 @@
 #ifndef PLC4C_MODBUS_OPTIONS_H_
 #define PLC4C_MODBUS_OPTIONS_H_
 
+#include <stdbool.h>
+
 /* The SHA-256 of modbus.options this header was generated from (its text with LF line breaks). */
 #define PLC4C_MODBUS_OPTIONS_SHA256 "31cf654ca2943d4dcb0db6e0248fe3fba6fd9cc63f7c247a6c177f5ad5f40922"
 
@@ -32,6 +34,17 @@
 #define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_DEFAULT_PORT 502
 /* The default port of each transport PLC4C has for it, 0 if it has none. */
 #define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_TRANSPORT_TCP_PORT 502
+/*
+ * The declared default of each option. PLC4C passes no connection-string options to its drivers yet, so a driver
+ * that has the setting uses this value (why PLC4C does not read the option is listed below).
+ */
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_REQUEST_TIMEOUT_MS_DEFAULT 5000
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_DEFAULT_UNIT_IDENTIFIER_DEFAULT 1
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_PING_ADDRESS_DEFAULT "4x00001:BOOL"
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_DEFAULT_PAYLOAD_BYTE_ORDER_DEFAULT "BIG_ENDIAN"
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_MAX_COILS_PER_REQUEST_DEFAULT 2000
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_MAX_REGISTERS_PER_REQUEST_DEFAULT 125
+#define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_OPTION_SINGLE_COIL_WRITE_DEFAULT false
 /*
  * Not in PLC4C:
  * - transport tls: plc4c has no TLS transport

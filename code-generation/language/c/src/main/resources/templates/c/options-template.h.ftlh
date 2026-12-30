@@ -44,6 +44,10 @@ ${helper.fileName}
 
 #ifndef ${helper.guard}
 #define ${helper.guard}
+<#if helper.needsStdbool>
+
+#include <stdbool.h>
+</#if>
 
 /* The SHA-256 of ${helper.comment(helper.sourceName)} this header was generated from (its text with LF line breaks). */
 #define ${helper.prefix}_SHA256 "${helper.sha256}"
@@ -64,6 +68,15 @@ ${helper.fileName}
 <#list helper.transportsIn(driver) as transport>
 #define ${name}_TRANSPORT_${helper.macroName(transport.code())}_PORT ${helper.portOf(transport)?c}
 </#list>
+<#if helper.defaultedOptions(driver)?has_content>
+/*
+ * The declared default of each option. PLC4C passes no connection-string options to its drivers yet, so a driver
+ * that has the setting uses this value (why PLC4C does not read the option is listed below).
+ */
+<#list helper.defaultedOptions(driver) as option>
+#define ${name}_OPTION_${helper.optionMacroName(option)}_DEFAULT ${helper.defaultLiteral(option)}
+</#list>
+</#if>
 <#if helper.notHere(driver)?has_content>
 /*
  * Not in PLC4C:

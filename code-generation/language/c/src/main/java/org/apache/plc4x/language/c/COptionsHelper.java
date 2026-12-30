@@ -19,6 +19,7 @@
 package org.apache.plc4x.language.c;
 
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Deviation;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Driver;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Option;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Transport;
@@ -33,9 +34,10 @@ import java.util.Map;
 /**
  * What the C options template needs from a protocol's options specification. PLC4C drivers read no
  * connection-string options yet (the system passes none to a driver's configure function), so the C output has
- * only what a PLC4C driver has: its protocol code, default transport and the default ports of its transports. An
- * option a PLC4C driver would have to read is refused: it has to be declared {@code not-in plc4c} with the reason,
- * so the header never claims more than the driver does.
+ * only what a PLC4C driver has: its protocol code, default transport and the default ports of its transports, and
+ * the declared defaults of the options, which a driver uses for a setting it has but cannot take from a connection
+ * string. An option a PLC4C driver would have to read is refused: it has to be declared {@code not-in plc4c} with
+ * the reason, so the header never claims more than the driver does.
  */
 public class COptionsHelper {
 
@@ -127,6 +129,53 @@ public class COptionsHelper {
         return driver.transportsIn(LANGUAGE).stream()
             .filter(transport -> transport.code().equals(defaultTransport))
             .findFirst().map(this::portOf).orElse(0);
+    }
+
+    /**
+     * The options of a driver whose default the header carries: every option with a default that is not declared
+     * {@code only} for other languages (such an option does not exist outside those). PLC4C reads none of them, so
+     * a driver that has the setting uses the declared default; an {@code in} deviation cannot name PLC4C, which
+     * declares every option {@code not-in plc4c}, so the shared default is the one.
+     */
+    public List<Option> defaultedOptions(Driver driver) {
+        return driver.options().stream()
+            .filter(option -> option.defaultValue() != null)
+            .filter(option -> option.deviations().stream()
+                .noneMatch(deviation -> deviation.kind() == Deviation.Kind.ONLY))
+            .toList();
+    }
+
+    /**
+     * The macro name part of an option: upper case, with '_' for '-' and '.' ({@code cotp.local-rack} is
+     * {@code COTP_LOCAL_RACK}). Two options of a driver cannot get one macro: the parser already refuses two
+     * whose words are the same.
+     */
+    public String optionMacroName(Option option) {
+        return option.name().replace('-', '_').replace('.', '_').toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * The default of an option as a C literal: a number as written (a duration in milliseconds; a negative one in
+     * parentheses), a boolean as
+     * {@code true} or {@code false} ({@code stdbool.h}), a text or an enum value as a string literal, written as a
+     * connection string writes it.
+     */
+    public String defaultLiteral(Option option) {
+        String value = option.defaultValue();
+        return switch (option.type()) {
+            // A sign is parenthesized, so the macro stays one operand wherever it is used.
+            case INT, LONG, DURATION, DOUBLE -> value.startsWith("-") ? "(" + value + ")" : value;
+            case BOOLEAN -> value.toLowerCase(Locale.ROOT);
+            default -> quote(value);
+        };
+    }
+
+    /**
+     * Whether a default of the header is a boolean, so the header needs {@code stdbool.h}.
+     */
+    public boolean isNeedsStdbool() {
+        return getDrivers().stream().flatMap(driver -> defaultedOptions(driver).stream())
+            .anyMatch(option -> option.type() == OptionsSpec.Type.BOOLEAN);
     }
 
     /**

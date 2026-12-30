@@ -76,6 +76,58 @@ class COptionsOutputTest {
     }
 
     @Test
+    void writesTheDeclaredDefaultOfEachOption() throws Exception {
+        String header = generate("""
+            [languages plc4j plc4net plc4c]
+            [options demo-tcp default-transport tcp
+                [not-in plc4c reason 'none']
+                [transport tcp port '502']
+            ]
+            [options demo default-transport tcp
+                [option 'pdu-size' int default '1024' range '0..65535' doc 'A.' [not-in plc4c reason 'no options']]
+                [option 'offset' int default '-5' doc 'B.' [not-in plc4c reason 'no options']]
+                [option 'request-timeout-ms' duration default '5000' doc 'C.' [not-in plc4c reason 'no options']]
+                [option 'scale' double default '-0.25' doc 'D.' [not-in plc4c reason 'no options']]
+                [option 'enabled' boolean default 'FALSE' doc 'E.' [not-in plc4c reason 'no options']]
+                [option 'address' string default '%M0:"BYTE"' doc 'F.' [not-in plc4c reason 'no options']]
+                [option 'cotp.local-group' enum Group values 'PG_OR_PC' 'OTHERS' default 'OTHERS' doc 'G.'
+                    [not-in plc4c reason 'no options']]
+                [option 'host' string doc 'No default.' [not-in plc4c reason 'no options']]
+                [option 'net-only' int default '7' doc 'H.' [only plc4net reason 'only there']]
+                [transport tcp port '102']
+            ]
+            """);
+
+        assertTrue(header.contains("#include <stdbool.h>"), header);
+        String prefix = "#define PLC4C_DEMO_PROTO_OPTIONS_DEMO_OPTION_";
+        assertTrue(header.contains(prefix + "PDU_SIZE_DEFAULT 1024\n"), header);
+        assertTrue(header.contains(prefix + "OFFSET_DEFAULT (-5)\n"), header);
+        assertTrue(header.contains(prefix + "REQUEST_TIMEOUT_MS_DEFAULT 5000\n"), header);
+        assertTrue(header.contains(prefix + "SCALE_DEFAULT (-0.25)\n"), header);
+        assertTrue(header.contains(prefix + "ENABLED_DEFAULT false\n"), header);
+        assertTrue(header.contains(prefix + "ADDRESS_DEFAULT \"%M0:\\\"BYTE\\\"\"\n"), header);
+        assertTrue(header.contains(prefix + "COTP_LOCAL_GROUP_DEFAULT \"OTHERS\"\n"), header);
+        // No default, an option of another language only, a driver plc4c does not have: no macro.
+        assertFalse(header.contains(prefix + "HOST_DEFAULT"), header);
+        assertFalse(header.contains(prefix + "NET_ONLY_DEFAULT"), header);
+        assertFalse(header.contains("DEMO_TCP_OPTION_"), header);
+    }
+
+    @Test
+    void aHeaderWithoutBooleanDefaultsNeedsNoStdbool() throws Exception {
+        String header = generate("""
+            [languages plc4j plc4c]
+            [options demo default-transport tcp
+                [option 'a' int default '1' doc 'A.' [not-in plc4c reason 'no options']]
+                [transport tcp port '502']
+            ]
+            """);
+
+        assertFalse(header.contains("stdbool"), header);
+        assertTrue(header.contains("#define PLC4C_DEMO_PROTO_OPTIONS_DEMO_OPTION_A_DEFAULT 1\n"), header);
+    }
+
+    @Test
     void aDriverWithoutDefaultTransportHasNone() throws Exception {
         String header = generate("""
             [languages plc4j plc4c]
