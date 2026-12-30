@@ -211,19 +211,24 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 	c.log.Trace().Msg("setup connection")
 
 	c.log.Debug().Msg("Opcua Driver running in ACTIVE mode.")
-	if err := c.channel.onConnect(ctx, c); err != nil {
+	// onConnect returns once the session is activated (fireConnected) or the setup failed
+	// (fireConnectionError): there is nothing more to wait for. It used to be followed by a wait for
+	// connectEvent, which fireConnected only offers to a receiver that is already waiting - it never
+	// was, so every connect ran into the timeout.
+	connectCtx, cancel := context.WithTimeout(ctx, c.connectTimeout)
+	defer cancel()
+	if err := c.channel.onConnect(connectCtx, c); err != nil {
+		if connectCtx.Err() != nil {
+			// The setup is still running: stop it.
+			if disconnectErr := c.messageCodec.Disconnect(); disconnectErr != nil {
+				c.log.Debug().Err(disconnectErr).Msg("Error disconnecting message codec after the connect timed out")
+			}
+			return errors.Wrapf(err, "timeout after %s", c.connectTimeout)
+		}
 		return errors.Wrap(err, "Error during connection setup")
 	}
-
-	connectTimeout := time.NewTimer(c.connectTimeout)
-	select {
-	case <-c.connectEvent:
-		c.log.Info().Msg("connected")
-		c.SetConnected(true)
-		c.log.Trace().Msg("Connect fired")
-	case <-connectTimeout.C:
-		return errors.Errorf("timeout after %s", c.connectTimeout)
-	}
+	c.log.Info().Msg("connected")
+	c.SetConnected(true)
 
 	c.log.Trace().Msg("connection setup done")
 	return nil

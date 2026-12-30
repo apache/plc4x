@@ -1,0 +1,322 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package opcua
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	readWriteModel "github.com/apache/plc4x/plc4go/protocols/opcua/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/options"
+	"github.com/apache/plc4x/plc4go/spi/transports/test"
+	"github.com/apache/plc4x/plc4go/spi/utils"
+)
+
+const peerTestPort = "12686"
+
+// opcuaPeer is an OPC UA server with security policy None and anonymous access on a test
+// transport. It answers what the driver sends for a connect, a read, a write and a close, built
+// from the requests it gets, through the codec of the protocol: the bytes go both ways.
+type opcuaPeer struct {
+	t *testing.T
+
+	lock     sync.Mutex
+	seen     []string
+	sequence int32
+	values   map[string]readWriteModel.Variant
+	// faultOn names the service the peer answers with a service fault.
+	faultOn string
+	// otherAnswerOn names the service the peer answers with the answer to another service.
+	otherAnswerOn string
+	// noResults has the peer answer a read or a write without results.
+	noResults bool
+}
+
+func newOpcuaPeer(t *testing.T) *opcuaPeer {
+	return &opcuaPeer{t: t, values: map[string]readWriteModel.Variant{}}
+}
+
+func (p *opcuaPeer) saw() []string {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return append([]string(nil), p.seen...)
+}
+
+func (p *opcuaPeer) record(kind string) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.seen = append(p.seen, kind)
+}
+
+func (p *opcuaPeer) nextSequence() int32 {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.sequence++
+	return p.sequence
+}
+
+func (p *opcuaPeer) intercept(transportInstance *test.TransportInstance, data []byte) {
+	ctx := context.Background()
+	apu, err := readWriteModel.OpcuaAPUParse(ctx, data, false, true)
+	if err != nil {
+		p.record("unparsable")
+		return
+	}
+	var reply readWriteModel.MessagePDU
+	switch message := apu.GetMessage().(type) {
+	case readWriteModel.OpcuaHelloRequest:
+		p.record("Hello")
+		reply = readWriteModel.NewOpcuaAcknowledgeResponse(readWriteModel.ChunkType_FINAL, VERSION,
+			readWriteModel.NewOpcuaProtocolLimits(8196, 8196, 524544, 64))
+	case readWriteModel.OpcuaOpenRequest:
+		p.record("OpenSecureChannel")
+		payload, ok := message.GetMessage().(readWriteModel.BinaryPayload)
+		require.True(p.t, ok)
+		body := readWriteModel.NewOpenSecureChannelResponse(peerResponseHeader(0), VERSION,
+			readWriteModel.NewChannelSecurityToken(7, 9, 0, 3600000), NULL_BYTE_STRING)
+		reply = readWriteModel.NewOpcuaOpenResponse(readWriteModel.ChunkType_FINAL,
+			readWriteModel.NewOpenChannelMessageResponse(7, readWriteModel.NewPascalString(new(securityPolicyNoneUri)), NULL_BYTE_STRING, NULL_BYTE_STRING),
+			readWriteModel.NewBinaryPayload(readWriteModel.NewSequenceHeader(p.nextSequence(), payload.GetSequenceHeader().GetRequestId()), p.serialize(body)))
+	case readWriteModel.OpcuaMessageRequest:
+		payload, ok := message.GetMessage().(readWriteModel.BinaryPayload)
+		require.True(p.t, ok)
+		request, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx,
+			utils.NewReadBufferByteBased(payload.GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian)), false)
+		if err != nil {
+			p.record("unparsable")
+			return
+		}
+		body := p.answer(request.GetBody())
+		if body == nil {
+			return
+		}
+		reply = readWriteModel.NewOpcuaMessageResponse(readWriteModel.ChunkType_FINAL,
+			readWriteModel.NewSecurityHeader(7, 9),
+			readWriteModel.NewBinaryPayload(readWriteModel.NewSequenceHeader(p.nextSequence(), payload.GetSequenceHeader().GetRequestId()), p.serialize(body)))
+	case readWriteModel.OpcuaCloseRequest:
+		// The server closes the channel without an answer.
+		p.record("CloseSecureChannel")
+		return
+	default:
+		p.record("other")
+		return
+	}
+	bytes, err := readWriteModel.NewOpcuaAPU(reply).Serialize()
+	require.NoError(p.t, err)
+	transportInstance.FillReadBuffer(bytes)
+}
+
+// answer is the body of the answer to a service request; nil for none.
+func (p *opcuaPeer) answer(request readWriteModel.ExtensionObjectDefinition) readWriteModel.ExtensionObjectDefinition {
+	if p.faultOn != "" && strings.TrimSuffix(fmt.Sprintf("%T", request), "Request") == "*model._"+p.faultOn {
+		p.record(p.faultOn)
+		return readWriteModel.NewServiceFault(readWriteModel.NewResponseHeader(0, 0,
+			readWriteModel.NewStatusCode(uint32(readWriteModel.OpcuaStatusCode_BadIdentityTokenRejected)),
+			readWriteModel.NewDiagnosticInfo(false, false, false, false, false, false, false, nil, nil, nil, nil, nil, nil, nil),
+			nil, NULL_EXTENSION_OBJECT))
+	}
+	if p.otherAnswerOn != "" && strings.TrimSuffix(fmt.Sprintf("%T", request), "Request") == "*model._"+p.otherAnswerOn {
+		p.record(p.otherAnswerOn)
+		return readWriteModel.NewCloseSessionResponse(peerResponseHeader(0))
+	}
+	switch request := request.(type) {
+	case readWriteModel.CreateSessionRequest:
+		p.record("CreateSession")
+		return p.createSessionResponse()
+	case readWriteModel.ActivateSessionRequest:
+		p.record("ActivateSession")
+		return readWriteModel.NewActivateSessionResponse(peerResponseHeader(requestHandle(request.GetRequestHeader())), NULL_BYTE_STRING, nil, nil)
+	case readWriteModel.ReadRequest:
+		p.record("Read")
+		var results []readWriteModel.DataValue
+		p.lock.Lock()
+		for _, item := range request.GetNodesToRead() {
+			if value, ok := p.values[peerNodeKey(item.GetNodeId())]; ok {
+				results = append(results, readWriteModel.NewDataValue(false, false, false, false, false, true, value, nil, nil, nil, nil, nil))
+			} else {
+				results = append(results, readWriteModel.NewDataValue(false, false, false, false, true, false, nil,
+					readWriteModel.NewStatusCode(uint32(readWriteModel.OpcuaStatusCode_BadNodeIdUnknown)), nil, nil, nil, nil))
+			}
+		}
+		if p.noResults {
+			results = nil
+		}
+		p.lock.Unlock()
+		return readWriteModel.NewReadResponse(peerResponseHeader(requestHandle(request.GetRequestHeader())), results, nil)
+	case readWriteModel.WriteRequest:
+		p.record("Write")
+		var results []readWriteModel.StatusCode
+		p.lock.Lock()
+		for _, item := range request.GetNodesToWrite() {
+			p.values[peerNodeKey(item.GetNodeId())] = item.GetValue().GetValue()
+			results = append(results, readWriteModel.NewStatusCode(uint32(readWriteModel.OpcuaStatusCode_Good)))
+		}
+		if p.noResults {
+			results = nil
+		}
+		p.lock.Unlock()
+		return readWriteModel.NewWriteResponse(peerResponseHeader(requestHandle(request.GetRequestHeader())), results, nil)
+	case readWriteModel.CloseSessionRequest:
+		p.record("CloseSession")
+		return readWriteModel.NewCloseSessionResponse(peerResponseHeader(requestHandle(request.GetRequestHeader())))
+	default:
+		p.record("other")
+		return nil
+	}
+}
+
+func (p *opcuaPeer) createSessionResponse() readWriteModel.CreateSessionResponse {
+	nullString := readWriteModel.NewPascalString(nil)
+	server := readWriteModel.NewApplicationDescription(nullString, nullString,
+		readWriteModel.NewLocalizedText(false, false, nil, nil),
+		readWriteModel.ApplicationType_applicationTypeServer, nullString, nullString, nil)
+	endpoint := readWriteModel.NewEndpointDescription(
+		readWriteModel.NewPascalString(new("opc.tcp://localhost:"+peerTestPort+"/milo")),
+		server,
+		NULL_BYTE_STRING,
+		readWriteModel.MessageSecurityMode_messageSecurityModeNone,
+		readWriteModel.NewPascalString(new(securityPolicyNoneUri)),
+		[]readWriteModel.UserTokenPolicy{
+			readWriteModel.NewUserTokenPolicy(readWriteModel.NewPascalString(new("anonymous")), readWriteModel.UserTokenType_userTokenTypeAnonymous, nullString, nullString, nullString),
+		},
+		nullString,
+		0,
+	)
+	return readWriteModel.NewCreateSessionResponse(
+		peerResponseHeader(0),
+		readWriteModel.NewNodeId(readWriteModel.NewNodeIdNumeric(1, 4711)),
+		readWriteModel.NewNodeId(readWriteModel.NewNodeIdNumeric(1, 4712)),
+		120000,
+		readWriteModel.NewPascalByteString(4, []byte{1, 2, 3, 4}),
+		NULL_BYTE_STRING,
+		[]readWriteModel.EndpointDescription{endpoint},
+		nil,
+		readWriteModel.NewSignatureData(nullString, NULL_BYTE_STRING),
+		0,
+	)
+}
+
+func (p *opcuaPeer) serialize(body readWriteModel.ExtensionObjectDefinition) []byte {
+	buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
+	require.NoError(p.t, readWriteModel.NewRootExtensionObject(
+		readWriteModel.NewExpandedNodeId(false, false, readWriteModel.NewNodeIdFourByte(0, uint16(body.GetExtensionId())), nil, nil),
+		body,
+	).SerializeWithWriteBuffer(context.Background(), buffer))
+	return buffer.GetBytes()
+}
+
+func requestHandle(header readWriteModel.RequestHeader) uint32 {
+	if header == nil {
+		return 0
+	}
+	return header.GetRequestHandle()
+}
+
+func peerResponseHeader(requestHandle uint32) readWriteModel.ResponseHeader {
+	return readWriteModel.NewResponseHeader(0, requestHandle, readWriteModel.NewStatusCode(0),
+		readWriteModel.NewDiagnosticInfo(false, false, false, false, false, false, false, nil, nil, nil, nil, nil, nil, nil),
+		nil, NULL_EXTENSION_OBJECT)
+}
+
+// peerNodeKey is the string identifier of a node id, which is all the peer addresses values by.
+func peerNodeKey(nodeId readWriteModel.NodeId) string {
+	if nodeId == nil {
+		return ""
+	}
+	if id, ok := nodeId.GetNodeId().(readWriteModel.NodeIdString); ok && id.GetId().GetStringValue() != nil {
+		return *id.GetId().GetStringValue()
+	}
+	return ""
+}
+
+// connectToPeer connects a connection over a test transport to a new peer.
+func connectToPeer(t *testing.T) (*Connection, *opcuaPeer, *test.TransportInstance) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	connection, peer, transportInstance := newPeerConnection(t, newOpcuaPeer(t))
+	start := time.Now()
+	require.NoError(t, connection.Connect(ctx))
+	require.True(t, connection.IsConnected())
+	require.Less(t, time.Since(start), 3*time.Second, "the connect returns when the session is activated")
+	return connection, peer, transportInstance
+}
+
+// newPeerConnection is a connection, not yet connected, over a test transport to peer.
+func newPeerConnection(t *testing.T, peer *opcuaPeer) (*Connection, *opcuaPeer, *test.TransportInstance) {
+	t.Helper()
+	log := zerolog.New(zerolog.NewTestWriter(t))
+	transportInstance := test.NewTransportInstance(test.NewTransport(), options.WithCustomLogger(log), test.WithSimulatedLatency(0))
+	transportInstance.SetWriteInterceptor(peer.intercept)
+	codec := NewMessageCodec(transportInstance, options.WithCustomLogger(log))
+
+	configuration := createDefaultConfiguration()
+	configuration.Host = "localhost"
+	configuration.Port = peerTestPort
+	configuration.TransportEndpoint = "/milo"
+	configuration.Endpoint = "opc.tcp://localhost:" + peerTestPort + "/milo"
+	driverContext := NewDriverContext(configuration)
+	driverContext.awaitSetupComplete = true
+	connection := NewConnection(codec, configuration, driverContext, NewTagHandler(), map[string][]string{}, options.WithCustomLogger(log))
+	t.Cleanup(func() { _ = codec.Disconnect() })
+	return connection, peer, transportInstance
+}
+
+// peerTags are scalar nodes of a few types, with the data type of each.
+var peerTags = map[string]string{
+	"bool":   "ns=2;s=Boolean;BOOL",
+	"int16":  "ns=2;s=Int16;INT",
+	"int32":  "ns=2;s=Int32;DINT",
+	"uint32": "ns=2;s=UInt32;UDINT",
+	"float":  "ns=2;s=Float;REAL",
+	"double": "ns=2;s=Double;LREAL",
+	"string": "ns=2;s=String;STRING",
+}
+
+func readFromPeer(t *testing.T, ctx context.Context, connection *Connection, tags map[string]string) apiModel.PlcReadResponse {
+	t.Helper()
+	readBuilder := connection.ReadRequestBuilder()
+	for name, address := range tags {
+		readBuilder.AddTagAddress(name, address)
+	}
+	readRequest, err := readBuilder.Build()
+	require.NoError(t, err)
+	readResult := <-readRequest.Execute(ctx)
+	require.NoError(t, readResult.GetErr())
+	return readResult.GetResponse()
+}
+
+// A connect runs Hello, OpenSecureChannel, CreateSession and ActivateSession and returns when the
+// session is activated. It used to wait for an event it had already missed, so every connect ran
+// into its timeout.
+func TestConnection_connect_toAPeer(t *testing.T) {
+	_, peer, _ := connectToPeer(t)
+	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession"}, peer.saw())
+}
