@@ -72,16 +72,7 @@ plc4c_return_code plc4c_driver_s7_connect_machine_function(plc4c_system_task* ta
     case PLC4C_DRIVER_S7_CONNECT_INIT: {
       // Calculate some internal settings from the values provided in the
       // configuration.
-      configuration->calling_tsap_id = plc4c_driver_s7_encode_tsap_id(
-          PLC4C_DRIVER_S7_DEVICE_GROUP_OTHERS, configuration->local_rack,
-          configuration->local_slot);
-      configuration->called_tsap_id = plc4c_driver_s7_encode_tsap_id(
-          PLC4C_DRIVER_S7_DEVICE_GROUP_PG_OR_PC, configuration->remote_rack,
-          configuration->remote_slot);
-      configuration->cotp_tpdu_size =
-          plc4c_driver_s7_get_nearest_matching_tpdu_size(
-              configuration->pdu_size);
-      configuration->pdu_size = configuration->cotp_tpdu_size - 16;
+      plc4c_driver_s7_prepare_connection(configuration);
 
       task->state_id = PLC4C_DRIVER_S7_CONNECT_TRANSPORT_CONNECT;
       break;

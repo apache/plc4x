@@ -27,6 +27,8 @@
 #include <plc4c/system.h>
 #include <plc4c/transport_tcp.h>
 #include "plc4c/driver_s7.h"
+#include "plc4c/driver_s7_encode_decode.h"
+#include "plc4c/driver_s7_packets.h"
 
 void parser_serializer_test_s7_read_write();
 
@@ -327,6 +329,61 @@ void connect_without_a_port_uses_the_iso_on_tcp_port(void) {
   TEST_ASSERT_EQUAL_UINT16(1234, connect_and_get_tcp_port("s7://127.0.0.1:1234"));
 }
 
+// The configuration a connection string without options gives, prepared as the connect state machine does.
+static plc4c_driver_s7_config* default_connection_configuration(void) {
+  plc4c_driver* driver = plc4c_driver_s7_create();
+  plc4c_driver_s7_config* configuration = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, driver->configure_function(NULL, (void**) &configuration));
+  free(driver);
+  plc4c_driver_s7_prepare_connection(configuration);
+  return configuration;
+}
+
+static void assert_serializes_to(plc4c_s7_read_write_tpkt_packet* packet, uint8_t* expected, uint16_t expected_size) {
+  uint16_t size = plc4c_s7_read_write_tpkt_packet_length_in_bytes(plc4x_spi_context_background(), packet);
+  TEST_ASSERT_EQUAL_UINT16(expected_size, size);
+  plc4c_spi_write_buffer* write_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_buffer_create(size, &write_buffer));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_s7_read_write_tpkt_packet_serialize(plc4x_spi_context_background(), write_buffer,
+                                                                       packet));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, write_buffer->data, expected_size);
+  free(write_buffer->data);
+  free(write_buffer);
+}
+
+// A default connection asks, as plc4go does, for the COTP TPDU size that holds the PDU size of 1024 (1024 bytes)
+// and for that size less 16 bytes as the S7 PDU length: 1008. It asked for 65530 before (the TPDU size code 0x0a
+// less 16, wrapped around).
+void a_default_connection_asks_for_the_pdu_length_plc4go_asks_for(void) {
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  TEST_ASSERT_EQUAL_INT(plc4c_s7_read_write_cotp_tpdu_size_SIZE_1024, configuration->cotp_tpdu_size);
+  TEST_ASSERT_EQUAL_UINT16(1008, configuration->pdu_size);
+
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_create_s7_connection_request(configuration, &packet));
+  // Setup communication: max AMQ caller 8, max AMQ callee 8, PDU length 0x03f0.
+  uint8_t expected[] = {0x03, 0x00, 0x00, 0x19, 0x02, 0xf0, 0x81, 0x32, 0x01,
+                        0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0xf0,
+                        0x00, 0x00, 0x08, 0x00, 0x08, 0x03, 0xf0};
+  assert_serializes_to(packet, expected, sizeof(expected));
+  plc4c_driver_s7_destroy_s7_connection_request(packet);
+  free(configuration);
+}
+
+// The COTP connection request of a default connection: TPDU size 1024, calling TSAP 0x0311 (OTHERS, rack 1, slot 1),
+// called TSAP 0x0100 (PG_OR_PC, rack 0, slot 0), the TSAPs plc4go and plc4j send.
+void a_default_connection_sends_the_tsaps_of_the_default_rack_and_slot(void) {
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_create_cotp_connection_request(configuration, &packet));
+  uint8_t expected[] = {0x03, 0x00, 0x00, 0x16, 0x11, 0xe0, 0x00, 0x00,
+                        0x00, 0x0f, 0x00, 0xc2, 0x02, 0x01, 0x00, 0xc1,
+                        0x02, 0x03, 0x11, 0xc0, 0x01, 0x0a};
+  assert_serializes_to(packet, expected, sizeof(expected));
+  plc4c_driver_s7_destroy_cotp_connection_request(packet);
+  free(configuration);
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -349,6 +406,8 @@ int main(void) {
   RUN_TEST(parse_s7_write_request);
   RUN_TEST(parse_s7_write_response);
   RUN_TEST(connect_without_a_port_uses_the_iso_on_tcp_port);
+  RUN_TEST(a_default_connection_asks_for_the_pdu_length_plc4go_asks_for);
+  RUN_TEST(a_default_connection_sends_the_tsaps_of_the_default_rack_and_slot);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/

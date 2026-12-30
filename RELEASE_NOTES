@@ -430,6 +430,11 @@ Bug Fixes
   them as hexadecimal, so 512 meant 0x0512 and 0300 meant 0x0300
   where plc4j takes 300; 0x0200 is refused now.
 
+- plc4c S7: a connection asks the CPU for the PDU length plc4go
+  asks for, the COTP TPDU size less 16 bytes (1008 with the
+  default pdu-size of 1024). It asked for 65530: it subtracted
+  16 from the code of the TPDU size (0x0a), not from its bytes.
+
 - plc4net transports: their options have the names, prefix,
   values and defaults of plc4go and plc4j. An option is written
   with the code of the transport in use as its prefix and is not

@@ -34,6 +34,8 @@ uint16_t plc4c_driver_s7_get_nearest_matching_tpdu_size(uint16_t pdu_size);
 
 plc4c_driver_s7_controller_type decode_controller_type(char* article_number);
 
+void plc4c_driver_s7_prepare_connection(plc4c_driver_s7_config* configuration);
+
 plc4c_return_code decode_byte(const char* from_ptr, const char* to_ptr, uint8_t* value);
 
 plc4c_return_code plc4c_driver_s7_encode_address(
