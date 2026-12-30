@@ -426,7 +426,7 @@ public class EtsParser {
             transformer.transform(domSource, result);
             System.out.println(writer.toString());
         } catch(TransformerException ex) {
-            ex.printStackTrace();
+            LOGGER.warn("Could not print the document", ex);
         }
     }
 
