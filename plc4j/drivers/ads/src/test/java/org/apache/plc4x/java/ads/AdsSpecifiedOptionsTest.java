@@ -44,7 +44,8 @@ class AdsSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfAdsRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(AdsTransports.supportedTransportCodes(), AdsTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(AdsTransports.supportedTransportCodes(), AdsTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

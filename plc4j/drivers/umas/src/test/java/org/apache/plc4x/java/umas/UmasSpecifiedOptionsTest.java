@@ -42,7 +42,8 @@ class UmasSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfUmasRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(UmasTransports.supportedTransportCodes(), UmasTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(UmasTransports.supportedTransportCodes(), UmasTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

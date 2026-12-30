@@ -42,7 +42,8 @@ class Iec608705104SpecifiedOptionsTest {
 
     @Test
     void theTransportsOfIec608705014RefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(Iec608705014Transports.supportedTransportCodes(), Iec608705014Transports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(Iec608705014Transports.supportedTransportCodes(), Iec608705014Transports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

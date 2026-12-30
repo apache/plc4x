@@ -23,6 +23,8 @@ import org.apache.plc4x.java.bacnetip.configuration.BacNetTransports;
 import org.apache.plc4x.java.utils.testutils.options.SpecifiedOptionsTester;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 /**
  * The configuration generated from {@code bacnetip.options} refuses what the specification forbids and takes what it allows, as
  * PLC4Go's generated parser does. The cases come from the generated declarations, so an option added to the
@@ -37,6 +39,7 @@ class BacNetIpSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfBacNetRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(BacNetTransports.supportedTransportCodes(), BacNetTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(BacNetTransports.supportedTransportCodes(), BacNetTransports::configurationClass),
+            "no transport declares options of its own");
     }
 }

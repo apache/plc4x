@@ -44,12 +44,14 @@ class EipSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfEipRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(EipTransports.supportedTransportCodes(), EipTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(EipTransports.supportedTransportCodes(), EipTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     @Test
     void theTransportsOfLogixRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(LogixTransports.supportedTransportCodes(), LogixTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(LogixTransports.supportedTransportCodes(), LogixTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

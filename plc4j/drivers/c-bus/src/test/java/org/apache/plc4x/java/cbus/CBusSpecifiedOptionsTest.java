@@ -42,7 +42,8 @@ class CBusSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfCBusRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(CBusTransports.supportedTransportCodes(), CBusTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(CBusTransports.supportedTransportCodes(), CBusTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

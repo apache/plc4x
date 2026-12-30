@@ -42,7 +42,8 @@ class S7SpecifiedOptionsTest {
 
     @Test
     void theTransportsOfS7RefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(S7Transports.supportedTransportCodes(), S7Transports::configurationClass);
+        assertEquals(1, SpecifiedOptionsTester.assertTransportsEnforced(S7Transports.supportedTransportCodes(), S7Transports::configurationClass),
+            "one transport declares options of its own (cotp.*)");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

@@ -48,7 +48,8 @@ class ModbusSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfModbusTcpRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(ModbusTcpTransports.supportedTransportCodes(), ModbusTcpTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(ModbusTcpTransports.supportedTransportCodes(), ModbusTcpTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     @Test
@@ -58,7 +59,8 @@ class ModbusSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfModbusRtuRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(ModbusRtuTransports.supportedTransportCodes(), ModbusRtuTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(ModbusRtuTransports.supportedTransportCodes(), ModbusRtuTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     @Test
@@ -68,7 +70,8 @@ class ModbusSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfModbusAsciiRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(ModbusAsciiTransports.supportedTransportCodes(), ModbusAsciiTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(ModbusAsciiTransports.supportedTransportCodes(), ModbusAsciiTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

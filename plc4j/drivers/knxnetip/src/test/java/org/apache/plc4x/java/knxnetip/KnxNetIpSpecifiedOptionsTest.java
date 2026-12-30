@@ -42,7 +42,8 @@ class KnxNetIpSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfKnxNetIpRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(KnxNetIpTransports.supportedTransportCodes(), KnxNetIpTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(KnxNetIpTransports.supportedTransportCodes(), KnxNetIpTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

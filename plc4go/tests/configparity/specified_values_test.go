@@ -97,7 +97,11 @@ func javaRulesOf(t *testing.T, javaDir string) map[string]javaRule {
 			require.NotNil(t, transport, "%s names no transport", source.name)
 			prefix = string(transport[1]) + "."
 		}
-		for _, match := range specifiedField.FindAllSubmatch(source.content, -1) {
+		matches := specifiedField.FindAllSubmatch(source.content, -1)
+		// Every generated option carries @Specified: an option the expression does not match would not be compared.
+		require.Equal(t, strings.Count(string(source.content), "@ConfigurationParameter("), len(matches),
+			"%s has options this test does not read; the generated layout changed", source.name)
+		for _, match := range matches {
 			if len(match[2]) > 0 {
 				continue
 			}

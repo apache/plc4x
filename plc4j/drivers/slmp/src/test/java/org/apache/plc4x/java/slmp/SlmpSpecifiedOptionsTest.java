@@ -42,7 +42,8 @@ class SlmpSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfSlmpRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(SlmpTransports.supportedTransportCodes(), SlmpTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(SlmpTransports.supportedTransportCodes(), SlmpTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the

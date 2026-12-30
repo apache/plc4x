@@ -42,7 +42,8 @@ class AbEthSpecifiedOptionsTest {
 
     @Test
     void theTransportsOfAbEthRefuseWhatTheSpecificationForbids() {
-        SpecifiedOptionsTester.assertTransportsEnforced(AbEthTransports.supportedTransportCodes(), AbEthTransports::configurationClass);
+        assertEquals(0, SpecifiedOptionsTester.assertTransportsEnforced(AbEthTransports.supportedTransportCodes(), AbEthTransports::configurationClass),
+            "no transport declares options of its own");
     }
 
     // The connection fails with the option, the value and what is allowed, before any transport is created: the
