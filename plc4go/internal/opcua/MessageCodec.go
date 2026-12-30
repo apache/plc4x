@@ -105,6 +105,11 @@ func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message
 	// Send it to the PLC
 	for _, chunk := range chunks {
 		if err := m.GetTransportInstance().Write(ctx, chunk); err != nil {
+			// The sequence numbers of the chunks are given out: the channel cannot go on after a
+			// message that went out in part, or not at all.
+			if security := m.security.Load(); security != nil {
+				security.breakOff()
+			}
 			return errors.Wrap(err, "error sending request")
 		}
 	}

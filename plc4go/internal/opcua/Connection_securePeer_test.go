@@ -21,6 +21,7 @@ package opcua
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/x509"
@@ -69,6 +70,8 @@ type securePeer struct {
 	// bit of the next chunk it sends.
 	badServerSignature bool
 	tamperNextChunk    bool
+	// abortNext has the peer abandon its next answer with an Abort chunk (mode Sign only).
+	abortNext bool
 }
 
 func newSecurePeer(t *testing.T, policy *securityPolicy, mode readWriteModel.MessageSecurityMode) *securePeer {
@@ -182,6 +185,18 @@ func (p *securePeer) send(transportInstance *test.TransportInstance, message rea
 	if p.tamperNextChunk {
 		p.tamperNextChunk = false
 		chunks[0][len(chunks[0])-1] ^= 1
+	}
+	if p.abortNext && len(chunks) == 1 && p.policy != nil && p.security.mode == modeSign {
+		// The chunk type is signed with the rest: sign the Abort chunk again.
+		p.abortNext = false
+		signatureStart := len(chunks[0]) - p.policy.symmetricSignatureSize()
+		abort := chunks[0][:signatureStart]
+		abort[3] = 'A'
+		p.security.lock.Lock()
+		mac := hmac.New(p.policy.newHash, p.security.current.sending.signingKey)
+		p.security.lock.Unlock()
+		mac.Write(abort)
+		chunks[0] = mac.Sum(abort)
 	}
 	p.peerLock.Unlock()
 	for _, chunk := range chunks {
@@ -512,5 +527,34 @@ func TestConnection_secured_endsOnAChunkThatFailsTheChecks(t *testing.T) {
 		assert.NotEqual(t, "OK", readResult.GetResponse().GetResponseCode("int32").GetName())
 	}
 	assert.Eventually(t, func() bool { return !connection.messageCodec.IsRunning() }, 3*time.Second, 10*time.Millisecond, "the connection ends")
+	require.NoError(t, connection.Close())
+}
+
+// An answer the server abandons (an Abort chunk) fails the request at once, and the connection
+// goes on.
+func TestConnection_secured_abortedAnswer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer := newSecurePeer(t, supportedSecurityPolicies[0], modeSign)
+	connection := newSecurePeerConnection(t, peer, map[string][]string{"security-policy": {"Basic256Sha256"}, "message-security": {"SIGN"}})
+	require.NoError(t, connection.Connect(ctx))
+
+	peer.peerLock.Lock()
+	peer.abortNext = true
+	peer.peerLock.Unlock()
+	start := time.Now()
+	readBuilder := connection.ReadRequestBuilder()
+	readBuilder.AddTagAddress("int32", peerTags["int32"])
+	readRequest, err := readBuilder.Build()
+	require.NoError(t, err)
+	readResult := <-readRequest.Execute(ctx)
+	assert.Less(t, time.Since(start), 3*time.Second, "the read does not run into its timeout")
+	peer.peerLock.Lock()
+	assert.False(t, peer.abortNext, "the answer was abandoned")
+	peer.peerLock.Unlock()
+	if readResult.GetErr() == nil {
+		assert.NotEqual(t, "OK", readResult.GetResponse().GetResponseCode("int32").GetName())
+	}
+	writeAndReadBack(t, ctx, connection, "after the abort")
 	require.NoError(t, connection.Close())
 }

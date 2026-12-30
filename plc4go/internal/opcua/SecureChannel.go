@@ -292,7 +292,9 @@ func (s *SecureChannel) submit(ctx context.Context, codec *MessageCodec, errorDi
 		}, func(message spi.Message) error {
 			opcuaResponse := message.(readWriteModel.OpcuaAPU).GetMessage().(readWriteModel.OpcuaMessageResponse)
 			if opcuaResponse.GetChunk() != readWriteModel.ChunkType_FINAL {
-				errorDispatcher(errors.New("the server abandoned its answer (an Abort chunk)"))
+				// Not on the receive worker: a dispatcher that sends (a subscription closing
+				// itself) would wait for the lock the worker holds.
+				s.wg.Go(func() { errorDispatcher(errors.New("the server abandoned its answer (an Abort chunk)")) })
 				return nil
 			}
 			consumer(messageBuffer)
@@ -1046,7 +1048,6 @@ func (s *SecureChannel) onConnectGetEndpointsResponse(ctx context.Context, conne
 }
 
 func (s *SecureChannel) keepAlive() {
-	ctx := context.TODO()
 	s.keepAliveStateChange.Lock()
 	defer s.keepAliveStateChange.Unlock()
 	if s.keepAliveIndicator.Load() {
@@ -1057,6 +1058,10 @@ func (s *SecureChannel) keepAlive() {
 	stop := make(chan struct{})
 	s.keepAliveStop = stop
 	s.keepAliveWg.Go(func() {
+		// Each renewal has its own deadline: a server that stops reading must not keep the renewal,
+		// and the close that waits for it, blocked in a write for good.
+		cancelRenewal := context.CancelFunc(func() {})
+		defer func() { cancelRenewal() }()
 		defer s.keepAliveIndicator.Store(false)
 		defer s.log.Info().Msg("ending keepalive")
 		for (s.codec == nil || s.codec.IsRunning()) && s.keepAliveIndicator.Load() {
@@ -1072,6 +1077,8 @@ func (s *SecureChannel) keepAlive() {
 			case <-timer.C:
 			}
 
+			cancelRenewal()
+			ctx := renewalContext(&cancelRenewal)
 			transactionId := s.channelTransactionManager.getTransactionIdentifier()
 			// A renewal of the open channel, as in plc4j, not a new one.
 			apu, clientNonce, err := s.openSecureChannelRequest(ctx, readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew, int32(s.channelId.Load()), transactionId)
@@ -1105,6 +1112,13 @@ func (s *SecureChannel) keepAlive() {
 		}
 	})
 	return
+}
+
+// renewalContext is the context of one renewal, with its deadline; cancel ends it.
+func renewalContext(cancel *context.CancelFunc) context.Context {
+	ctx, cancelFunc := context.WithTimeout(context.Background(), REQUEST_TIMEOUT_LONG*time.Millisecond)
+	*cancel = cancelFunc
+	return ctx
 }
 
 // adoptLifetime takes the lifetime the server gave the channel; a lifetime of 0 keeps the one asked

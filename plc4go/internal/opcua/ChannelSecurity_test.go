@@ -24,11 +24,16 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
+	crand "crypto/rand"
+	"crypto/rsa"
 	"crypto/sha1"
+	"crypto/x509"
 	"encoding/binary"
+	"math/big"
 	"math/rand/v2"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -694,4 +699,36 @@ func TestChannelSecurity_decode_mutations(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An RSA key smaller than 2048 bits, the smallest the supported policies take, is refused on
+// either side.
+func TestChannelSecurity_refusesASmallKey(t *testing.T) {
+	pairs, err := testCertificates()
+	require.NoError(t, err)
+	small, err := rsa.GenerateKey(crand.Reader, 1024)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(crand.Reader, template, template, &small.PublicKey, small)
+	require.NoError(t, err)
+	smallCertificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	policy := supportedSecurityPolicies[0]
+
+	_, err = newChannelSecurity(zerolog.Nop(), policy, modeSignAndEncrypt, small, der, pairs[1].getCertificate())
+	assert.ErrorContains(t, err, "1024 bits is too small")
+	_, err = newChannelSecurity(zerolog.Nop(), policy, modeSignAndEncrypt, pairs[0].getKeyPair(), pairs[0].getEncodedChain(), smallCertificate)
+	assert.ErrorContains(t, err, "1024 bits is too small")
+}
+
+// After a message went out in part the channel is broken off: nothing more is sent or taken.
+func TestChannelSecurity_breakOff(t *testing.T) {
+	client, server := openTestChannels(t, supportedSecurityPolicies[0], modeSignAndEncrypt)
+	fromServer, err := server.encode(msgFrame("MSG", 3, testBody(10)))
+	require.NoError(t, err)
+	client.breakOff()
+	_, err = client.encode(msgFrame("MSG", 4, testBody(10)))
+	assert.ErrorContains(t, err, "not open")
+	_, err = client.decode(fromServer[0])
+	assert.Same(t, errSecurityCheckFailed, err)
 }

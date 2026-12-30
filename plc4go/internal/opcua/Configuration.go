@@ -228,6 +228,10 @@ func (c *Configuration) validateSecurityPolicy() error {
 	}
 	if policy == nil {
 		c.SecurityPolicy = "None"
+		if mode := strings.ToUpper(c.MessageSecurity); mode == "SIGN" || mode == "SIGN_ENCRYPT" {
+			// As in plc4j, message-security applies only to a security policy other than None.
+			c.log.Warn().Str("messageSecurity", c.MessageSecurity).Msg("message-security has no effect with security-policy None: the messages are neither signed nor encrypted")
+		}
 		return nil
 	}
 	c.SecurityPolicy = policy.name

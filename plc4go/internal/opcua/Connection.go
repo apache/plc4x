@@ -225,7 +225,8 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 		// Without awaitSetupComplete (driver tests) the connection is handed out before the setup
 		// ends, and a test peer need not answer every step: a slow setup must not take the codec away.
 		if connectCtx.Err() != nil && c.driverContext.awaitSetupComplete {
-			// The setup is still running: stop it.
+			// The setup is still running: stop it, and the renewal it may have started.
+			c.channel.stopKeepAlive()
 			if disconnectErr := c.messageCodec.Disconnect(); disconnectErr != nil {
 				c.log.Debug().Err(disconnectErr).Msg("Error disconnecting message codec after the connect timed out")
 			}

@@ -20,6 +20,7 @@
 package opcua
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -224,4 +225,13 @@ func TestConfiguration_loadClientCertificate(t *testing.T) {
 		require.NotNil(t, configuration.Ckp)
 		assert.True(t, configuration.IsEncrypted)
 	})
+}
+
+// message-security with security policy None has no effect, as in plc4j: a warning says so.
+func TestParseFromOptions_messageSecurityWithoutAPolicy(t *testing.T) {
+	var logged bytes.Buffer
+	configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{"message-security": {"SIGN"}})
+	require.NoError(t, err)
+	assert.Equal(t, modeNone, configuration.messageSecurityMode())
+	assert.Contains(t, logged.String(), "message-security has no effect")
 }

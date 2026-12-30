@@ -58,7 +58,8 @@ the security policies `Basic256Sha256`, `Aes128_Sha256_RsaOaep` and `Aes256_Sha2
 with `SIGN_ENCRYPT`, every message received is verified, the session is signed both ways, and the
 channel is renewed with new keys. `Basic128Rsa15` and `Basic256` are refused: they need RSA
 PKCS #1 v1.5 encryption or SHA-1 signatures. `message-security=NONE` with a security policy is
-refused too. `allow-unverified-security-policies` has no effect any more. A secured channel is
+refused too, and `message-security` has no effect with `security-policy=None`, as in Java. RSA
+keys smaller than 2048 bits are refused. `allow-unverified-security-policies` has no effect any more. A secured channel is
 opened only to a server certificate known in advance, `server-certificate-file`. Messages larger
 than a chunk are sent and received in several chunks within the limits the server and the driver
 agree on, with any security policy. `channel-lifetime-ms` and `min-channel-lifetime-ms` are read as

@@ -48,6 +48,8 @@ const (
 	lastSequenceNumberBeforeWrap = math.MaxUint32 - 1024
 	// maxPendingMessages bounds the messages whose chunks are being collected at once.
 	maxPendingMessages = 64
+	// minimumRsaKeyBits is the smallest RSA key the supported security policies take.
+	minimumRsaKeyBits = 2048
 )
 
 // errSecurityCheckFailed is what a received chunk that fails a check of the secure channel ends
@@ -156,10 +158,11 @@ func newChannelSecurity(log zerolog.Logger, policy *securityPolicy, mode readWri
 	if leafKey, ok := localLeaf[0].PublicKey.(*rsa.PublicKey); !ok || !leafKey.Equal(&localKey.PublicKey) {
 		return nil, errors.New("the client certificate is not the one of the private key")
 	}
-	// An RSA key too small to hold one block of plain text and its OAEP padding cannot encrypt.
-	for _, size := range []int{remoteKey.Size(), localKey.Size()} {
-		if size <= policy.oaepOverhead() {
-			return nil, errors.Errorf("an RSA key of %d bits is too small for security policy %s", size*8, policy.name)
+	// The supported policies take RSA keys of 2048 to 4096 bits (OPC UA Part 7); a smaller one is
+	// refused rather than used.
+	for _, bits := range []int{remoteKey.N.BitLen(), localKey.N.BitLen()} {
+		if bits < minimumRsaKeyBits {
+			return nil, errors.Errorf("an RSA key of %d bits is too small for security policy %s, which needs at least %d", bits, policy.name, minimumRsaKeyBits)
 		}
 	}
 	thumbprint := sha1.Sum(localLeaf[0].Raw)
@@ -209,6 +212,14 @@ func stricterLimit(a, b uint32) uint32 {
 	default:
 		return min(a, b)
 	}
+}
+
+// breakOff ends the channel after a message that went out in part: nothing more is sent or taken
+// on it.
+func (c *channelSecurity) breakOff() {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+	c.current, c.previous = nil, nil
 }
 
 // installToken takes up the token of an OpenSecureChannel response: from now on this side sends
