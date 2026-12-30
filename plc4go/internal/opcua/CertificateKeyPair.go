@@ -29,22 +29,49 @@ type CertificateKeyPair struct {
 	keyPair     *rsa.PrivateKey
 	certificate *x509.Certificate
 	thumbprint  []byte
+	// encodedChain is the certificate followed by those that issued it, as it goes on the wire.
+	encodedChain []byte
 }
 
 func NewCertificateKeyPair(keyPair *rsa.PrivateKey, certificate *x509.Certificate) *CertificateKeyPair {
 	thumbprint := sha1.Sum(certificate.Raw)
 	return &CertificateKeyPair{
-		keyPair:     keyPair,
-		certificate: certificate,
-		thumbprint:  thumbprint[:],
+		keyPair:      keyPair,
+		certificate:  certificate,
+		thumbprint:   thumbprint[:],
+		encodedChain: certificate.Raw,
 	}
 }
 
+// withIssuers is the pair with the certificates that issued the certificate sent along with it.
+func (p *CertificateKeyPair) withIssuers(issuers []*x509.Certificate) *CertificateKeyPair {
+	chain := append([]byte(nil), p.certificate.Raw...)
+	for _, issuer := range issuers {
+		chain = append(chain, issuer.Raw...)
+	}
+	p.encodedChain = chain
+	return p
+}
+
+// getEncodedChain is the certificate and its issuers, DER encoded one after the other.
+func (p *CertificateKeyPair) getEncodedChain() []byte {
+	if p == nil {
+		return nil
+	}
+	return p.encodedChain
+}
+
 func (p *CertificateKeyPair) getKeyPair() *rsa.PrivateKey {
+	if p == nil {
+		return nil
+	}
 	return p.keyPair
 }
 
 func (p *CertificateKeyPair) getCertificate() *x509.Certificate {
+	if p == nil {
+		return nil
+	}
 	return p.certificate
 }
 
