@@ -139,6 +139,13 @@ Bug Fixes
   string with a trust store or server certificate file the Go
   driver cannot read, which it ignored before, now fails.
 
+- plc4go OPC UA: the user token policy is taken only from an
+  endpoint with the security policy and message security mode
+  of the channel, as in plc4j; before, every endpoint at the
+  address counted, so a token policy of an endpoint with less
+  protection than the channel could be chosen. A server that
+  offers no such endpoint now fails the connection.
+
 - plc4go OPC UA: serializing a request header panicked, as
   every request header carries a null audit entry id and an
   empty additional header: a null string, and a message built in

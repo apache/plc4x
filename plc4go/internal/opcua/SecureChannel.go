@@ -651,7 +651,7 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 		s.log.Debug().Err(err).Msg("error parsing host")
 	}
 
-	s.selectEndpoint(sessionResponse)
+	s.selectEndpoint(sessionResponse.GetServerEndpoints())
 
 	if s.policyId == nil {
 		s.log.Error().Msg("Unable to find endpoint - " + endpoints[1])
@@ -1457,17 +1457,22 @@ func (s *SecureChannel) getTokenId() uint32 {
 
 // selectEndpoint Selects the endpoint to use based on the connection string provided.
 //   - If Discovery is disabled it will use the host address return from the server
-//   - @param sessionResponse - The CreateSessionResponse message returned by the server
-//   - @throws PlcRuntimeException - If no endpoint with a compatible policy is found raise and error.
-func (s *SecureChannel) selectEndpoint(sessionResponse readWriteModel.CreateSessionResponse) {
+//   - Only an endpoint with the security policy and the message security mode of the channel
+//     counts, as in plc4j: one with either alone would give a session with less protection
+//     than the configuration asked for.
+//   - @param endpoints - The endpoints the server returned (CreateSession or GetEndpoints)
+//   - leaves policyId nil if no endpoint with a compatible policy is found.
+func (s *SecureChannel) selectEndpoint(endpoints []readWriteModel.EndpointDescription) {
 	// Nothing from an earlier session carries over into the choice.
 	s.policyId = nil
 	s.tokenType = 0xffffffff
 	s.userTokenSecurityPolicy = ""
 	// Get a list of the endpoints which match ours.
 	var filteredEndpoints []readWriteModel.EndpointDescription
-	for _, endpoint := range sessionResponse.GetServerEndpoints() {
-		endpointDescription := endpoint.(readWriteModel.EndpointDescription)
+	for _, endpointDescription := range endpoints {
+		if endpointDescription == nil || !s.hasChannelPolicyAndMode(endpointDescription) {
+			continue
+		}
 		if s.isEndpoint(endpointDescription) {
 			filteredEndpoints = append(filteredEndpoints, endpointDescription)
 		}
@@ -1483,14 +1488,28 @@ func (s *SecureChannel) selectEndpoint(sessionResponse readWriteModel.CreateSess
 	}
 
 	if s.policyId == nil {
-		s.log.Error().Str("endpoint", s.endpoints[0]).Msg("Unable to find endpoint")
+		s.log.Error().Strs("endpoints", s.endpoints).Msg("Unable to find endpoint")
 		return
 	}
 
 	if s.tokenType == 0xffffffff { // TODO: what did we use as undefined
-		s.log.Error().Str("endpoint", s.endpoints[0]).Msg("Unable to find Security Policy for endpoint")
+		s.log.Error().Strs("endpoints", s.endpoints).Msg("Unable to find Security Policy for endpoint")
 		return
 	}
+}
+
+// hasChannelPolicyAndMode says whether the endpoint has the security policy and the message security
+// mode the secure channel was opened with.
+func (s *SecureChannel) hasChannelPolicyAndMode(endpoint readWriteModel.EndpointDescription) bool {
+	policy := endpoint.GetSecurityPolicyUri()
+	if policy == nil || policy.GetStringValue() == nil || *policy.GetStringValue() != s.securityPolicy {
+		return false
+	}
+	mode := readWriteModel.MessageSecurityMode_messageSecurityModeNone
+	if s.isEncrypted {
+		mode = readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt
+	}
+	return endpoint.GetSecurityMode() == mode
 }
 
 // isEndpoint checks each component of the return endpoint description against the connection string.

@@ -69,8 +69,8 @@ A `username` login sends the password encrypted to the server certificate of the
 response, with the encryption algorithm of the security policy the server's user token policy
 names (without one, the endpoint's), as Java does. A user token policy with security policy None
 has the password sent unencrypted, which needs `allow-insecure-credentials=true`; Basic128Rsa15
-(RSA PKCS #1 v1.5) is not supported. Of several user token policies (of all endpoints for the
-address, whatever their security policy) the driver takes one it can encrypt the password with,
+(RSA PKCS #1 v1.5) is not supported. Of several user token policies (of the endpoints for the
+address with the security policy and message security mode of the channel, as in Java) the driver takes one it can encrypt the password with,
 then Basic128Rsa15, which fails the connection, then one with None. On a channel with
 security policy None the server certificate arrives unauthenticated, so the
 driver sends the password only when the certificate is trusted (`tls.trust-store`,

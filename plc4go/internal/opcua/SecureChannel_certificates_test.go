@@ -75,6 +75,10 @@ func encryptedChannel(log zerolog.Logger, verifier certificateVerifier, channelC
 // sessionResponse is a CreateSession response presenting sessionCertificate, with one endpoint of
 // the given security policy naming endpointCertificate.
 func sessionResponse(sessionCertificate, endpointCertificate []byte, policyUri string) readWriteModel.CreateSessionResponse {
+	mode := readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt
+	if policyUri == securityPolicyNoneUri {
+		mode = readWriteModel.MessageSecurityMode_messageSecurityModeNone
+	}
 	nullString := readWriteModel.NewPascalString(nil)
 	server := readWriteModel.NewApplicationDescription(nullString, nullString,
 		readWriteModel.NewLocalizedText(false, false, nullString, nullString),
@@ -83,7 +87,7 @@ func sessionResponse(sessionCertificate, endpointCertificate []byte, policyUri s
 		readWriteModel.NewPascalString(new("opc.tcp://127.0.0.1:"+credentialsTestPort)),
 		server,
 		byteString(endpointCertificate),
-		readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt,
+		mode,
 		readWriteModel.NewPascalString(new(policyUri)),
 		[]readWriteModel.UserTokenPolicy{
 			readWriteModel.NewUserTokenPolicy(readWriteModel.NewPascalString(new("anonymous")), readWriteModel.UserTokenType_userTokenTypeAnonymous, nullString, nullString, nullString),

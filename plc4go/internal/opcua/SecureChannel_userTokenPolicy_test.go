@@ -143,7 +143,7 @@ func TestSecureChannel_selectEndpoint_userTokenSecurityPolicy(t *testing.T) {
 			channel.tokenType = readWriteModel.UserTokenType_userTokenTypeUserName
 			channel.userTokenSecurityPolicy = securityPolicyUriPrefix + "Aes256_Sha256_RsaPss"
 			channel.selectEndpoint(createSessionResponse(certificate, readWriteModel.UserTokenType_userTokenTypeUserName,
-				"username", test.tokenSecurityPolicies...))
+				"username", test.tokenSecurityPolicies...).GetServerEndpoints())
 
 			require.NotNil(t, channel.policyId)
 			assert.Equal(t, test.want, channel.userTokenSecurityPolicy)
@@ -164,4 +164,67 @@ func TestSecureChannel_activateSession_refusesAnUnencryptedPasswordWithoutTheOpt
 	require.Error(t, connectErr)
 	assert.True(t, errors.Is(connectErr, errPlaintextCredentials), "with the reason: %v", connectErr)
 	assert.Empty(t, written, "no ActivateSession request reaches the server")
+}
+
+// anonymousEndpoint is an endpoint at the test address with the given security policy and message
+// security mode that offers anonymous access and names certificate.
+func anonymousEndpoint(policyUri string, mode readWriteModel.MessageSecurityMode, certificate []byte) readWriteModel.EndpointDescription {
+	nullString := readWriteModel.NewPascalString(nil)
+	server := readWriteModel.NewApplicationDescription(nullString, nullString,
+		readWriteModel.NewLocalizedText(false, false, nullString, nullString),
+		readWriteModel.ApplicationType_applicationTypeServer, nullString, nullString, nil)
+	return readWriteModel.NewEndpointDescription(
+		readWriteModel.NewPascalString(new("opc.tcp://127.0.0.1:"+credentialsTestPort)),
+		server,
+		byteString(certificate),
+		mode,
+		readWriteModel.NewPascalString(new(policyUri)),
+		[]readWriteModel.UserTokenPolicy{
+			readWriteModel.NewUserTokenPolicy(readWriteModel.NewPascalString(new("anonymous")), readWriteModel.UserTokenType_userTokenTypeAnonymous, nullString, nullString, nullString),
+		},
+		nullString,
+		0,
+	)
+}
+
+// Only an endpoint with both the security policy and the message security mode of the channel is
+// selected, as in plc4j; one with either alone would give a session with less protection than
+// the configuration asked for.
+func TestSecureChannel_selectEndpoint_takesOnlyTheSecurityOfTheChannel(t *testing.T) {
+	signAndEncrypt := readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt
+	sign := readWriteModel.MessageSecurityMode_messageSecurityModeSign
+	none := readWriteModel.MessageSecurityMode_messageSecurityModeNone
+	for name, test := range map[string]struct {
+		encrypted bool
+		policyUri string
+		mode      readWriteModel.MessageSecurityMode
+		selected  bool
+	}{
+		"Basic256Sha256 channel, same policy and mode":    {true, basic256Sha256Uri, signAndEncrypt, true},
+		"Basic256Sha256 channel, endpoint only signs":     {true, basic256Sha256Uri, sign, false},
+		"Basic256Sha256 channel, endpoint with None":      {true, securityPolicyNoneUri, none, false},
+		"Basic256Sha256 channel, None with encryption":    {true, securityPolicyNoneUri, signAndEncrypt, false},
+		"Basic256Sha256 channel, another policy":          {true, securityPolicyUriPrefix + "Basic256", signAndEncrypt, false},
+		"None channel, same policy and mode":              {false, securityPolicyNoneUri, none, true},
+		"None channel, endpoint with Basic256Sha256":      {false, basic256Sha256Uri, signAndEncrypt, false},
+		"None channel, endpoint with None but encrypting": {false, securityPolicyNoneUri, signAndEncrypt, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var channel *SecureChannel
+			if test.encrypted {
+				channel = encryptedChannel(zerolog.Nop(), rejectingVerifier{}, nil)
+			} else {
+				channel = newCredentialsTestChannel(zerolog.Nop(), Configuration{SecurityPolicy: "None", Port: credentialsTestPort}, nil)
+			}
+
+			channel.selectEndpoint([]readWriteModel.EndpointDescription{anonymousEndpoint(test.policyUri, test.mode, nil)})
+
+			if test.selected {
+				require.NotNil(t, channel.policyId)
+				assert.Equal(t, "anonymous", *channel.policyId.GetStringValue())
+			} else {
+				assert.Nil(t, channel.policyId)
+			}
+		})
+	}
 }

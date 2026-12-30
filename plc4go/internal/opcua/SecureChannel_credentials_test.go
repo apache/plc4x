@@ -72,6 +72,7 @@ func newCredentialsTestChannel(log zerolog.Logger, configuration Configuration, 
 	encryptionHandler.setServerCertificate(serverCertificate)
 	return &SecureChannel{
 		configuration:     configuration,
+		securityPolicy:    securityPolicyUriPrefix + configuration.SecurityPolicy,
 		username:          configuration.Username,
 		password:          configuration.Password,
 		senderNonce:       []byte{1, 2, 3, 4},
