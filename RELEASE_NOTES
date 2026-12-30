@@ -292,6 +292,11 @@ Bug Fixes
   made the client publish every millisecond. Publish requests now
   go out at most every 50 ms (or the requested interval, if it is
   shorter) and at least once an hour.
+- plc4j OPC UA: a browse followed continuation points as long as
+  the server handed out new ones, also with no references in the
+  batches. After 16 batches in a row without references it lists
+  what it found for the node and logs a warning. Continuation
+  points it stops following are released on the server.
 - plc4go OPC UA: a username/password login encrypted the password
   to the server certificate of the CreateSession response, which
   this driver does not verify. A connection string with a

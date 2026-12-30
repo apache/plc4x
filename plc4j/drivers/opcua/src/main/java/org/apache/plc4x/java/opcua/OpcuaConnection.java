@@ -1225,11 +1225,26 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
     }
 
     /**
+     * How many batches of references in a row may come back empty while a browse follows the
+     * continuation points of a node. A batch without references makes no progress, and a server
+     * answering every BrowseNext with an empty batch and a new continuation point never ends. A
+     * server paging through a node's references before filtering them may legitimately send a few
+     * empty batches, hence more than one.
+     */
+    static final int MAX_EMPTY_BROWSE_BATCHES = 16;
+
+    /**
      * Issues a single Browse (or BrowseNext when {@code continuationPoint} is set) and follows
      * continuation points until the server has returned all references of the node.
      */
+    CompletableFuture<List<ReferenceDescription>> browseReferences(NodeId nodeId, PascalByteString continuationPoint,
+                                                                   List<ReferenceDescription> accumulator) {
+        return browseReferences(nodeId, continuationPoint, accumulator, 0);
+    }
+
     private CompletableFuture<List<ReferenceDescription>> browseReferences(NodeId nodeId, PascalByteString continuationPoint,
-                                                                           List<ReferenceDescription> accumulator) {
+                                                                           List<ReferenceDescription> accumulator,
+                                                                           int emptyBatches) {
         CompletableFuture<BrowseResult> resultFuture;
         if (continuationPoint == null) {
             BrowseDescription description = new BrowseDescription(
@@ -1258,23 +1273,55 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         }
         int maxReferences = configuration.getBrowseMaxReferencesPerNode();
         return resultFuture.thenCompose(result -> {
-            if (result.getReferences() != null) {
+            boolean empty = result.getReferences() == null || result.getReferences().isEmpty();
+            if (!empty) {
                 accumulator.addAll(result.getReferences());
             }
             PascalByteString nextContinuationPoint = result.getContinuationPoint();
+            boolean more = nextContinuationPoint != null && nextContinuationPoint.getStringLength() > 0;
             // Each batch hands back a continuation point for the next one, and following them is
             // the only way to see every reference. Nothing in that says the server ever stops, so
             // the driver stops instead, with what it has.
             if (maxReferences > 0 && accumulator.size() >= maxReferences) {
                 LOGGER.warn("Stopped collecting references for a node at {}, the configured "
                     + "browse-max-references-per-node", maxReferences);
+                if (more) {
+                    releaseContinuationPoint(nextContinuationPoint);
+                }
                 return CompletableFuture.completedFuture(accumulator);
             }
-            if (nextContinuationPoint != null && nextContinuationPoint.getStringLength() > 0) {
-                return browseReferences(nodeId, nextContinuationPoint, accumulator);
+            int emptyInARow = empty ? emptyBatches + 1 : 0;
+            if (more && emptyInARow >= MAX_EMPTY_BROWSE_BATCHES) {
+                LOGGER.warn("Stopped collecting references for a node after {} batches in a row without "
+                    + "references, listing the {} found; the node may have more", emptyInARow, accumulator.size());
+                releaseContinuationPoint(nextContinuationPoint);
+                return CompletableFuture.completedFuture(accumulator);
+            }
+            if (more) {
+                return browseReferences(nodeId, nextContinuationPoint, accumulator, emptyInARow);
             }
             return CompletableFuture.completedFuture(accumulator);
         });
+    }
+
+    /**
+     * Tells the server a continuation point will not be followed, so it can free what it holds
+     * for it; servers keep only a few per session. The answer changes nothing, so it is not
+     * waited for.
+     */
+    private void releaseContinuationPoint(PascalByteString continuationPoint) {
+        try {
+            BrowseNextRequest release = new BrowseNextRequest(conversation.createRequestHeader(), true,
+                Collections.singletonList(continuationPoint));
+            conversation.submit(release, BrowseNextResponse.class).whenComplete((response, error) -> {
+                if (error != null) {
+                    LOGGER.debug("Releasing a browse continuation point failed", error);
+                }
+            });
+        } catch (RuntimeException e) {
+            // The browse keeps what it found either way.
+            LOGGER.debug("Releasing a browse continuation point failed", e);
+        }
     }
 
     private PlcBrowseItem buildBrowseItem(ReferenceDescription reference, String address,
