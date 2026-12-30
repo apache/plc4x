@@ -175,8 +175,15 @@ if( syntaxId == 0xb0 ) { /* CycServiceItemDbReadType */
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numberOfAreas;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numberOfAreas);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_s7_read_write_sub_item* _value = NULL;
       _res = plc4c_s7_read_write_sub_item_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {

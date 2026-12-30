@@ -221,11 +221,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x02 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -272,11 +283,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x01 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -361,11 +383,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x0F ) && ( response == false ) 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -432,11 +465,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x04 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -483,11 +527,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x03 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -572,11 +627,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x10 ) && ( response == false ) 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -659,11 +725,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x17 ) && ( response == false ) 
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -690,11 +767,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x17 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -798,11 +886,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x18 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) fifoCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (fifoCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 16)) {
+      free(fifoValue);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       uint16_t* _value = malloc(sizeof(uint16_t));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_unsigned_short(readBuffer, 16, (uint16_t*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(fifoValue, _value);
@@ -1112,11 +1211,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x0C ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) (byteCount) - (6);
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) ((byteCount) - (6));
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(events);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(events, _value);
@@ -1146,11 +1256,22 @@ if( ( errorFlag == false ) && ( functionFlag == 0x11 ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) byteCount;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (byteCount);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(value);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(value, _value);
@@ -1266,8 +1387,15 @@ if( ( errorFlag == false ) && ( functionFlag == 0x2B ) && ( response == true ) )
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) numberOfObjects;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (numberOfObjects);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 1)) {
+      free(objects);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       plc4c_modbus_read_write_modbus_device_information_object* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_device_information_object_parse(plc4x_spi_context_create_array_context(ctx, itemCount, curItem), readBuffer, (void*) &_value);
       if(_res != OK) {

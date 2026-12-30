@@ -147,11 +147,22 @@ if( parameterType == 0xE0 ) { /* COTPParameterDisconnectAdditionalInformation */
   }
   {
     // Count array
-    uint16_t itemCount = (uint16_t) rest;
-    for(int curItem = 0; curItem < itemCount; curItem++) {
+    // The count is kept as wide as its expression gives it. Every element takes at least one bit
+    // (a simple element its own size), so a count that is negative, or names more elements than
+    // what is left of the buffer can hold, ends the parse before the first element is read.
+    int64_t itemCount = (int64_t) (rest);
+    if((itemCount < 0) || (itemCount > ((((int64_t) plc4c_spi_read_get_total_bytes(readBuffer)) * 8) - ((int64_t) plc4c_spi_read_get_pos_in_bits(readBuffer))) / 8)) {
+      free(data);
+      return PARSE_ERROR;
+    }
+    for(int64_t curItem = 0; curItem < itemCount; curItem++) {
       char* _value = malloc(sizeof(char));
+      if(_value == NULL) {
+        return NO_MEMORY;
+      }
       _res = plc4c_spi_read_char(readBuffer, (char*) _value);
       if(_res != OK) {
+        free(_value);
         return _res;
       }
       plc4c_utils_list_insert_head_value(data, _value);

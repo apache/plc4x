@@ -39,3 +39,14 @@ target_include_directories(plc4c-driver-modbus
         "../../generated-sources/modbus/include")
 
 target_link_libraries(plc4c-driver-modbus plc4c-spi ${CMAKE_DL_LIBS})
+if (BUILD_PHASE STREQUAL test-compile)
+    add_executable(plc4c-driver-modbus-test
+            test/modbus_test.c
+            )
+
+    target_link_libraries(plc4c-driver-modbus-test
+            plc4c-driver-modbus
+            unity
+            )
+    add_test(NAME plc4c-driver-modbus-test COMMAND plc4c-driver-modbus-test)
+endif ()

@@ -215,6 +215,16 @@ Bug Fixes
   what is left of the buffer ends the parse with PARSE_ERROR
   before the first element is read.
 
+- plc4c: an array with a count kept that count in a uint16_t,
+  so a count above 65535 (a Modbus file record length of 0x8000
+  or more) was cut to its low 16 bits and the rest of the message
+  was read from the wrong place, and a count that came out
+  negative (a Modbus file record response item with a data
+  length of 0) became 65535. A count that is negative, or names
+  more elements than what is left of the buffer can hold, now
+  ends the parse with PARSE_ERROR before the first element is
+  read.
+
 - plc4net: an array whose end is given by a length in bytes
   (the Modbus file record items, the S7 COTP parameters) was read
   until the position reached that end, so an element that read
