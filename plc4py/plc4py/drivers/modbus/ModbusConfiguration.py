@@ -71,9 +71,12 @@ class ModbusConfiguration(PlcConfiguration):
         self.port = self.port or MODBUS_TCP_DEFAULT_PORTS.get(self.transport.lower())
 
         reader = OptionReader(self.parameters, self.repeated_parameters)
-        self.options: ModbusTcpOptions = ModbusTcpOptions.parse(reader)
-        self._apply_legacy_options(reader)
-        reader.report_unknown("modbus-tcp", MODBUS_TCP_OPTION_DECLARATIONS)
+        # Reported also when a value is refused, as plc4go defers its ReportUnknown.
+        try:
+            self.options: ModbusTcpOptions = ModbusTcpOptions.parse(reader)
+            self._apply_legacy_options(reader)
+        finally:
+            reader.report_unknown("modbus-tcp", MODBUS_TCP_OPTION_DECLARATIONS)
 
         # The unit identifier (slave id) of the device
         self.unit_identifier: int = self.options.default_unit_identifier

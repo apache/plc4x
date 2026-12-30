@@ -74,3 +74,10 @@ def test_a_repeated_option_is_reported_and_the_first_value_is_used(caplog):
         )
     assert configuration.unit_identifier == 3
     assert "Option 'unit-identifier' must be unique" in caplog.text
+
+
+def test_unknown_options_are_reported_also_when_a_value_is_refused(caplog):
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(ValueError):
+            UmasConfiguration("umas://127.0.0.1?unit-id=3&unit-identifier=999")
+    assert "'unit-id' is not known to the umas driver" in caplog.text

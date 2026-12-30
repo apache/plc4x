@@ -47,7 +47,10 @@ def test_the_request_timeout_is_read_from_the_url():
     assert UmasConfiguration(TIMEOUT_URL).request_timeout_ms == 50
 
 
-@pytest.mark.parametrize("value", ["0", "-5", "soon"])
+# strconv.ParseUint(value, 10, 32), as plc4go parses it: no sign, no blanks, at most 2^32 - 1
+@pytest.mark.parametrize(
+    "value", ["0", "-5", "soon", "+5", "%205", "5_000", "4294967296"]
+)
 def test_a_request_timeout_which_is_not_a_positive_number_is_refused(value):
     with pytest.raises(ValueError):
         UmasConfiguration(f"umas://127.0.0.1?request-timeout-ms={value}")

@@ -48,36 +48,36 @@ class UmasConfiguration(PlcConfiguration):
             self.port = Constants.UMAS_TCP_DEFAULT_PORT
 
         reader = OptionReader(self.parameters, self.repeated_parameters)
-
-        unit_identifier = reader.get("unit-identifier")
-        # The name plc4py read before it read plc4j's and plc4go's: still accepted, with a warning.
-        legacy_unit_identifier = reader.get("unit_identifier")
-        if legacy_unit_identifier is not None:
-            if unit_identifier is not None:
-                logger.warning(
-                    "Connection string option 'unit_identifier' is ignored: 'unit-identifier' is set as well"
-                )
-            else:
-                logger.warning(
-                    "Connection string option 'unit_identifier' is deprecated, use 'unit-identifier'"
-                )
-                unit_identifier = legacy_unit_identifier
-        self.unit_identifier = (
-            DEFAULT_UNIT_IDENTIFIER
-            if unit_identifier is None
-            else parse_unsigned("unit-identifier", unit_identifier, 0, 255)
-        )
-
-        timeout = reader.get("request-timeout-ms")
-        if timeout is None:
-            timeout = str(DEFAULT_REQUEST_TIMEOUT_MS)
+        # Reported also when a value is refused, as plc4go defers its ReportUnknown.
         try:
-            self.request_timeout_ms = int(timeout)
-        except ValueError:
-            raise ValueError(
-                f"request-timeout-ms must be a number of milliseconds, not {timeout!r}"
-            ) from None
-        if self.request_timeout_ms <= 0:
-            raise ValueError("request-timeout-ms must be greater than zero")
+            unit_identifier = reader.get("unit-identifier")
+            # The name plc4py read before it read plc4j's and plc4go's: still accepted, with a warning.
+            legacy_unit_identifier = reader.get("unit_identifier")
+            if legacy_unit_identifier is not None:
+                if unit_identifier is not None:
+                    logger.warning(
+                        "Connection string option 'unit_identifier' is ignored: 'unit-identifier' is set as well"
+                    )
+                else:
+                    logger.warning(
+                        "Connection string option 'unit_identifier' is deprecated, use 'unit-identifier'"
+                    )
+                    unit_identifier = legacy_unit_identifier
+            self.unit_identifier = (
+                DEFAULT_UNIT_IDENTIFIER
+                if unit_identifier is None
+                else parse_unsigned("unit-identifier", unit_identifier, 0, 255)
+            )
 
-        reader.report_unknown("umas")
+            timeout = reader.get("request-timeout-ms")
+            if timeout is None:
+                self.request_timeout_ms = DEFAULT_REQUEST_TIMEOUT_MS
+            else:
+                # strconv.ParseUint(value, 10, 32), as plc4go parses it
+                self.request_timeout_ms = parse_unsigned(
+                    "request-timeout-ms", timeout, 0, 2**32 - 1
+                )
+                if self.request_timeout_ms == 0:
+                    raise ValueError("request-timeout-ms must be greater than zero")
+        finally:
+            reader.report_unknown("umas")

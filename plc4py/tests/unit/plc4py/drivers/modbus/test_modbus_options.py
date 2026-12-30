@@ -280,3 +280,13 @@ def test_options_after_a_bare_one_are_read_and_the_bare_one_reported(caplog):
 def test_a_bare_option_means_its_default():
     config = ModbusConfiguration("modbus-tcp://127.0.0.1?default-unit-identifier")
     assert config.unit_identifier == 1
+
+
+def test_unknown_options_are_reported_also_when_a_value_is_refused(caplog):
+    # plc4go defers ReportUnknown, so a refused value does not hide a misspelt option
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(ValueError):
+            ModbusConfiguration(
+                "modbus-tcp://127.0.0.1?unit-id=3&default-unit-identifier=999"
+            )
+    assert "'unit-id' is not known to the modbus-tcp driver" in caplog.text
