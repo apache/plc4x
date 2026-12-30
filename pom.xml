@@ -311,7 +311,7 @@
       <dependency>
         <groupId>net.objecthunter</groupId>
         <artifactId>exp4j</artifactId>
-        <version>0.5.0</version>
+        <version>0.5.1</version>
       </dependency>
 
 
@@ -1079,7 +1079,7 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-invoker-plugin</artifactId>
-          <version>3.10.1</version>
+          <version>3.11.0</version>
         </plugin>
 
         <plugin>
