@@ -136,6 +136,9 @@ public class Conversation implements SecureChannelState {
 
     private OpcuaProtocolLimits limits;
 
+    /** The frame decoded last, so the listeners it is offered to in turn share one decoding. */
+    private final AtomicReference<DecodedFrame> lastDecoded = new AtomicReference<>();
+
     private X509Certificate localCertificate = null;
     private int localCertificateChainSize = 0;
     private X509Certificate remoteCertificate = null;
@@ -330,7 +333,7 @@ public class Conversation implements SecureChannelState {
                 }
                 MessagePDU decoded;
                 try {
-                    decoded = encryptionHandler.decodeMessage(replyType.cast(msg));
+                    decoded = decodeOnce(replyType.cast(msg));
                 } catch (Exception e) {
                     // Decryption failure isn't a "skip this packet" — surface it.
                     future.completeExceptionally(e);
@@ -344,7 +347,7 @@ public class Conversation implements SecureChannelState {
             },
             apu -> {
                 try {
-                    R reply = replyType.cast(encryptionHandler.decodeMessage(replyType.cast(apu.getMessage())));
+                    R reply = replyType.cast(decodeOnce(replyType.cast(apu.getMessage())));
                     if (!sequenceValidator.test(sequenceHeaderExtractor.apply(reply), future)) {
                         unsubscribeQuietly(subRef);
                         return;
@@ -376,6 +379,35 @@ public class Conversation implements SecureChannelState {
             wire.sendToWire(new OpcuaAPU(chunk));
         }
         return future;
+    }
+
+    /**
+     * Decrypts and verifies a received frame once, however many listeners look at it. Every
+     * request in flight has a listener, each needs the decoded frame to see whether it is its
+     * answer, and the connection offers every frame to all of them in turn: decoding per listener
+     * cost one decryption per request in flight for every frame. A frame that fails to decode
+     * fails the same way for each listener, as it did when each decoded it itself.
+     */
+    private MessagePDU decodeOnce(MessagePDU received) {
+        synchronized (lastDecoded) {
+            DecodedFrame frame = lastDecoded.get();
+            if (frame == null || frame.received() != received) {
+                try {
+                    frame = new DecodedFrame(received, encryptionHandler.decodeMessage(received), null);
+                } catch (RuntimeException e) {
+                    frame = new DecodedFrame(received, null, e);
+                }
+                lastDecoded.set(frame);
+            }
+            if (frame.error() != null) {
+                throw frame.error();
+            }
+            return frame.decoded();
+        }
+    }
+
+    /** A received frame and what decoding it gave: the decoded frame or the error. */
+    private record DecodedFrame(MessagePDU received, MessagePDU decoded, RuntimeException error) {
     }
 
     private static void unsubscribeQuietly(AtomicReference<OpcuaWire.Subscription> ref) {
@@ -436,7 +468,7 @@ public class Conversation implements SecureChannelState {
                     return false;
                 }
                 try {
-                    MessagePDU decoded = encryptionHandler.decodeMessage((OpcuaMessageResponse) msg);
+                    MessagePDU decoded = decodeOnce((OpcuaMessageResponse) msg);
                     if (!(decoded instanceof OpcuaMessageResponse)) {
                         return false;
                     }
@@ -448,7 +480,7 @@ public class Conversation implements SecureChannelState {
             },
             apu -> {
                 try {
-                    OpcuaMessageResponse response = (OpcuaMessageResponse) encryptionHandler.decodeMessage((OpcuaMessageResponse) apu.getMessage());
+                    OpcuaMessageResponse response = (OpcuaMessageResponse) decodeOnce((OpcuaMessageResponse) apu.getMessage());
                     if (!sequenceValidator.test(response.getMessage().getSequenceHeader(), future)) {
                         unsubscribeQuietly(subRef);
                         return;

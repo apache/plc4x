@@ -297,6 +297,10 @@ Bug Fixes
   batches. After 16 batches in a row without references it lists
   what it found for the node and logs a warning. Continuation
   points it stops following are released on the server.
+- plc4j OPC UA: every incoming message was decrypted and verified
+  once per request waiting for an answer, so many requests in
+  flight (as a browse sends) made each message cost that many
+  decryptions on the receive thread. It is now decoded once.
 - plc4go OPC UA: a username/password login encrypted the password
   to the server certificate of the CreateSession response, which
   this driver does not verify. A connection string with a
