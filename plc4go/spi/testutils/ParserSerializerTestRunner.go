@@ -47,6 +47,9 @@ type ParserSerializerTestsuite struct {
 	parser           Parser
 	rootTypeParser   func(utils.ReadBufferByteBased) (any, error)
 	testcases        []ParserSerializerTestcase
+	// rejectedTestcases are inputs every parser must refuse with an error (rejected-testcase elements);
+	// they have no reference xml. RunParserTruncationTestsuite runs them.
+	rejectedTestcases []ParserSerializerTestcase
 }
 
 type ParserSerializerTestcase struct {
@@ -266,6 +269,7 @@ func ParseParserSerializerTestSuite(t *testing.T, node xmldom.Node, parser Parse
 	var outputFlavor string
 	driverParameters := make(map[string]string)
 	var testcases []ParserSerializerTestcase
+	var rejectedTestcases []ParserSerializerTestcase
 	for _, childPtr := range node.Children {
 		child := *childPtr
 		switch child.Name {
@@ -291,27 +295,13 @@ func ParseParserSerializerTestSuite(t *testing.T, node xmldom.Node, parser Parse
 				driverParameters[name] = value
 			}
 		case "testcase":
-			testcaseName := child.FindOneByName("name").Text
-			rawInputText := (*(child.FindOneByName("raw"))).Text
-			rootType := (*(child.FindOneByName("root-type"))).Text
-			parserArgumentsXml := child.FindOneByName("parser-arguments")
-			var parserArguments []string
-			if parserArgumentsXml != nil {
-				for _, parserArgumentXml := range parserArgumentsXml.Children {
-					parserArguments = append(parserArguments, parserArgumentXml.Text)
-				}
-			}
+			testcase := parseTestcaseInput(child)
 			referenceXml := child.FindOneByName("xml")
 			normalizeXml(referenceXml)
-			referenceSerialized := referenceXml.FirstChild().XMLPretty()
-			testcase := ParserSerializerTestcase{
-				name:            testcaseName,
-				rawInputText:    rawInputText,
-				rootType:        rootType,
-				referenceXml:    referenceSerialized,
-				parserArguments: parserArguments,
-			}
+			testcase.referenceXml = referenceXml.FirstChild().XMLPretty()
 			testcases = append(testcases, testcase)
+		case "rejected-testcase":
+			rejectedTestcases = append(rejectedTestcases, parseTestcaseInput(child))
 		default:
 			t.Fatalf("invalid document structure. Unhandled element %s", child.Name)
 		}
@@ -327,6 +317,25 @@ func ParseParserSerializerTestSuite(t *testing.T, node xmldom.Node, parser Parse
 		parser:           parser,
 		rootTypeParser:   rootTypeParser,
 		testcases:        testcases,
+
+		rejectedTestcases: rejectedTestcases,
+	}
+}
+
+// parseTestcaseInput reads what a testcase or a rejected testcase parses: its name, input and root type.
+func parseTestcaseInput(node xmldom.Node) ParserSerializerTestcase {
+	parserArgumentsXml := node.FindOneByName("parser-arguments")
+	var parserArguments []string
+	if parserArgumentsXml != nil {
+		for _, parserArgumentXml := range parserArgumentsXml.Children {
+			parserArguments = append(parserArguments, parserArgumentXml.Text)
+		}
+	}
+	return ParserSerializerTestcase{
+		name:            node.FindOneByName("name").Text,
+		rawInputText:    (*(node.FindOneByName("raw"))).Text,
+		rootType:        (*(node.FindOneByName("root-type"))).Text,
+		parserArguments: parserArguments,
 	}
 }
 

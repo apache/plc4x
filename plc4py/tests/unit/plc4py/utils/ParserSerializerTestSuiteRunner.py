@@ -84,4 +84,10 @@ class ParserSerializerTestsuiteRunner(XmlTestSuiteLoader):
                 test_suite.add_migrate(self.auto_migrate)
                 dynamic_tests.append(test_suite)
         logger.info("Found %s testcases.", len(test_suite_xml.testcase))
+        # Rejected testcases (input the parser must refuse with an error) are run by
+        # the plc4j and plc4go runners; plc4py does not run them yet.
+        if test_suite_xml.rejected_testcase:
+            logger.info(
+                "Skipping %s rejected testcases.", len(test_suite_xml.rejected_testcase)
+            )
         return dynamic_tests

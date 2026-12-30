@@ -112,6 +112,30 @@ An example testsuite document looks as follows:
 </test:testsuite>
 ----
 
+== Rejected testcases
+
+A testsuite can also list input that the parser must refuse: a `rejected-testcase` has the `name`, the optional
+`description`, the `raw` input, the `root-type` and the optional `parser-arguments` of a testcase, but no `xml`.
+
+----
+  <rejected-testcase>
+    <name>COTP Connection Request with a header length beyond the packet</name>
+    <description>The COTP header length (0x7f) announces parameters beyond the 22 bytes of the packet.</description>
+    <raw>030000167fe00000000f00c2020100c1020311c0010a</raw>
+    <root-type>TPKTPacket</root-type>
+  </rejected-testcase>
+----
+
+The test passes when parsing ends with an error within 10 seconds (in Java a `BufferException`). It fails when
+the input parses into a message, when the parser throws an unchecked exception or an error (Java) or panics (Go),
+and when it neither returns nor fails in time. Use it for input that is malformed for every implementation (a
+count or length larger than the message, an element that consumes nothing, a value wider than its type allows),
+so that a parser fixed in one language shows up as a failing test in the others. Build the bytes from the mspec
+and say in the description what makes them malformed.
+
+The plc4j and plc4go truncation runners (`ParserTruncationTestsuiteRunner`, `RunParserTruncationTestsuite`)
+run these cases; the plc4c, plc4net and plc4py runners skip them for now.
+
 == The Junit runner
 
 All logic is implemented in the `plc4j-utils-test-utils` module, so make sure to add the following test-dependency:

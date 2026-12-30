@@ -18,6 +18,7 @@
   under the License.
   -->
 <xs:schema targetNamespace="https://plc4x.apache.org/schemas/parser-serializer-testsuite.xsd"
+           xmlns="https://plc4x.apache.org/schemas/parser-serializer-testsuite.xsd"
            xmlns:xs="http://www.w3.org/2001/XMLSchema">
 
     <xs:element name="testsuite">
@@ -38,41 +39,64 @@
                         </xs:documentation>
                     </xs:annotation>
                 </xs:element>
-                <!--
-                    Each testcase is a set of hexadecimal input and expected output.
-                    A test will parse the binary input and compare the parsed result
-                    with the expected output. If that matches, it serializes the model
-                    back to its binary representation and then compares the binary
-                    output with the original.
-                -->
-                <xs:element name="testcase" maxOccurs="unbounded">
-                    <xs:complexType>
-                        <xs:sequence>
-                            <!-- The name of the test, as it is output by the test-runner -->
-                            <xs:element name="name" type="xs:string"/>
-                            <!-- Some optional description of what the test should do -->
-                            <xs:element name="description" type="xs:string" minOccurs="0"/>
-                            <!-- A hexadecimal representation of the input to the parser -->
-                            <xs:element name="raw" type="xs:hexBinary"/>
-                            <!-- The root type we should use for serializing and parsing -->
-                            <xs:element name="root-type" type="xs:string"/>
-                            <!-- If the root type need additional arguments for parsing, provide them here -->
-                            <xs:element name="parser-arguments" minOccurs="0" maxOccurs="1">
-                                <xs:complexType>
-                                    <xs:sequence minOccurs="1" maxOccurs="unbounded">
-                                        <xs:any processContents="lax" namespace="##local"/>
-                                    </xs:sequence>
-                                </xs:complexType>
-                            </xs:element>
-                            <!-- An Xml serialized representation of the expected model -->
-                            <xs:element name="xml" type="xs:anyType"/>
-                        </xs:sequence>
-                    </xs:complexType>
-                </xs:element>
+                <xs:choice maxOccurs="unbounded">
+                    <!--
+                        Each testcase is a set of hexadecimal input and expected output.
+                        A test will parse the binary input and compare the parsed result
+                        with the expected output. If that matches, it serializes the model
+                        back to its binary representation and then compares the binary
+                        output with the original.
+                    -->
+                    <xs:element name="testcase">
+                        <xs:complexType>
+                            <xs:sequence>
+                                <xs:group ref="testcaseInput"/>
+                                <!-- An Xml serialized representation of the expected model -->
+                                <xs:element name="xml" type="xs:anyType"/>
+                            </xs:sequence>
+                        </xs:complexType>
+                    </xs:element>
+                    <!--
+                        A rejected testcase is input the parser must refuse with an error, within a
+                        few seconds: a count or length larger than the message, an element that
+                        consumes nothing, a value wider than its type allows. It has no expected
+                        output. Every language runs it, so a parser that accepts such input in one
+                        language shows up as a failing test. A runner that cannot run it yet skips it.
+                    -->
+                    <xs:element name="rejected-testcase">
+                        <xs:complexType>
+                            <xs:sequence>
+                                <xs:group ref="testcaseInput"/>
+                            </xs:sequence>
+                        </xs:complexType>
+                    </xs:element>
+                </xs:choice>
             </xs:sequence>
             <xs:attribute name="byteOrder" type="byteOrder"/>
         </xs:complexType>
     </xs:element>
+
+    <!-- What a testcase parses: its name, the input and how to parse it. -->
+    <xs:group name="testcaseInput">
+        <xs:sequence>
+            <!-- The name of the test, as it is output by the test-runner -->
+            <xs:element name="name" type="xs:string"/>
+            <!-- Some optional description of what the test should do -->
+            <xs:element name="description" type="xs:string" minOccurs="0"/>
+            <!-- A hexadecimal representation of the input to the parser -->
+            <xs:element name="raw" type="xs:hexBinary"/>
+            <!-- The root type we should use for serializing and parsing -->
+            <xs:element name="root-type" type="xs:string"/>
+            <!-- If the root type need additional arguments for parsing, provide them here -->
+            <xs:element name="parser-arguments" minOccurs="0" maxOccurs="1">
+                <xs:complexType>
+                    <xs:sequence minOccurs="1" maxOccurs="unbounded">
+                        <xs:any processContents="lax" namespace="##local"/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:group>
 
     <xs:complexType name="parameterList">
         <xs:sequence minOccurs="1" maxOccurs="unbounded">

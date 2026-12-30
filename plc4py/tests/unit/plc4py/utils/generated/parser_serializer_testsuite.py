@@ -70,6 +70,8 @@ class Testsuite:
         test or environment. This might be used ie. to influence test
         framework lookup strategies.
     :ivar testcase:
+    :ivar rejected_testcase: Input the parser must refuse with an error;
+        it has no expected output.
     :ivar byte_order:
     """
 
@@ -116,6 +118,14 @@ class Testsuite:
             "type": "Element",
             "namespace": "",
             "min_occurs": 1,
+        },
+    )
+    rejected_testcase: List["Testsuite.RejectedTestcase"] = field(
+        default_factory=list,
+        metadata={
+            "name": "rejected-testcase",
+            "type": "Element",
+            "namespace": "",
         },
     )
     byte_order: Optional[ByteOrder] = field(
@@ -186,3 +196,47 @@ class Testsuite:
                     "namespace": "##local",
                 },
             )
+
+    @dataclass
+    class RejectedTestcase:
+        name: Optional[str] = field(
+            default=None,
+            metadata={
+                "type": "Element",
+                "namespace": "",
+                "required": True,
+            },
+        )
+        description: Optional[str] = field(
+            default=None,
+            metadata={
+                "type": "Element",
+                "namespace": "",
+            },
+        )
+        raw: Optional[bytes] = field(
+            default=None,
+            metadata={
+                "type": "Element",
+                "namespace": "",
+                "required": True,
+                "format": "base16",
+            },
+        )
+        root_type: Optional[str] = field(
+            default=None,
+            metadata={
+                "name": "root-type",
+                "type": "Element",
+                "namespace": "",
+                "required": True,
+            },
+        )
+        parser_arguments: Optional["Testsuite.Testcase.ParserArguments"] = field(
+            default=None,
+            metadata={
+                "name": "parser-arguments",
+                "type": "Element",
+                "namespace": "",
+            },
+        )

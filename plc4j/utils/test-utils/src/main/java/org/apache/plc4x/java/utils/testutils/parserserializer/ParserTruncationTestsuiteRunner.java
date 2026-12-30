@@ -42,12 +42,15 @@ import org.dom4j.DocumentException;
 import org.dom4j.Element;
 import org.dom4j.QName;
 import org.dom4j.io.SAXReader;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.InvocationTargetException;
+import java.time.Duration;
 import java.util.*;
 
 import static org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption.WithByteOrder;
@@ -57,7 +60,8 @@ import static org.apache.plc4x.java.spi.utils.StaticHelper.ENCODE_HEX;
 /**
  * Parses every prefix of every reference message of a testsuite, requiring each one to fail, if it
  * fails, with a {@link BufferException} rather than with an unchecked exception. See
- * {@link #getTruncationTests()}.
+ * {@link #getTruncationTests()}. It also parses the testsuite's rejected testcases, input every
+ * parser must refuse with an error; see {@link #getRejectedTestcaseTests()}.
  * <p>
  * This is separate from {@link ParserSerializerTestsuiteRunner} so that a protocol whose reference
  * xml has drifted can still be held to it: the two answer different questions, and the corpus is
@@ -66,6 +70,12 @@ import static org.apache.plc4x.java.spi.utils.StaticHelper.ENCODE_HEX;
 public class ParserTruncationTestsuiteRunner extends XmlTestsuiteLoader {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ParserTruncationTestsuiteRunner.class);
+
+    /**
+     * How long a rejected testcase may take to be refused. Its input is a few bytes; a parser that has
+     * not given up after this long is looping, and the test fails instead of hanging the build.
+     */
+    public static final Duration REJECTION_TIMEOUT = Duration.ofSeconds(10);
 
     protected final Set<String> ignoredTestCases = new HashSet<>();
 
@@ -128,6 +138,91 @@ public class ParserTruncationTestsuiteRunner extends XmlTestsuiteLoader {
         }
     }
 
+    /**
+     * Parses the input of every {@code rejected-testcase} of the testsuite and requires it to fail with a
+     * {@link BufferException} within {@link #getRejectionTimeout()}. Such a testcase states that the bytes
+     * are malformed for its root type (a count or length larger than the message, an element that
+     * consumes nothing, a value wider than its type allows): every language's parser must refuse them,
+     * so a fix made in one language shows up here as a failing case in the others.
+     * <p>
+     * Returning a message fails the test, and so does an unchecked exception or an error (a
+     * {@link StackOverflowError}, an {@link OutOfMemoryError}): the parser has to notice the problem,
+     * not run into it.
+     */
+    @TestFactory
+    public Iterable<DynamicTest> getRejectedTestcaseTests() throws ParserSerializerTestsuiteException {
+        ParserSerializerTestsuite testSuite = parseTestsuite();
+        List<DynamicTest> dynamicTests = new LinkedList<>();
+        for (Testcase testcase : testSuite.rejectedTestcases()) {
+            String testcaseName = testcase.getName();
+            String testcaseLabel = testSuite.name() + ": " + testcaseName + " rejected";
+            dynamicTests.add(DynamicTest.dynamicTest(testcaseLabel, getSourceUri(testcase), () -> {
+                    Assumptions.assumeFalse(() -> ignoredTestCases.contains(testcaseName), "Testcase " + testcaseName + " ignored");
+                    runRejected(testSuite, testcase);
+                }
+            ));
+        }
+        return dynamicTests;
+    }
+
+    private void runRejected(ParserSerializerTestsuite testSuite, Testcase testcase) throws ParserSerializerTestsuiteException {
+        byte[] raw = testcase.getRaw();
+        MessageInput<?> messageInput = MessageResolver.getMessageIOStaticLinked(
+            testSuite.options(),
+            testcase.getRootType(),
+            testcase.getParserArguments()
+        );
+        Duration timeout = getRejectionTimeout();
+        Throwable failure = Assertions.assertTimeoutPreemptively(timeout, () -> {
+            ReadBufferByteBased readBuffer = new ReadBufferByteBased(raw, WithByteOrder(testSuite.byteOrderName()));
+            try {
+                Object message = messageInput.parse(readBuffer);
+                return new ParserSerializerTestsuiteException(String.format(
+                    "%s (%s) must be rejected, but parsed into %s", testcase.getName(), ENCODE_HEX(raw), message));
+            } catch (BufferException e) {
+                Throwable cause = parseFailureCause(e);
+                if (cause instanceof BufferException) {
+                    LOGGER.info("{} was rejected: {}", testcase.getName(), cause.getMessage());
+                    return null;
+                }
+                return cause;
+            } catch (Exception | Error e) {
+                return e;
+            }
+        }, () -> String.format("%s (%s) was neither parsed nor rejected within %s",
+            testcase.getName(), ENCODE_HEX(raw), timeout));
+        if (failure instanceof ParserSerializerTestsuiteException e) {
+            throw e;
+        }
+        if (failure != null) {
+            throw new ParserSerializerTestsuiteException(String.format(
+                "%s (%s) must be rejected with a BufferException, but failed with %s",
+                testcase.getName(), ENCODE_HEX(raw), failure), failure);
+        }
+    }
+
+    /**
+     * @return how long a rejected testcase may take to be refused, {@link #REJECTION_TIMEOUT}
+     */
+    protected Duration getRejectionTimeout() {
+        return REJECTION_TIMEOUT;
+    }
+
+    /**
+     * The test suites parse through a reflective call of the generated {@code staticParse}, which wraps
+     * whatever the parser throws into a {@link BufferException}. This returns what the parser threw.
+     *
+     * @param e the exception parsing ended with
+     * @return the throwable the parser threw itself
+     */
+    static Throwable parseFailureCause(BufferException e) {
+        if (e.getCause() instanceof InvocationTargetException invocationTargetException
+            && invocationTargetException.getCause() != null) {
+            return invocationTargetException.getCause();
+        }
+        return e;
+    }
+
     protected ParserSerializerTestsuite parseTestsuite() throws ParserSerializerTestsuiteException {
         try {
             SAXReader reader = new LocationAwareSAXReader();
@@ -144,39 +239,47 @@ public class ParserTruncationTestsuiteRunner extends XmlTestsuiteLoader {
             options.put("protocol-name", protocolName);
             options.put("output-flavor", outputFlavor);
 
-            List<Element> testcasesXml = testsuiteXml.elements(new QName("testcase"));
-            List<Testcase> testcases = new ArrayList<>(testcasesXml.size());
-            for (Element testcaseXml : testcasesXml) {
-                Element nameElement = testcaseXml.element(new QName("name"));
-                Element descriptionElement = testcaseXml.element(new QName("description"));
-                Element rawElement = testcaseXml.element(new QName("raw"));
-                Element rootTypeElement = testcaseXml.element(new QName("root-type"));
-                Element parserArgumentsElement = testcaseXml.element(new QName("parser-arguments"));
-                Element xmlElement = testcaseXml.element(new QName("xml"));
-
-                String name = nameElement.getTextTrim();
-                String description = (descriptionElement != null) ? descriptionElement.getTextTrim() : null;
-                byte[] raw = DECODE_HEX(rawElement.getTextTrim());
-                String rootType = rootTypeElement.getTextTrim();
-
-                // Parse additional parser arguments.
-                List<String> parserArguments = new LinkedList<>();
-                if (parserArgumentsElement != null) {
-                    for (Element element : parserArgumentsElement.elements()) {
-                        parserArguments.add(element.getTextTrim());
-                    }
-                }
-                Testcase testcase = new Testcase(testsuiteName, protocolName, outputFlavor, name, description, raw, rootType, parserArguments, xmlElement);
-                if (testcaseXml instanceof LocationAwareElement) {
-                    // pass source location to test
-                    testcase.setLocation(((LocationAwareElement) testcaseXml).getLocation());
-                }
-                testcases.add(testcase);
+            List<Testcase> testcases = new ArrayList<>();
+            for (Element testcaseXml : testsuiteXml.elements(new QName("testcase"))) {
+                testcases.add(parseTestcase(testcaseXml, testsuiteName, protocolName, outputFlavor));
             }
-            LOGGER.info(String.format("Found %d testcases.", testcases.size()));
-            return new ParserSerializerTestsuite(testsuiteName, testcases, byteOrderName, options);
+            // Input that must not parse: a testcase without reference xml.
+            List<Testcase> rejectedTestcases = new ArrayList<>();
+            for (Element testcaseXml : testsuiteXml.elements(new QName("rejected-testcase"))) {
+                rejectedTestcases.add(parseTestcase(testcaseXml, testsuiteName, protocolName, outputFlavor));
+            }
+            LOGGER.info(String.format("Found %d testcases and %d rejected testcases.", testcases.size(), rejectedTestcases.size()));
+            return new ParserSerializerTestsuite(testsuiteName, testcases, byteOrderName, options, rejectedTestcases);
         } catch (DocumentException e) {
             throw new ParserSerializerTestsuiteException("Error parsing testsuite xml", e);
         }
+    }
+
+    private static Testcase parseTestcase(Element testcaseXml, String testsuiteName, String protocolName, String outputFlavor) {
+        Element nameElement = testcaseXml.element(new QName("name"));
+        Element descriptionElement = testcaseXml.element(new QName("description"));
+        Element rawElement = testcaseXml.element(new QName("raw"));
+        Element rootTypeElement = testcaseXml.element(new QName("root-type"));
+        Element parserArgumentsElement = testcaseXml.element(new QName("parser-arguments"));
+        Element xmlElement = testcaseXml.element(new QName("xml"));
+
+        String name = nameElement.getTextTrim();
+        String description = (descriptionElement != null) ? descriptionElement.getTextTrim() : null;
+        byte[] raw = DECODE_HEX(rawElement.getTextTrim());
+        String rootType = rootTypeElement.getTextTrim();
+
+        // Parse additional parser arguments.
+        List<String> parserArguments = new LinkedList<>();
+        if (parserArgumentsElement != null) {
+            for (Element element : parserArgumentsElement.elements()) {
+                parserArguments.add(element.getTextTrim());
+            }
+        }
+        Testcase testcase = new Testcase(testsuiteName, protocolName, outputFlavor, name, description, raw, rootType, parserArguments, xmlElement);
+        if (testcaseXml instanceof LocationAwareElement) {
+            // pass source location to test
+            testcase.setLocation(((LocationAwareElement) testcaseXml).getLocation());
+        }
+        return testcase;
     }
 }

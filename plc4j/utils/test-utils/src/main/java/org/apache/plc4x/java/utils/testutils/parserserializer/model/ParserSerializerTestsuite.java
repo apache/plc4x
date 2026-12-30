@@ -21,7 +21,17 @@ package org.apache.plc4x.java.utils.testutils.parserserializer.model;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * @param testcases         messages that parse into their reference xml and serialize back into their bytes
+ * @param rejectedTestcases inputs that every parser must refuse with an error (a {@code rejected-testcase}
+ *                          element), which have no reference xml
+ */
 public record ParserSerializerTestsuite(String name, List<Testcase> testcases, String byteOrderName,
-                                        Map<String, String> options) {
+                                        Map<String, String> options, List<Testcase> rejectedTestcases) {
+
+    public ParserSerializerTestsuite(String name, List<Testcase> testcases, String byteOrderName,
+                                     Map<String, String> options) {
+        this(name, testcases, byteOrderName, options, List.of());
+    }
 
 }
