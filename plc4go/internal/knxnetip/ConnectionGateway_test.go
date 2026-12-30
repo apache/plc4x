@@ -704,3 +704,55 @@ func Test_Connection_natMode_trueSendsZeroHPAIAndWorksThroughSNAT(t *testing.T) 
 		assert.Empty(t, gateway.Violations())
 	})
 }
+
+// A CONNECT_RESPONSE with status NO_ERROR but without the tunnel connection data block (another
+// block type, or none at all) was type-asserted without a check, so Connect panicked on the
+// caller's goroutine. It now fails with an error and gives the assigned channel back.
+func Test_Connection_Connect_rejectsAConnectResponseWithoutATunnelDataBlock(t *testing.T) {
+	for name, dataBlock := range map[string]driverModel.ConnectionResponseDataBlock{
+		"device management block": driverModel.NewConnectionResponseDataBlockDeviceManagement(),
+		"no block":                nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			gateway := newFakeKnxGateway(t)
+			gateway.SetConnectResponseDataBlock(dataBlock)
+			connection := newFakeGatewayConnection(t, gateway)
+			t.Cleanup(func() { _ = connection.messageCodec.Disconnect() })
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			var err error
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("Connect panicked: %v", r)
+					}
+				}()
+				err = connection.Connect(ctx)
+			}()
+			require.ErrorContains(t, err, "tunnel connection data block")
+			assert.False(t, connection.IsConnected())
+			assert.Equal(t, []uint8{gateway.channel}, gateway.Disconnects(), "the assigned channel must be released")
+			assert.Empty(t, gateway.Violations())
+		})
+	}
+}
+
+// An L_Data.ind whose data frame is not an extended frame (here an acknowledgement frame) was
+// type-asserted without a check in the tunnelling handler: the panic ended the handler, and
+// no group value of the connection was processed after it.
+func Test_Connection_tunnelingHandlerSkipsAnIndicationWithoutAnExtendedFrame(t *testing.T) {
+	gateway := newFakeKnxGateway(t)
+	connection := connectToFakeGateway(t, t.Context(), gateway)
+
+	gateway.SendCEMI(driverModel.NewLDataInd(0, nil,
+		driverModel.NewLDataFrameACK(true, true, driverModel.CEMIPriority_LOW, false, false)))
+	gateway.SendGroupValueWrite(driverModel.NewKnxAddress(1, 1, 5), []byte{0x09, 0x02}, 1, nil)
+	require.Eventually(t, func() bool {
+		connection.valueCacheMutex.RLock()
+		defer connection.valueCacheMutex.RUnlock()
+		_, ok := connection.valueCache[0x0902]
+		return ok
+	}, 5*time.Second, 10*time.Millisecond, "the group value after the skipped frame was not processed")
+	assert.Empty(t, gateway.Violations())
+}

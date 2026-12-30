@@ -117,6 +117,11 @@ type fakeKnxGateway struct {
 	connectionStateHPAIs []recordedHPAI
 	disconnectHPAIs      []recordedHPAI
 
+	// replaceConnectResponseDataBlock makes the CONNECT_RESPONSE carry connectResponseDataBlock
+	// (nil: none at all) instead of the tunnel connection data block.
+	replaceConnectResponseDataBlock bool
+	connectResponseDataBlock        driverModel.ConnectionResponseDataBlock
+
 	outbox chan driverModel.CEMI
 	acks   chan uint8
 	done   chan struct{}
@@ -276,9 +281,13 @@ func (g *fakeKnxGateway) handle(message driverModel.KnxNetIpMessage, from *net.U
 		g.client, g.recvSeq = g.replyTarget(dataHPAI, from), 0
 		g.connectRequests++
 		respIP, respPort := g.responseEndpoint()
+		var dataBlock driverModel.ConnectionResponseDataBlock = driverModel.NewConnectionResponseDataBlockTunnelConnection(fakeTunnelAddress)
+		if g.replaceConnectResponseDataBlock {
+			dataBlock = g.connectResponseDataBlock
+		}
 		response := driverModel.NewConnectionResponse(g.channel, driverModel.Status_NO_ERROR,
 			driverModel.NewHPAIDataEndpoint(driverModel.HostProtocolCode_IPV4_UDP, respIP, respPort),
-			driverModel.NewConnectionResponseDataBlockTunnelConnection(fakeTunnelAddress))
+			dataBlock)
 		target := g.replyTarget(ctrlHPAI, from)
 		if hold := g.holdConnectResponse; hold != nil {
 			g.wg.Go(func() {
@@ -538,6 +547,20 @@ func (g *fakeKnxGateway) SetNatResponseHPAI(enabled bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.natResponseHPAI = enabled
+}
+
+// SetConnectResponseDataBlock makes the CONNECT_RESPONSE carry dataBlock (nil: none at all)
+// instead of the tunnel connection data block.
+func (g *fakeKnxGateway) SetConnectResponseDataBlock(dataBlock driverModel.ConnectionResponseDataBlock) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.replaceConnectResponseDataBlock = true
+	g.connectResponseDataBlock = dataBlock
+}
+
+// SendCEMI puts any cEMI frame on the line, which the gateway passes on to the tunnel.
+func (g *fakeKnxGateway) SendCEMI(cemi driverModel.CEMI) {
+	g.outbox <- cemi
 }
 
 // SendDisconnectRequest sends a gateway-initiated DISCONNECT_REQUEST for channelId to the client.

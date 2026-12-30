@@ -477,7 +477,15 @@ func (m *Connection) Connect(ctx context.Context) error {
 		switch connectionResponse.GetStatus() {
 		case driverModel.Status_NO_ERROR:
 			// Save the KNX Address the Gateway assigned to us for this connection.
-			tunnelConnectionDataBlock := connectionResponse.GetConnectionResponseDataBlock().(driverModel.ConnectionResponseDataBlockTunnelConnection)
+			// We asked for a tunnel connection: without its data block there is no address to
+			// send from. The gateway assigned the channel all the same, so give it back.
+			tunnelConnectionDataBlock, ok := connectionResponse.GetConnectionResponseDataBlock().(driverModel.ConnectionResponseDataBlockTunnelConnection)
+			if !ok {
+				m.releaseTunnel(connectionResponse)
+				return m.doSomethingAndClose(func() error {
+					return errors.Errorf("expected a tunnel connection data block in the connection response, got %T", connectionResponse.GetConnectionResponseDataBlock())
+				})
+			}
 			m.ClientKnxAddress = tunnelConnectionDataBlock.GetKnxAddress()
 
 			// Create a go routine to handle incoming tunneling-requests which haven't been
@@ -535,7 +543,11 @@ func (m *Connection) Connect(ctx context.Context) error {
 						continue
 					}
 					// Get APDU, source and target address
-					lDataFrameData := lDataInd.GetDataFrame().(driverModel.LDataExtended)
+					lDataFrameData, ok := lDataInd.GetDataFrame().(driverModel.LDataExtended)
+					if !ok {
+						m.log.Debug().Type("dataFrame", lDataInd.GetDataFrame()).Msg("Skipping an L_Data.ind without an extended data frame")
+						continue
+					}
 					sourceAddress := lDataFrameData.GetSourceAddress()
 
 					// If this is not an APDU, there is no need to further handle it.

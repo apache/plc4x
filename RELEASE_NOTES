@@ -274,6 +274,13 @@ Bug Fixes
   closed it. A client retrying such a connection collected one
   per attempt. The TCP connection is now closed when the
   handshake fails.
+- plc4go KNXnet/IP: a CONNECT_RESPONSE with status NO_ERROR
+  but without a tunnel connection data block (another block
+  type, or none) made Connect panic. Connect now fails with an
+  error and disconnects the channel the gateway assigned. An
+  incoming L_Data.ind without an extended data frame ended the
+  tunnelling handler, so no group value of the connection was
+  processed after it; such a frame is now skipped.
 
 ==============================================================
 Apache PLC4X 1.0.0
