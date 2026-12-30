@@ -75,14 +75,6 @@ var goAlsoTakes = map[string]map[string]map[string]string{
 			" BUSMONITOR": "plc4go reads the layer with blanks around it, with a deprecation warning",
 		},
 	},
-	"c-bus": {
-		"srchk": {
-			"1": "plc4go reads what strconv.ParseBool took before, with a deprecation warning",
-			"0": "plc4go reads what strconv.ParseBool took before, with a deprecation warning",
-			"t": "plc4go reads what strconv.ParseBool took before, with a deprecation warning",
-			"f": "plc4go reads what strconv.ParseBool took before, with a deprecation warning",
-		},
-	},
 }
 
 // javaRulesOf reads the rules of every option PLC4J generates for a driver from its specification.
