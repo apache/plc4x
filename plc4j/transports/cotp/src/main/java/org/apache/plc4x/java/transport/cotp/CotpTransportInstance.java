@@ -67,11 +67,42 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
 
     /** Every TPKT packet starts with this, followed by a reserved zero. */
     private static final byte TPKT_VERSION = 0x03;
-    private static final int DEFAULT_BUFFER_SIZE = 8192;
+
+    /**
+     * The largest COTP TPDU there is: the TPDU size parameter goes up to 8192 bytes, so no packet a
+     * connection negotiates is longer than its TPKT header plus this.
+     */
+    private static final int MAX_TPDU_SIZE = 8192;
+    private static final int MAX_TPKT_PACKET_SIZE = TPKT_HEADER_SIZE + MAX_TPDU_SIZE;
+
+    /**
+     * The longest message the layer above may frame in the payload ({@link #getReceiveCapacity()}).
+     * The payload buffer holds that plus one more packet's payload: whatever part of a message
+     * the layer above is still waiting for, the packet bringing the rest always fits, so the two
+     * can never be left waiting on each other.
+     */
+    private static final int RECEIVE_CAPACITY = 8192;
+    private static final int PAYLOAD_BUFFER_SIZE = RECEIVE_CAPACITY + MAX_TPDU_SIZE;
+
+    /**
+     * How many bytes one resynchronisation step looks at. Each step costs this much copying and
+     * consumes at least a byte, so a stream of bytes that never frame costs time in proportion to
+     * its length rather than to its length times what is buffered.
+     */
+    private static final int RESYNC_WINDOW = 64;
 
     private final TcpTransportInstance tcpTransport;
     private final RingBuffer payloadBuffer;
     private boolean connected = false;
+
+    /**
+     * The bytes of an over-long packet still to be dropped as they arrive. Its length says where
+     * the next packet starts, but it can never be held, so it is skipped rather than waited for.
+     */
+    private int discardRemaining;
+
+    /** Whether bytes are being dropped to find the next packet, so that is reported once. */
+    private boolean resynchronizing;
 
     // Async support - propagate events from the TCP layer
     private volatile Runnable dataListener;
@@ -80,7 +111,7 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
     public CotpTransportInstance(String host, int port, CotpTransportConfiguration configuration, AuditLog auditLog)
             throws TransportException {
         super(configuration, auditLog);
-        this.payloadBuffer = new RingBuffer(DEFAULT_BUFFER_SIZE);
+        this.payloadBuffer = new RingBuffer(PAYLOAD_BUFFER_SIZE);
 
         TcpTransportInstance tcp = null;
         try {
@@ -126,14 +157,22 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
         // Note: TCP has already filled its ring buffer before calling this callback!
         tcpTransport.registerDataListener(() -> {
             try {
-                // Parse any available COTP packets from TCP's already-filled buffer
-                parseCotpPackets();
+                // Packets left queued for want of room get their turn once the listener has made
+                // some: nothing else would come back for them until the peer sent more, and a
+                // peer waiting for an answer to the request they carry sends nothing.
+                while (true) {
+                    // Parse any available COTP packets from TCP's already-filled buffer
+                    boolean consumed = parseCotpPackets();
 
-                // Notify our listener if we have parsed payload data
-                if (payloadBuffer.availableForReading() > 0) {
+                    // Notify our listener if we have parsed payload data
+                    int buffered = payloadBuffer.availableForReading();
                     Runnable listener = dataListener;
-                    if (listener != null) {
+                    if (buffered > 0 && listener != null) {
                         listener.run();
+                    }
+                    boolean drained = payloadBuffer.availableForReading() < buffered;
+                    if (!consumed && !drained) {
+                        break;
                     }
                 }
             } catch (TransportException e) {
@@ -307,29 +346,54 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
      * pair is what to look for.</p>
      */
     private void resynchronize(int available) throws TransportException {
-        byte[] data = tcpTransport.peekReadableBytes(available);
+        // Only a window of what is buffered: the next candidate is usually close, and looking at
+        // everything buffered on every step made a stream of bad headers cost its length times
+        // the buffer.
+        byte[] data = tcpTransport.peekReadableBytes(Math.min(available, RESYNC_WINDOW));
         for (int i = 1; i < data.length - 1; i++) {
             if (data[i] == TPKT_VERSION && data[i + 1] == 0x00) {
-                LOGGER.warn("Discarding {} bytes to resynchronise on the next TPKT header", i);
+                LOGGER.debug("Discarding {} bytes to resynchronise on the next TPKT header", i);
                 tcpTransport.read(i);
                 return;
             }
         }
-        // Nothing in what we hold begins a packet. Keep the last byte, since the pair we are looking
-        // for may straddle what has arrived and what has not.
+        // Nothing in the window begins a packet. Keep its last byte, since the pair we are looking
+        // for may straddle it and what follows.
         int discard = Math.max(1, data.length - 1);
-        LOGGER.warn("Discarding {} bytes: nothing in the buffer begins a TPKT packet", discard);
+        LOGGER.debug("Discarding {} bytes: nothing in them begins a TPKT packet", discard);
         tcpTransport.read(discard);
     }
 
-    private void parseCotpPackets() throws TransportException {
+    /** Reports the start of a run of bytes that do not frame, once rather than for every step. */
+    private void startResynchronizing(String reason, Object... arguments) {
+        if (!resynchronizing) {
+            resynchronizing = true;
+            LOGGER.warn(reason, arguments);
+        }
+    }
+
+    /**
+     * @return whether any bytes were taken off the TCP stream.
+     */
+    private boolean parseCotpPackets() throws TransportException {
         if (!isOpen()) {
-            return;
+            return false;
         }
 
+        boolean consumed = false;
         // Parse COTP packets and extract the payload into our buffer
         while (payloadBuffer.remainingForWriting() > 0) {
             int available = tcpTransport.getNumBytesAvailable();
+            if (discardRemaining > 0) {
+                if (available == 0) {
+                    break;
+                }
+                int discard = Math.min(available, discardRemaining);
+                tcpTransport.read(discard);
+                discardRemaining -= discard;
+                consumed = true;
+                continue;
+            }
             if (available < TPKT_HEADER_SIZE) {
                 // Not enough data for TPKT header
                 break;
@@ -345,9 +409,22 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
                     // could have. More bytes cannot fix the bytes already here, and reading the
                     // length it named would consume nothing, so the same header would be framed
                     // again for as long as the peer left it there.
-                    LOGGER.warn("TPKT header (version 0x{}, declared length {}) describes no packet; "
+                    startResynchronizing("TPKT header (version 0x{}, declared length {}) describes no packet; "
                         + "resynchronising", String.format("%02X", headerBytes[0]), packetLength);
                     resynchronize(available);
+                    consumed = true;
+                    continue;
+                }
+
+                if (packetLength > MAX_TPKT_PACKET_SIZE || packetLength > tcpTransport.getReceiveCapacity()) {
+                    // Longer than any TPDU, or than the TCP buffer can hold at once: waiting for
+                    // all of it would be waiting forever, with every later packet queued behind it.
+                    // Its length still says where the next packet starts, so its bytes are
+                    // dropped as they come.
+                    LOGGER.warn("Dropping a TPKT packet declared {} bytes long, more than the {} a "
+                        + "packet can have or the {} the connection can hold", packetLength,
+                        MAX_TPKT_PACKET_SIZE, tcpTransport.getReceiveCapacity());
+                    discardRemaining = packetLength;
                     continue;
                 }
 
@@ -356,11 +433,11 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
                     break;
                 }
 
-                // The payload cannot be longer than the packet carrying it, so this is enough to
-                // know it will fit. Checking before the read matters: the packet used to be taken
-                // off the TCP stream and its payload then dropped for want of room, which loses
-                // data that was already ours.
-                if (payloadBuffer.remainingForWriting() < packetLength) {
+                // The payload cannot be longer than the packet carrying it, less its TPKT header,
+                // so this is enough to know it will fit. Checking before the read matters: the
+                // packet used to be taken off the TCP stream and its payload then dropped for want
+                // of room, which loses data that was already ours.
+                if (payloadBuffer.remainingForWriting() < packetLength - TPKT_HEADER_SIZE) {
                     LOGGER.trace("Payload buffer has {} bytes free, leaving the {} byte packet queued",
                         payloadBuffer.remainingForWriting(), packetLength);
                     break;
@@ -368,6 +445,8 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
 
                 // Read and consume the complete TPKT packet from TCP
                 byte[] packetBytes = tcpTransport.read(packetLength);
+                consumed = true;
+                resynchronizing = false;
 
                 try {
                     // Parse using generated code
@@ -396,14 +475,14 @@ public class CotpTransportInstance extends BaseTransportInstance<CotpTransportCo
                 throw new TransportException("Failed to handle COTP packet", e);
             }
         }
+        return consumed;
     }
 
     @Override
 
     public int getReceiveCapacity() {
-
-        return payloadBuffer.capacity();
-
+        // Less than the payload buffer holds, see RECEIVE_CAPACITY.
+        return RECEIVE_CAPACITY;
     }
 
 

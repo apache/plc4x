@@ -39,7 +39,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -104,6 +106,15 @@ class CotpFramingTest {
      * Answers the connection request, then writes whatever the test wants to send afterwards.
      */
     private CompletableFuture<Socket> peerThatConfirmsThenSends(byte[] afterHandshake) {
+        return peerThatConfirmsThenSends(afterHandshake, null);
+    }
+
+    /**
+     * Same, but sends what follows the handshake only once {@code release} completes, so a test
+     * can wait for the transport to be connected rather than guess how long that takes.
+     */
+    private CompletableFuture<Socket> peerThatConfirmsThenSends(byte[] afterHandshake,
+                                                                CompletableFuture<Void> release) {
         CompletableFuture<Socket> accepted = new CompletableFuture<>();
         serverExecutor.submit(() -> {
             try {
@@ -124,7 +135,11 @@ class CotpFramingTest {
                 out.write(CONNECTION_CONFIRM);
                 out.flush();
                 if (afterHandshake != null && afterHandshake.length > 0) {
-                    Thread.sleep(150);
+                    if (release != null) {
+                        release.get(5, TimeUnit.SECONDS);
+                    } else {
+                        Thread.sleep(150);
+                    }
                     out.write(afterHandshake);
                     out.flush();
                 }
@@ -238,6 +253,169 @@ class CotpFramingTest {
             }
         }
         return total;
+    }
+
+    /** Polls for payload until there is some or four seconds have passed. */
+    private static int awaitPayload(CotpTransportInstance instance, int atLeast) throws Exception {
+        long deadline = System.currentTimeMillis() + 4000;
+        int available = instance.getNumBytesAvailable();
+        while (available < atLeast && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+            available = instance.getNumBytesAvailable();
+        }
+        return available;
+    }
+
+    /** The 18 byte S7 payload GOOD_DATA_PACKET carries behind its 7 bytes of TPKT and COTP header. */
+    private static byte[] goodPayload() {
+        return java.util.Arrays.copyOfRange(GOOD_DATA_PACKET, 7, GOOD_DATA_PACKET.length);
+    }
+
+    /** A packet declaring the given length, its body all zeros, followed by GOOD_DATA_PACKET. */
+    private static byte[] oversizedPacketThenGoodOne(int declaredLength) {
+        byte[] bytes = new byte[declaredLength + GOOD_DATA_PACKET.length];
+        bytes[0] = 0x03;
+        bytes[2] = (byte) (declaredLength >> 8);
+        bytes[3] = (byte) declaredLength;
+        System.arraycopy(GOOD_DATA_PACKET, 0, bytes, declaredLength, GOOD_DATA_PACKET.length);
+        return bytes;
+    }
+
+    /**
+     * A packet longer than the TCP buffer can hold never arrives in full. It used to be waited for
+     * all the same, and every packet behind it waited with it.
+     */
+    @Test
+    void aPacketLongerThanTheConnectionCanHoldIsDroppedAndTheNextOneDelivered() throws Exception {
+        CompletableFuture<Void> connected = new CompletableFuture<>();
+        peerThatConfirmsThenSends(oversizedPacketThenGoodOne(8193), connected);
+
+        CotpTransportInstance instance = new CotpTransportInstance("127.0.0.1", port, config(),
+            AuditLog.builder().build());
+        connected.complete(null);
+        try {
+            assertEquals(18, awaitPayload(instance, 18), "the packet behind the over-long one is delivered");
+            assertArrayEquals(goodPayload(), instance.read(18));
+        } finally {
+            instance.close();
+        }
+    }
+
+    /**
+     * A packet longer than any TPDU used to wait for room in the payload buffer it could never
+     * fit in, with every packet behind it queued as well.
+     */
+    @Test
+    void aPacketLongerThanAnyTpduIsDroppedAndTheNextOneDelivered() throws Exception {
+        CompletableFuture<Void> connected = new CompletableFuture<>();
+        peerThatConfirmsThenSends(oversizedPacketThenGoodOne(9000), connected);
+
+        CotpTransportConfiguration configuration = config();
+        configuration.receiveBufferSize = 65536;
+        CotpTransportInstance instance = new CotpTransportInstance("127.0.0.1", port, configuration,
+            AuditLog.builder().build());
+        connected.complete(null);
+        try {
+            assertEquals(18, awaitPayload(instance, 18), "the packet behind the over-long one is delivered");
+            assertArrayEquals(goodPayload(), instance.read(18));
+        } finally {
+            instance.close();
+        }
+    }
+
+    /**
+     * The largest packet a connection can negotiate, a TPDU of 8192 bytes, used to wait for 8196
+     * bytes of room in a payload buffer of 8192.
+     */
+    @Test
+    void theLargestPacketThereIsIsDelivered() throws Exception {
+        int payloadLength = 8192 - 3;
+        byte[] packet = new byte[4 + 8192];
+        packet[0] = 0x03;
+        packet[2] = (byte) (packet.length >> 8);
+        packet[3] = (byte) packet.length;
+        // COTP data: header length 2, type 0xF0, last data unit with TPDU number 0.
+        packet[4] = 0x02;
+        packet[5] = (byte) 0xF0;
+        packet[6] = (byte) 0x80;
+        java.util.Arrays.fill(packet, 7, packet.length, (byte) 0x5A);
+        CompletableFuture<Void> connected = new CompletableFuture<>();
+        peerThatConfirmsThenSends(packet, connected);
+
+        CotpTransportConfiguration configuration = config();
+        configuration.receiveBufferSize = 65536;
+        CotpTransportInstance instance = new CotpTransportInstance("127.0.0.1", port, configuration,
+            AuditLog.builder().build());
+        connected.complete(null);
+        try {
+            assertEquals(payloadLength, awaitPayload(instance, payloadLength));
+        } finally {
+            instance.close();
+        }
+    }
+
+    /**
+     * Packets that arrive while the payload buffer is full wait in the TCP buffer. They used to
+     * wait there until the peer sent something more, which a peer waiting for the answer they
+     * carry never does.
+     */
+    @Test
+    void packetsQueuedForWantOfRoomAreDeliveredOnceTheListenerMakesRoom() throws Exception {
+        int packets = 5;
+        int payloadLength = 4000;
+        byte[] stream = new byte[packets * (7 + payloadLength)];
+        for (int p = 0; p < packets; p++) {
+            int offset = p * (7 + payloadLength);
+            int length = 7 + payloadLength;
+            stream[offset] = 0x03;
+            stream[offset + 2] = (byte) (length >> 8);
+            stream[offset + 3] = (byte) length;
+            stream[offset + 4] = 0x02;
+            stream[offset + 5] = (byte) 0xF0;
+            stream[offset + 6] = (byte) 0x80;
+            java.util.Arrays.fill(stream, offset + 7, offset + length, (byte) p);
+        }
+        CompletableFuture<Void> listenerRegistered = new CompletableFuture<>();
+        serverExecutor.submit(() -> {
+            Socket socket = serverSocket.accept();
+            peerSockets.add(socket);
+            socket.getInputStream().readNBytes(22);
+            OutputStream out = socket.getOutputStream();
+            out.write(CONNECTION_CONFIRM);
+            out.flush();
+            listenerRegistered.get(5, TimeUnit.SECONDS);
+            out.write(stream);
+            out.flush();
+            return null;
+        });
+
+        CotpTransportConfiguration configuration = config();
+        configuration.receiveBufferSize = 65536;
+        CotpTransportInstance instance = new CotpTransportInstance("127.0.0.1", port, configuration,
+            AuditLog.builder().build());
+        java.io.ByteArrayOutputStream received = new java.io.ByteArrayOutputStream();
+        CompletableFuture<Void> all = new CompletableFuture<>();
+        try {
+            // Takes everything there is, as a codec does with the complete messages it finds.
+            instance.registerDataListener(() -> {
+                try {
+                    received.writeBytes(instance.read(instance.getNumBytesAvailable()));
+                    if (received.size() == packets * payloadLength) {
+                        all.complete(null);
+                    }
+                } catch (Exception e) {
+                    all.completeExceptionally(e);
+                }
+            });
+            listenerRegistered.complete(null);
+            all.get(4, TimeUnit.SECONDS);
+            byte[] bytes = received.toByteArray();
+            for (int p = 0; p < packets; p++) {
+                assertEquals((byte) p, bytes[p * payloadLength], "packet " + p + " in order");
+            }
+        } finally {
+            instance.close();
+        }
     }
 
     @Test

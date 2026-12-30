@@ -53,6 +53,14 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j COTP (S7): a TPKT packet declared longer than any
+  TPDU, or than the TCP buffer holds, stalled the connection
+  for good; it is now dropped and the packets after it are
+  delivered. Packets of the largest TPDU size (8192) are
+  received, packets left queued for want of room are taken up
+  once there is room, and finding the next packet in bytes that
+  do not frame costs time linear in their length.
+
 - plc4j S7: a PLC answering setup communication with a PDU
   length near 0 made every large read one request per byte; a
   PDU length below 240 bytes (or below the configured one) now
