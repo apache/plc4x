@@ -31,6 +31,7 @@ import org.apache.plc4x.java.knxnetip.readwrite.HPAIDataEndpoint;
 import org.apache.plc4x.java.knxnetip.readwrite.HostProtocolCode;
 import org.apache.plc4x.java.knxnetip.readwrite.IPAddress;
 import org.apache.plc4x.java.knxnetip.readwrite.KnxAddress;
+import org.apache.plc4x.java.knxnetip.readwrite.KnxLayer;
 import org.apache.plc4x.java.knxnetip.readwrite.Status;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpQuery;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpTag;
@@ -137,6 +138,23 @@ class KnxNetIpUnitsTest {
         assertThat(cfg.getConnectionType()).isEqualTo("BUSMONITOR");
         assertThat(cfg.getRequestTimeout()).isEqualTo(7_000);
         assertThat(cfg.toString()).isNotEmpty();
+    }
+
+    @Test
+    void connectionTypeIsReadInAnyCase() {
+        assertThat(KnxNetIpConnection.tunnelConnectionTypeOf("LINK_LAYER")).isEqualTo(KnxLayer.TUNNEL_LINK_LAYER);
+        assertThat(KnxNetIpConnection.tunnelConnectionTypeOf("raw")).isEqualTo(KnxLayer.TUNNEL_RAW);
+        assertThat(KnxNetIpConnection.tunnelConnectionTypeOf("BusMonitor")).isEqualTo(KnxLayer.TUNNEL_BUSMONITOR);
+    }
+
+    @Test
+    void anUnknownConnectionTypeIsRefused() {
+        assertThatThrownBy(() -> KnxNetIpConnection.tunnelConnectionTypeOf("TUNNEL_RAW"))
+            .isInstanceOf(PlcRuntimeException.class)
+            .hasMessageContaining("connection-type");
+        assertThatThrownBy(() -> KnxNetIpConnection.tunnelConnectionTypeOf("bus"))
+            .isInstanceOf(PlcRuntimeException.class)
+            .hasMessageContaining("bus");
     }
 
     @Test

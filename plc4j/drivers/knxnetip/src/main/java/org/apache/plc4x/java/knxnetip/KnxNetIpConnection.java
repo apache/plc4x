@@ -134,6 +134,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -222,7 +223,21 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
                               AuditLog auditLog) {
         super(configuration, transportInstance, auditLog);
         loadEtsModel(configuration);
-        tunnelConnectionType = KnxLayer.valueOf("TUNNEL_" + configuration.getConnectionType());
+        tunnelConnectionType = tunnelConnectionTypeOf(configuration.getConnectionType());
+    }
+
+    /**
+     * The tunnel layer the {@code connection-type} option names: {@code LINK_LAYER}, {@code RAW} or
+     * {@code BUSMONITOR}, in any case, as plc4go reads it.
+     */
+    static KnxLayer tunnelConnectionTypeOf(String connectionType) {
+        return switch (connectionType == null ? "" : connectionType.toUpperCase(Locale.ROOT)) {
+            case "LINK_LAYER" -> KnxLayer.TUNNEL_LINK_LAYER;
+            case "RAW" -> KnxLayer.TUNNEL_RAW;
+            case "BUSMONITOR" -> KnxLayer.TUNNEL_BUSMONITOR;
+            default -> throw new PlcRuntimeException(
+                "connection-type must be one of LINK_LAYER, RAW, BUSMONITOR. Was " + connectionType);
+        };
     }
 
     private void loadEtsModel(KnxNetIpConfiguration configuration) {

@@ -1263,6 +1263,11 @@ Bug Fixes
   drivers; a custom executor passed with
   transactions.WithCustomExecutor was ignored before.
 
+- plc4j KNXnet/IP: connection-type takes LINK_LAYER, RAW or
+  BUSMONITOR in any case, as in plc4go; a value in lower case
+  (connection-type=raw) failed the connection before. An unknown
+  value is refused with a message that names the allowed ones.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================
