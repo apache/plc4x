@@ -21,11 +21,13 @@ package slmp
 
 import (
 	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	readWriteModel "github.com/apache/plc4x/plc4go/protocols/slmp/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/testutils"
 	"github.com/apache/plc4x/plc4go/spi/transports"
@@ -60,10 +62,11 @@ func TestDriver_Identity(t *testing.T) {
 	assert.Equal(t, "D350:WORD", tag.GetAddressString())
 }
 
-// TestDriver_DefaultPortComesFromTheMspec keeps the default port and the wire spec from drifting
-// apart; plc4j's SlmpTcpTransportConfiguration reads the same constant.
+// TestDriver_DefaultPortComesFromTheMspec keeps the port declared in slmp.options and the wire spec
+// from drifting apart.
 func TestDriver_DefaultPortComesFromTheMspec(t *testing.T) {
-	assert.Equal(t, 5007, SlmpPort)
+	assert.Equal(t, []string{strconv.Itoa(int(readWriteModel.Constant_SLMPDEFAULTPORT))},
+		SlmpDefaultPortOptions()["defaultTcpPort"])
 }
 
 // TestDriver_GetSupportedTransportCodesIsACopy keeps a caller from reaching into the driver's own

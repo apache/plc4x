@@ -739,6 +739,20 @@
                   <outputDir>${project.basedir}/internal/ads</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/slmp/.../slmp.options -->
+              <execution>
+                <id>generate-driver-slmp-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>slmp</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/slmp</outputDir>
+                </configuration>
+              </execution>
               <!-- The connection options, from protocols/eip/.../eip.options -->
               <execution>
                 <id>generate-driver-eip-options</id>

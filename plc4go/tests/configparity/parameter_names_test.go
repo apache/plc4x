@@ -585,6 +585,11 @@ var specifiedDrivers = map[string]specifiedDriver{
 		declarations: [][]spiOptions.Declaration{s7.S7OptionsDeclarations},
 		goDir:        "../../internal/s7",
 	},
+	"slmp": {
+		parse:        wrap(slmp.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{slmp.SlmpOptionsDeclarations},
+		goDir:        "../../internal/slmp",
+	},
 }
 
 // A driver with an options specification reads exactly what the specification declares for

@@ -127,7 +127,7 @@ func TestConnection_ReadBuildsABatchReadFrame(t *testing.T) {
 
 	assert.Equal(t, commandBatchRead, frame.GetCommand())
 	assert.Equal(t, subCommandWordUnits, frame.GetSubCommand(), "this version only speaks word units")
-	assert.Equal(t, defaultMonitoringTimer, frame.GetMonitoringTimer())
+	assert.Equal(t, DefaultSlmpOptions().MonitoringTimer, frame.GetMonitoringTimer())
 	readRequest, ok := frame.GetRequestData().(readWriteModel.SlmpReadRequest)
 	require.True(t, ok, "%T is not a batch read request", frame.GetRequestData())
 	assert.Equal(t, uint32(350), readRequest.GetHeadDeviceNumber())

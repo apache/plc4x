@@ -23,12 +23,10 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
 	plc4go "github.com/apache/plc4x/plc4go/pkg/api"
-	readWriteModel "github.com/apache/plc4x/plc4go/protocols/slmp/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
@@ -38,19 +36,14 @@ import (
 )
 
 const (
-	// defaultTransportCode is the transport a connection string without a scheme gets, mirroring
-	// plc4j SlmpDriver.getDefaultTransportCode.
-	defaultTransportCode = "tcp"
+	// defaultTransportCode is the transport a connection string without a scheme gets, as declared
+	// in slmp.options.
+	defaultTransportCode = SlmpDefaultTransport
 	// maxConcurrentRequests is what plc4j's SlmpConnection.getMaxConcurrentRequests returns, and it
 	// is not a tuning knob: a 3E frame carries no correlation id, so the only thing that ties a
 	// response to a request is that exactly one request is in flight. See acceptsAnyResponseFrame.
 	maxConcurrentRequests = 1
 )
-
-// SlmpPort is the TCP port an SLMP device typically listens on. The real port is configured on the
-// device, so this is only the default a connection string without one gets; the value comes from the
-// mspec's slmpDefaultPort constant, which plc4j's SlmpTcpTransportConfiguration also reads.
-var SlmpPort = int(readWriteModel.Constant_SLMPDEFAULTPORT)
 
 // supportedTransportCodes are the transports this driver speaks, mirroring plc4j
 // SlmpDriver.getSupportedTransportCodes:
@@ -111,8 +104,10 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used if the user doesn't provide one in the
-	// connection string.
-	driverOptions["defaultTcpPort"] = []string{strconv.Itoa(SlmpPort)}
+	// connection string. The port is declared in slmp.options (slmpDefaultPort of the mspec).
+	for key, value := range SlmpDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
 		driverOptions,

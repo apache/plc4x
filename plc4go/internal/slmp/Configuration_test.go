@@ -56,12 +56,12 @@ func TestParseFromOptions(t *testing.T) {
 		{
 			name:              "the request timeout is spelled in milliseconds",
 			connectionOptions: map[string][]string{"request-timeout-ms": {"250"}},
-			want:              Configuration{monitoringTimer: defaultMonitoringTimer, requestTimeout: 250 * time.Millisecond},
+			want:              Configuration{monitoringTimer: 0, requestTimeout: 250 * time.Millisecond},
 		},
 		{
 			name:              "the largest monitoring timer the 3E field can carry",
 			connectionOptions: map[string][]string{"monitoring-timer": {"65535"}},
-			want:              Configuration{monitoringTimer: 0xFFFF, requestTimeout: defaultRequestTimeout},
+			want:              Configuration{monitoringTimer: 0xFFFF, requestTimeout: 5 * time.Second},
 		},
 		{
 			// plc4j checks this at connect time, with the same reasoning: the field is an unsigned
@@ -85,6 +85,17 @@ func TestParseFromOptions(t *testing.T) {
 			// meant. plc4j rejects it at connect time.
 			name:              "a zero request timeout is refused",
 			connectionOptions: map[string][]string{"request-timeout-ms": {"0"}},
+			wantErr:           true,
+		},
+		{
+			// The declared int ends at 2147483647, as plc4j's int does.
+			name:              "the largest request timeout",
+			connectionOptions: map[string][]string{"request-timeout-ms": {"2147483647"}},
+			want:              Configuration{monitoringTimer: 0, requestTimeout: 2147483647 * time.Millisecond},
+		},
+		{
+			name:              "a request timeout beyond the declared int is refused",
+			connectionOptions: map[string][]string{"request-timeout-ms": {"2147483648"}},
 			wantErr:           true,
 		},
 		{

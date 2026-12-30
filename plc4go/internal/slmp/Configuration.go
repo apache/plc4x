@@ -21,17 +21,14 @@ package slmp
 
 import (
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/rs/zerolog"
 
-	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
-// Configuration is what an slmp connection string can say about the connection. Ported from plc4j's
-// SlmpConfiguration, which knows exactly these two options.
+// Configuration is what an slmp connection string can say about the connection.
 type Configuration struct {
 	// monitoringTimer is the SLMP monitoring timer written into every 3E request frame. Zero means
 	// "wait infinitely" as far as the device is concerned; the client-side bound is requestTimeout.
@@ -42,57 +39,37 @@ type Configuration struct {
 	requestTimeout time.Duration
 }
 
-const (
-	// defaultMonitoringTimer is plc4j's @IntDefaultValue(0x0000) for the monitoring-timer option.
-	defaultMonitoringTimer = uint16(0x0000)
-	// defaultRequestTimeout is plc4j's @IntDefaultValue(5_000) for the request-timeout-ms option.
-	defaultRequestTimeout = 5 * time.Second
-)
-
 // DefaultConfiguration is a connection without any options set.
 func DefaultConfiguration() Configuration {
-	return Configuration{
-		monitoringTimer: defaultMonitoringTimer,
-		requestTimeout:  defaultRequestTimeout,
-	}
+	return configurationFrom(DefaultSlmpOptions())
 }
 
-// ParseFromOptions reads the connection options out of a parsed connection string. The timeout is
-// spelled in milliseconds, the way plc4j's @IntDefaultValue(5_000) does.
+// ParseFromOptions reads the connection options out of a parsed connection string.
 //
-// plc4j defers both range checks to SlmpConnection.validateConfiguration, because its configuration
-// object is populated by field injection and its setters are bypassed. Here the parse is the only
-// way in, so both checks live at the parse.
+// What the options are called, their types, ranges and defaults is declared in slmp.options and read
+// by the generated ParseSlmpOptions (slmp_options.go): monitoring-timer is refused outside 0..65535
+// (the unsigned 16-bit field of the 3E frame) and request-timeout-ms below 1 ms. plc4j defers both
+// checks to SlmpConnection.validateConfiguration, as its generated configuration does not enforce
+// ranges yet.
 func ParseFromOptions(localLog zerolog.Logger, connectionOptions map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(localLog, connectionOptions)
 	defer reader.ReportUnknown("slmp")
 
-	configuration := DefaultConfiguration()
-
-	if monitoringTimerString := reader.Get("monitoring-timer"); monitoringTimerString != "" {
-		parsedInt, err := strconv.ParseUint(monitoringTimerString, 10, 16)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing monitoring-timer %s (it is an unsigned 16-bit field in the 3E frame, so it has to be in [0, 65535])", monitoringTimerString)
-		}
-		configuration.monitoringTimer = uint16(parsedInt)
+	parsed, err := ParseSlmpOptions(reader)
+	if err != nil {
+		return Configuration{}, err
 	}
+	return configurationFrom(parsed), nil
+}
 
-	if requestTimeoutString := reader.Get("request-timeout-ms"); requestTimeoutString != "" {
-		parsedInt, err := strconv.ParseUint(requestTimeoutString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing request-timeout-ms %s", requestTimeoutString)
-		}
-		if parsedInt == 0 {
-			// plc4j rejects this at connect time with the same reasoning: a non-positive timeout
-			// would time out every request immediately.
-			return Configuration{}, errors.New("request-timeout-ms must be greater than zero")
-		}
-		configuration.requestTimeout = time.Duration(parsedInt) * time.Millisecond
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(parsed SlmpOptions) Configuration {
+	return Configuration{
+		monitoringTimer: parsed.MonitoringTimer,
+		requestTimeout:  parsed.RequestTimeout,
 	}
-
-	return configuration, nil
 }
 
 func (c Configuration) String() string {
