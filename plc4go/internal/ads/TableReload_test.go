@@ -26,11 +26,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/testutils"
 	"github.com/apache/plc4x/plc4go/spi/transports/test"
 )
@@ -131,7 +133,12 @@ func (d *reloadDevice) setFailLoads(fail bool) {
 // setup is done, as the context of a connect call does.
 func reloadConnection(t *testing.T, device *reloadDevice) *Connection {
 	t.Helper()
-	_options := testutils.EnrichOptionsWithOptionsForTesting(t)
+	// At trace level the codec renders every frame it receives as a box, under its lock and before
+	// handing the frame on: for the tables' 4.5 kB frame that takes long enough, on a loaded
+	// machine or under the race detector, that a load runs past RequestTimeout and the rounds of
+	// stopsAfterFiveLoadsInARow past waitForLoads. The last logger option is the one taken.
+	_options := append(testutils.EnrichOptionsWithOptionsForTesting(t),
+		options.WithCustomLogger(testutils.ProduceTestingLogger(t).Level(zerolog.DebugLevel)))
 	transport := test.NewTransport(_options...)
 	transportInstance, err := transport.CreateTransportInstance(url.URL{Scheme: "test"}, nil, _options...)
 	require.NoError(t, err)
