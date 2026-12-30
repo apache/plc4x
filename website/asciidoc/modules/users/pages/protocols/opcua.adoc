@@ -34,11 +34,11 @@ against.
 
 |
 | `read`
-| Java only. Reads the full range of supported PLC4X data types, in single and bulk requests.
+| Reads the full range of supported PLC4X data types, in single and bulk requests. The Go driver reads values of the simple types, with security policy None.
 
 |
 | `write`
-| Java only. Writes the full range of supported PLC4X data types, in single and bulk requests.
+| Writes the full range of supported PLC4X data types, in single and bulk requests. The Go driver writes scalar values and arrays of the simple types, with security policy None.
 
 |
 | `subscribe`

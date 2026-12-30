@@ -166,6 +166,22 @@ Bug Fixes
   now. An empty string is written with length 0 and a null one
   with length -1, as in plc4j; an empty one was written as null.
 
+- plc4go OPC UA: a connect with security policy None now
+  completes against a real server (tested against Eclipse Milo),
+  and reads, writes and closes work. Before, the Hello went out
+  with chunk type 0x00 and a wrong length, every response
+  panicked, a null array (count -1) failed to parse, and every
+  connect ran into its timeout; the generated client certificate
+  was not signed. A read gives a single value as a scalar, as in
+  plc4j (it was a list of one), and a null string as an empty
+  one. The data type at the end of a tag address is used (it was
+  ignored, so every write failed); an unknown data type is now
+  refused. A write of BOOL and of arrays works. The close sends
+  CloseSession and CloseSecureChannel, as plc4j does, and closes
+  the transport; before, it ran into its timeout and left the
+  transport open. Subscriptions and security policies other than
+  None do not work yet.
+
 - plc4c: an array whose end is given by a length in bytes (the
   Modbus file record items, the S7 COTP parameters) or by a
   termination condition was read until that end was reached, so

@@ -215,7 +215,8 @@ from `develop` shortly after the 1.0.0 release, so only Java and Go remain for i
 they support read, write and (polling- or natively) emulated subscriptions, but they are
 registered by scanning the driver assembly (or registering the driver explicitly) rather
 than being picked up automatically, and they have seen less field use.
-* *OPC-UA* (Go) reads, writes and subscribes over an unencrypted channel, but that is where it ends:
+* *OPC-UA* (Go) connects, reads and writes scalar values and closes over an unencrypted channel
+(tested against the Eclipse Milo server), but that is where it ends: subscriptions do not work yet,
 only `securityPolicy=None` actually works, a `username` login needs a trusted server certificate
 (`tls.trust-store` or `server-certificate-file`, PEM or DER) or `allow-insecure-credentials=true`,
 browsing is not implemented, and messages are not
