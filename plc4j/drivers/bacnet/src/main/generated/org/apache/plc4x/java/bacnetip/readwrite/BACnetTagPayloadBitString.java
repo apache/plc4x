@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -70,8 +71,28 @@ public class BACnetTagPayloadBitString implements Message {
     readBuffer.pushContext(WithOption.WithName("BACnetTagPayloadBitString"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((actualLength) > (0))) {
+      throw new ParseValidationException("a bit string carries at least its unused bits byte");
+    }
+
+    // Validation Field
+    if(!((actualLength) <= (268435456))) {
+      throw new ParseValidationException("a bit string longer than 268435455 bytes can not be read");
+    }
+
     // Simple Field: unusedBits
     short unusedBits = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("unusedBits"));
+
+    // Validation Field
+    if(!((unusedBits) <= (7))) {
+      throw new ParseValidationException("a bit string has more than 7 unused bits");
+    }
+
+    // Validation Field
+    if(!(((actualLength) > (1)) || ((unusedBits) == (0)))) {
+      throw new ParseValidationException("a bit string has more unused bits than bits");
+    }
 
     // Array Field: data
     List<Boolean> data = FieldReaderFactory.readCountArrayField(DataReaderFactory.readBoolean(readBuffer), (((((actualLength) - (1))) * (8))) - (unusedBits), WithOption.WithName("data"));
@@ -88,8 +109,16 @@ public class BACnetTagPayloadBitString implements Message {
     writeBuffer.pushContext(WithOption.WithName("BACnetTagPayloadBitString"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
+    // Validation Field (Nothing needed here)
+
     // Simple Field: unusedBits
     FieldWriterFactory.writeSimpleField((short) unusedBits, DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("unusedBits"));
+
+    // Validation Field (Nothing needed here)
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: data
     FieldWriterFactory.writeSimpleTypeArrayField(data, DataWriterFactory.writeBoolean(writeBuffer), WithOption.WithName("data"));
@@ -110,8 +139,16 @@ public class BACnetTagPayloadBitString implements Message {
     int lengthInBits = 0;
     BACnetTagPayloadBitString _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
+    // Validation Field (Nothing needed here)
+
     // Simple Field: unusedBits
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: data
     lengthInBits += 1 * data.size();

@@ -608,6 +608,11 @@ Bug Fixes
   bits, so 8193 bytes read as an empty string and the characters
   as the tags after it.
 
+- BACnet/IP (plc4j, plc4go): a bit string tag of length 0, with
+  more than 7 unused bits, or with unused bits but no byte of bits
+  ends in a parse error. Before, the unused bits were read from
+  the bytes after the tag.
+
 - plc4j ADS, BACnet, C-Bus: a failing validation in a message
   ends the parse with a ParseValidationException again, as in
   plc4go and plc4py, instead of making the enclosing optional

@@ -10172,4 +10172,14 @@
     <root-type>BVLC</root-type>
   </rejected-testcase>
 
+  <rejected-testcase>
+    <name>bit string with more unused bits than bits</name>
+    <description>
+      The value of status-flags (0x6f) is an application tagged bit string (0x81) of length 1, so it
+      holds only its unused bits byte and no bits, but that byte says 1 unused bit.
+    </description>
+    <raw>810a0014010030010c0c02000001196f3e81013f</raw>
+    <root-type>BVLC</root-type>
+  </rejected-testcase>
+
 </test:testsuite>

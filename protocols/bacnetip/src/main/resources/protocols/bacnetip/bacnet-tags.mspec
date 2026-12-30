@@ -281,7 +281,14 @@
 ]
 
 [type BACnetTagPayloadBitString(uint 32 actualLength)
+    // The first byte is the number of unused bits; the bits take (actualLength - 1) * 8 bits, which must fit
+    // the signed 32 bits the array count is computed in
+    [validation 'actualLength > 0' "a bit string carries at least its unused bits byte"]
+    [validation 'actualLength <= 268435456' "a bit string longer than 268435455 bytes can not be read"]
     [simple     uint 8      unusedBits                                           ]
+    // The unused bits are those of the last byte (0 to 7), and without a byte of bits there are none
+    [validation 'unusedBits <= 7' "a bit string has more than 7 unused bits"]
+    [validation 'actualLength > 1 || unusedBits == 0' "a bit string has more unused bits than bits"]
     [array      bit         data count '((actualLength - 1) * 8) - unusedBits'   ]
     [array      bit         unused count 'unusedBits'                            ]
 ]

@@ -61,7 +61,6 @@ func TestCharacterStringTag_aLengthOf0IsAnError(t *testing.T) {
 // A BitString tag of length 1 holds only its unused-bits byte and so no bits at all; an unused-bits
 // count of 1 contradicts it. It must be an error, not a bit read out of the next tag.
 func TestBitStringTag_moreUnusedBitsThanBitsIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: BACnetTagPayloadBitString's count (1-1)*8-1 becomes the 'no array' marker as a uint64, and the unused bit is read from the next byte")
 	// Application tag 8 (BitString) of length 1, unused bits 1, then the next tag's byte.
 	data := []byte{0x81, 0x01, 0x91}
 

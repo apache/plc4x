@@ -243,11 +243,31 @@ func (m *_BACnetTagPayloadBitString) parse(ctx context.Context, readBuffer utils
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
+	// Validation
+	if !(bool((actualLength) > (0))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a bit string carries at least its unused bits byte"})
+	}
+
+	// Validation
+	if !(bool((actualLength) <= (268435456))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a bit string longer than 268435455 bytes can not be read"})
+	}
+
 	unusedBits, err := ReadSimpleField(ctx, "unusedBits", ReadUnsignedByte(readBuffer, uint8(8)))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'unusedBits' field"))
 	}
 	m.UnusedBits = unusedBits
+
+	// Validation
+	if !(bool((unusedBits) <= (7))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a bit string has more than 7 unused bits"})
+	}
+
+	// Validation
+	if !(bool(bool((actualLength) > (1))) || bool(bool((unusedBits) == (0)))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a bit string has more unused bits than bits"})
+	}
 
 	data, err := ReadCountArrayField[bool](ctx, "data", ReadBoolean(readBuffer), uint64(int32((int32((int32(actualLength)-int32(int32(1))))*int32(int32(8))))-int32(unusedBits)))
 	if err != nil {
