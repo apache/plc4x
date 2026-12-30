@@ -213,6 +213,14 @@ Bug Fixes
   certificate names the host the client connected to (DNS name or IP
   address in its subject alternative names), and server-certificate-file
   remains enforced on every channel also when tls.trust-store is set.
+- plc4net S7: the rack, slot, device group and TSAP options have
+  the names of plc4j and plc4go: cotp.remote-rack,
+  cotp.remote-slot, cotp.local-rack, cotp.local-slot,
+  cotp.remote-device-group, cotp.local-device-group,
+  cotp.remote-tsap and cotp.local-tsap. The unprefixed names
+  (remote-rack, ...) are no longer read; they are reported as
+  unknown.
+
 - plc4net transports: their options have the names, prefix,
   values and defaults of plc4go and plc4j. An option is written
   with the code of the transport in use as its prefix and is not

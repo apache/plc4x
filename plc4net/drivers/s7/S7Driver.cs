@@ -28,7 +28,7 @@ namespace org.apache.plc4net.drivers.s7
     /// The Siemens S7 driver, registered under the <c>s7</c> protocol code.
     /// </summary>
     /// <remarks>
-    /// Connection string format: <c>s7://192.168.0.1?remote-rack=0&amp;remote-slot=1</c>. S7 runs
+    /// Connection string format: <c>s7://192.168.0.1?cotp.remote-rack=0&amp;cotp.remote-slot=1</c>. S7 runs
     /// over ISO-on-TCP, so the <c>cotp</c> transport is the only one and the default.
     /// </remarks>
     public class S7Driver : DriverBase

@@ -56,13 +56,15 @@ namespace org.apache.plc4net.drivers.s7
     /// other: the connection keeps one request outstanding.
     /// </para>
     /// <para>
-    /// Connection string parameters, with plc4j's names: <c>remote-rack</c> and <c>remote-slot</c>
-    /// (0 and 0), <c>local-rack</c> and <c>local-slot</c> (1 and 1), <c>remote-device-group</c> and
-    /// <c>local-device-group</c> (<c>PG_OR_PC</c>, <c>OS</c> or <c>OTHERS</c>; <c>PG_OR_PC</c> and
-    /// <c>OTHERS</c>), <c>remote-tsap</c> and <c>local-tsap</c> (hexadecimal, replacing what the
-    /// rack, slot and device group give), <c>pdu-size</c> (1024), <c>max-amq-caller</c> and
-    /// <c>max-amq-callee</c> (8), <c>read-timeout-ms</c> (10000),
-    /// <c>subscription-polling-interval-ms</c> (1000), and <c>ping-address</c> (%M0:BYTE).
+    /// Connection string parameters, with the names of plc4j and plc4go, which read the rack, slot,
+    /// device group and TSAP under the COTP transport's prefix: <c>cotp.remote-rack</c> and
+    /// <c>cotp.remote-slot</c> (0 and 0), <c>cotp.local-rack</c> and <c>cotp.local-slot</c> (1 and 1),
+    /// <c>cotp.remote-device-group</c> and <c>cotp.local-device-group</c> (<c>PG_OR_PC</c>, <c>OS</c> or
+    /// <c>OTHERS</c>; <c>PG_OR_PC</c> and <c>OTHERS</c>; plc4j only), <c>cotp.remote-tsap</c> and
+    /// <c>cotp.local-tsap</c> (hexadecimal, replacing what the rack, slot and device group give; plc4j only),
+    /// <c>pdu-size</c> (1024), <c>max-amq-caller</c> and <c>max-amq-callee</c> (8), <c>read-timeout-ms</c>
+    /// (10000, plc4j only), and, read only by plc4net, <c>subscription-polling-interval-ms</c> (1000) and
+    /// <c>ping-address</c> (%M0:BYTE).
     /// </para>
     /// </remarks>
     public sealed class S7Connection : ConnectionBase, PlcReader, PlcWriter
@@ -141,14 +143,14 @@ namespace org.apache.plc4net.drivers.s7
         {
             // Record configuration only. The COTP handshake and Setup Communication happen in
             // OnConnect, which the driver invokes after construction: no I/O here.
-            _remoteRack = NumberParameter(connectionString, "remote-rack", 0, 0, MaxRackOrSlot);
-            _remoteSlot = NumberParameter(connectionString, "remote-slot", 0, 0, MaxRackOrSlot);
-            _localRack = NumberParameter(connectionString, "local-rack", 1, 0, MaxRackOrSlot);
-            _localSlot = NumberParameter(connectionString, "local-slot", 1, 0, MaxRackOrSlot);
-            _remoteDeviceGroup = DeviceGroupParameter(connectionString, "remote-device-group", DefaultRemoteDeviceGroup);
-            _localDeviceGroup = DeviceGroupParameter(connectionString, "local-device-group", DefaultLocalDeviceGroup);
-            _remoteTsap = TsapParameter(connectionString, "remote-tsap");
-            _localTsap = TsapParameter(connectionString, "local-tsap");
+            _remoteRack = NumberParameter(connectionString, "cotp.remote-rack", 0, 0, MaxRackOrSlot);
+            _remoteSlot = NumberParameter(connectionString, "cotp.remote-slot", 0, 0, MaxRackOrSlot);
+            _localRack = NumberParameter(connectionString, "cotp.local-rack", 1, 0, MaxRackOrSlot);
+            _localSlot = NumberParameter(connectionString, "cotp.local-slot", 1, 0, MaxRackOrSlot);
+            _remoteDeviceGroup = DeviceGroupParameter(connectionString, "cotp.remote-device-group", DefaultRemoteDeviceGroup);
+            _localDeviceGroup = DeviceGroupParameter(connectionString, "cotp.local-device-group", DefaultLocalDeviceGroup);
+            _remoteTsap = TsapParameter(connectionString, "cotp.remote-tsap");
+            _localTsap = TsapParameter(connectionString, "cotp.local-tsap");
             _requestedPduSize = NumberParameter(connectionString, "pdu-size", DefaultPduSize, 1, ushort.MaxValue);
             _maxAmqCaller = NumberParameter(connectionString, "max-amq-caller", DefaultMaxAmq, 1, ushort.MaxValue);
             _maxAmqCallee = NumberParameter(connectionString, "max-amq-callee", DefaultMaxAmq, 1, ushort.MaxValue);

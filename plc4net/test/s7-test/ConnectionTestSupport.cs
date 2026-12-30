@@ -37,7 +37,7 @@ namespace org.apache.plc4net.drivers.s7.test
     /// <summary>Shared helpers for the connection tests.</summary>
     internal static class ConnectionTestSupport
     {
-        public const string S7Uri = "s7://192.168.0.1?remote-rack=0&remote-slot=1";
+        public const string S7Uri = "s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1";
         private const int DefaultFakeCpuTimeoutMs = 8000;
 
         public static TestTransportInstance NewTransport()

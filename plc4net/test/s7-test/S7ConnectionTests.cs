@@ -75,11 +75,11 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("s7://192.168.0.1?remote-rack=2&remote-slot=3", 0x01, 0x23)]
-        [InlineData("s7://192.168.0.1?remote-rack=0&remote-slot=1&remote-device-group=OTHERS", 0x03, 0x01)]
-        [InlineData("s7://192.168.0.1?remote-rack=0&remote-slot=1&remote-device-group=OS", 0x02, 0x01)]
-        [InlineData("s7://192.168.0.1?remote-rack=0&remote-slot=1&remote-device-group=0x02", 0x02, 0x01)]
-        [InlineData("s7://192.168.0.1?remote-rack=3&remote-slot=4&remote-tsap=0x0300", 0x03, 0x00)] // wins over rack and slot
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=2&cotp.remote-slot=3", 0x01, 0x23)]
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OTHERS", 0x03, 0x01)]
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OS", 0x02, 0x01)]
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=0x02", 0x02, 0x01)]
+        [InlineData("s7://192.168.0.1?cotp.remote-rack=3&cotp.remote-slot=4&cotp.remote-tsap=0x0300", 0x03, 0x00)] // wins over rack and slot
         public void The_remote_TSAP_comes_from_the_rack_slot_and_device_group_or_from_the_parameter(
             string uri, int high, int low)
         {
@@ -98,7 +98,7 @@ namespace org.apache.plc4net.drivers.s7.test
         {
             var transport = Ready();
 
-            Connect(transport, "s7://192.168.0.1?local-tsap=0x4D57");
+            Connect(transport, "s7://192.168.0.1?cotp.local-tsap=0x4D57");
 
             var cr = Frames(transport.GetAllWrittenData())[0];
             Assert.Equal(0xC1, cr[14]);
@@ -175,16 +175,16 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("remote-rack=16")]
-        [InlineData("remote-rack=-1")]
-        [InlineData("remote-slot=16")]
-        [InlineData("local-rack=x")]
-        [InlineData("local-slot=1a")]
-        [InlineData("remote-tsap=zz")]
-        [InlineData("remote-tsap=0x10000")]
-        [InlineData("local-tsap=-5")]
-        [InlineData("remote-device-group=BANANA")]
-        [InlineData("local-device-group=256")]
+        [InlineData("cotp.remote-rack=16")]
+        [InlineData("cotp.remote-rack=-1")]
+        [InlineData("cotp.remote-slot=16")]
+        [InlineData("cotp.local-rack=x")]
+        [InlineData("cotp.local-slot=1a")]
+        [InlineData("cotp.remote-tsap=zz")]
+        [InlineData("cotp.remote-tsap=0x10000")]
+        [InlineData("cotp.local-tsap=-5")]
+        [InlineData("cotp.remote-device-group=BANANA")]
+        [InlineData("cotp.local-device-group=256")]
         [InlineData("pdu-size=0")]
         [InlineData("pdu-size=70000")]
         [InlineData("max-amq-caller=0")]
@@ -198,13 +198,40 @@ namespace org.apache.plc4net.drivers.s7.test
         }
 
         [Theory]
-        [InlineData("remote-rack=15&remote-slot=15")]
-        [InlineData("remote-device-group=PG_OR_PC&local-device-group=OTHERS")]
-        [InlineData("remote-tsap=0x0100&local-tsap=0x0200")]
+        [InlineData("cotp.remote-rack=15&cotp.remote-slot=15")]
+        [InlineData("cotp.remote-device-group=PG_OR_PC&cotp.local-device-group=OTHERS")]
+        [InlineData("cotp.remote-tsap=0x0100&cotp.local-tsap=0x0200")]
         [InlineData("pdu-size=480&max-amq-caller=4&max-amq-callee=4&read-timeout-ms=2000")]
         public void The_parameters_that_plc4j_knows_are_accepted(string parameters)
         {
             Assert.NotNull(new S7Connection(ConnectionString.Parse("s7://192.168.0.1?" + parameters), NewTransport()));
+        }
+
+        [Theory]
+        // plc4j (S7CotpTransportConfiguration under the COTP transport's prefix) and plc4go read the rack and
+        // slot as cotp.remote-rack and cotp.remote-slot; the unprefixed names are not read, so they leave the
+        // default (rack 0, slot 0) and are reported as unknown.
+        [InlineData("s7://192.168.0.1?remote-rack=2&remote-slot=3", 0x00)]
+        // The first of a repeated option counts, as in plc4j and plc4go.
+        [InlineData("s7://192.168.0.1?cotp.remote-slot=1&cotp.remote-slot=3", 0x01)]
+        [InlineData("s7://192.168.0.1?cotp.remote-slot=3&cotp.remote-slot=1", 0x03)]
+        public void The_rack_and_slot_are_read_as_plc4j_and_plc4go_read_them(string uri, int low)
+        {
+            var transport = Ready();
+
+            Connect(transport, uri);
+
+            var cr = Frames(transport.GetAllWrittenData())[0];
+            Assert.Equal(0x01, cr[20]);
+            Assert.Equal(low, cr[21]);
+        }
+
+        [Fact]
+        public void A_bare_or_empty_option_means_the_default()
+        {
+            // Read as "true" and refused as no number before; plc4go reads it as empty, so the default.
+            Assert.NotNull(new S7Connection(ConnectionString.Parse("s7://192.168.0.1?pdu-size&cotp.remote-rack="),
+                NewTransport()));
         }
 
         // ── Reading ────────────────────────────────────────────
