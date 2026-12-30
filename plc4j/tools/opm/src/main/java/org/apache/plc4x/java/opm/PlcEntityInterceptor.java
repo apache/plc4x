@@ -431,11 +431,11 @@ public class PlcEntityInterceptor {
 
             PlcReadResponse response = getPlcReadResponse(request);
 
-            // Fill into Cache
-            lastFetched.put(field.getName(), Instant.now());
-
             Object value = getTyped(m.getReturnType(), m.getGenericReturnType(), response, fqn);
             setForField(field, proxy, value);
+
+            // Fill into Cache, under the key needsToBeSynced looks up, and only once the value is set
+            lastFetched.put(fqn, Instant.now());
         } catch (ClassCastException e) {
             throw new OPMException(String.format("Unable to return response of tag '%s' as suitable type: %s", fqn, e.getMessage()), e);
         } catch (Exception e) {
@@ -483,14 +483,14 @@ public class PlcEntityInterceptor {
 
             PlcWriteResponse response = getPlcWriteResponse(request);
 
-            // Fill into Cache
-            lastFetched.put(field.getName(), Instant.now());
-
             LOGGER.debug("getTyped clazz: {}, response: {}, tagName: {}", m.getParameters()[0].getType(), response, fqn);
             if (response.getResponseCode(fqn) != PlcResponseCode.OK) {
                 throw new PlcRuntimeException(String.format(WRITE_REJECTED_MESSAGE, fqn, response.getResponseCode(fqn)));
             }
             callable.call();
+            // The field now holds what the device accepted: fill into Cache, under the key
+            // needsToBeSynced looks up
+            lastFetched.put(fqn, Instant.now());
             return null;
         } catch (ClassCastException e) {
             throw new OPMException("Unable to return response as suitable type", e);

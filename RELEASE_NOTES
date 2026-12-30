@@ -546,6 +546,12 @@ Bug Fixes
   CHAR or WCHAR value comes as a one-character String. Such a
   field now takes a value of exactly one character; a longer or
   empty value fails with an OPMException naming the tag.
+- plc4j OPM: the getter and the setter of a connected entity
+  noted a fetch under the field name, while the cache is looked up
+  under the fully qualified name, so cacheDurationMillis only held
+  for values read by connect() and a getter always read the device.
+  Both now note it under the looked-up name, and only after the
+  read or write succeeded.
 
 ==============================================================
 Apache PLC4X 1.0.0
