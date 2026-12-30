@@ -17,7 +17,20 @@
 # under the License.
 # ----------------------------------------------------------------------------
 
+# The ruleset in .asf.yaml sets require_code_owner_review: a pull request that touches a
+# path listed here needs the approval of one of its owners. The last matching line wins.
+
+# Protocol definitions, the generators and the language implementations: a change needs
+# the approval of a maintainer of that area.
+/protocols/         @chrisdutz @sruehl
+/code-generation/   @chrisdutz @sruehl
+/plc4j/             @chrisdutz @sruehl
+/plc4go/            @sruehl
+/plc4c/             @chrisdutz @sruehl
+/plc4net/           @chrisdutz @sruehl
+/plc4py/            @chrisdutz @sruehl
+
 # Files that control repository settings and CI: a change needs the approval of a
-# committer (the ruleset in .asf.yaml sets require_code_owner_review).
+# committer.
 /.asf.yaml          @apache/plc4x-committers
 /.github/           @apache/plc4x-committers
