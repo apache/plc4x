@@ -285,7 +285,7 @@ func (m *TransportInstance) FillReadBuffer(data []byte) {
 	}
 	m.log.Trace().
 		Int("nBytes", len(data)).
-		Int("existingBytes", len(m.readBuffer)).
+		Uint32("existingBytes", m.availableBytes()).
 		Int("readChannelSize", len(m.readChannel)).
 		Str("hexDump", hex.Dump(data)).
 		Msg("fill read buffer with hexDump (nBytes bytes). (Adding to existingBytes bytes existing)")
