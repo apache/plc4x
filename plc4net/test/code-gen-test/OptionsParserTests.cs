@@ -384,6 +384,7 @@ namespace org.apache.plc4net.test.codegen
                 ("max-coils-per-request", OptionType.Int, "2000", 0L, 65535L),
                 ("max-registers-per-request", OptionType.Int, "125", 0L, 65535L),
                 ("single-coil-write", OptionType.Boolean, "false", int.MinValue, int.MaxValue),
+                ("subscription-polling-interval-ms", OptionType.Duration, "1000", 1L, (long)int.MaxValue),
             };
             foreach (var driver in spec.Drivers)
             {
@@ -402,9 +403,12 @@ namespace org.apache.plc4net.test.codegen
             Assert.Equal("ModbusByteOrder", tcp.Options[3].EnumName);
             Assert.Equal("0.13.0", tcp.Options[3].Since);
             Assert.Equal("1.1.0", tcp.Options[6].Since);
-            Assert.Equal("holding-register:1:INT", tcp.Options[2].DefaultValueIn("plc4net"));
+            Assert.Equal("4x00001:BOOL", tcp.Options[2].DefaultValueIn("plc4net"));
+            Assert.True(tcp.Options[7].IsIn("plc4net"));
+            Assert.All(new[] { "plc4j", "plc4go", "plc4py", "plc4c" },
+                language => Assert.False(tcp.Options[7].IsIn(language)));
             Assert.Equal("plc4py connections have no ping yet", tcp.Options[2].NotInReason("plc4py"));
-            Assert.All(tcp.Options, option => Assert.Equal(
+            Assert.All(tcp.Options.Take(7), option => Assert.Equal(
                 "plc4c passes no connection-string options to its drivers yet", option.NotInReason("plc4c")));
             Assert.Equal(new[] { "tcp" }, tcp.TransportsIn("plc4c").Select(transport => transport.Code));
             Assert.Equal("plc4c has no Modbus RTU driver", spec.Driver("modbus-rtu")!.NotInReason("plc4c"));

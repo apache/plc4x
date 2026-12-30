@@ -33,7 +33,7 @@ from plc4py.spi.configuration.Options import (
 )
 
 # The SHA-256 of modbus.options this module was generated from (its text with LF line breaks).
-SPEC_SHA256 = "b15e0670668d0cbe7641fdfe5c94b4a52b0a3a06e0732968659e2cd27660c244"
+SPEC_SHA256 = "31cf654ca2943d4dcb0db6e0248fe3fba6fd9cc63f7c247a6c177f5ad5f40922"
 
 # The drivers modbus.options declares that plc4py does not have, with the reason.
 DRIVERS_NOT_HERE: Dict[str, str] = {
@@ -125,6 +125,7 @@ MODBUS_TCP_OPTION_DECLARATIONS: List[OptionDeclaration] = [
     OptionDeclaration("max-coils-per-request", "int", default="2000", not_here="plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds"),
     OptionDeclaration("max-registers-per-request", "int", default="125", not_here="plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds"),
     OptionDeclaration("single-coil-write", "boolean", default="false"),
+    OptionDeclaration("subscription-polling-interval-ms", "duration", default="1000", not_here="plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions"),
 ]
 
 # The transports modbus.options declares for modbus-tcp, including those plc4py does not have.

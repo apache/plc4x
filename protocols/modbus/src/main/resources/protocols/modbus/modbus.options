@@ -35,7 +35,6 @@
     [option 'ping-address' string default '4x00001:BOOL'
         doc 'Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).'
         [not-in plc4py reason 'plc4py connections have no ping yet']
-        [in plc4net default 'holding-register:1:INT' reason 'plc4net cannot read a holding register as BOOL yet, so it pings with the same register read as INT']
         [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'default-payload-byte-order'
@@ -53,20 +52,24 @@
     [option 'max-coils-per-request' int default '2000' range '0..65535' since '0.13.0'
         doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
         [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
-        [in plc4net reason 'uses the default for 0 and 2000 for anything above 2000, without a warning; plc4j passes the value on unchecked']
+        [in plc4net reason 'uses the default for 0 and 2000 for anything above 2000, with a warning, as plc4go does; plc4j passes the value on unchecked']
         [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
         [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'max-registers-per-request' int default '125' range '0..65535' since '0.13.0'
         doc 'Maximum number of registers addressable in one request (Defaults to 125)'
         [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
-        [in plc4net reason 'uses the default for 0 and 125 for anything above 125, without a warning; plc4j passes the value on unchecked']
+        [in plc4net reason 'uses the default for 0 and 125 for anything above 125, with a warning, as plc4go does; plc4j passes the value on unchecked']
         [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
         [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
     ]
     [option 'single-coil-write' boolean default 'false' since '1.1.0'
         doc 'Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).'
         [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet']
+    ]
+    [option 'subscription-polling-interval-ms' duration default '1000' range '1..'
+        doc 'How often a change-of-state subscription reads its tags, in milliseconds (Defaults to 1000).'
+        [only plc4net reason 'plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions']
     ]
 
     [transport tcp     port '502']

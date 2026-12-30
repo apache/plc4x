@@ -163,6 +163,7 @@ var ModbusTcpOptionsDeclarations = []spiOptions.Declaration{
 	{Name: "max-coils-per-request", Type: "int", Default: "2000"},
 	{Name: "max-registers-per-request", Type: "int", Default: "125"},
 	{Name: "single-coil-write", Type: "boolean", Default: "false"},
+	{Name: "subscription-polling-interval-ms", Type: "duration", Default: "1000", NotHere: "plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions"},
 }
 
 // ModbusTcpDefaultTransport is the transport a modbus-tcp connection string that names none uses.
@@ -294,6 +295,7 @@ var ModbusRtuOptionsDeclarations = []spiOptions.Declaration{
 	{Name: "max-coils-per-request", Type: "int", Default: "2000"},
 	{Name: "max-registers-per-request", Type: "int", Default: "125"},
 	{Name: "single-coil-write", Type: "boolean", Default: "false"},
+	{Name: "subscription-polling-interval-ms", Type: "duration", Default: "1000", NotHere: "plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions"},
 }
 
 // ModbusRtuDefaultTransport is the transport a modbus-rtu connection string that names none uses.
@@ -425,6 +427,7 @@ var ModbusAsciiOptionsDeclarations = []spiOptions.Declaration{
 	{Name: "max-coils-per-request", Type: "int", Default: "2000"},
 	{Name: "max-registers-per-request", Type: "int", Default: "125"},
 	{Name: "single-coil-write", Type: "boolean", Default: "false"},
+	{Name: "subscription-polling-interval-ms", Type: "duration", Default: "1000", NotHere: "plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions"},
 }
 
 // ModbusAsciiDefaultTransport is the transport a modbus-ascii connection string that names none uses.

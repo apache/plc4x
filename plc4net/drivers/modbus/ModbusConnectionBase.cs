@@ -83,11 +83,7 @@ namespace org.apache.plc4net.drivers.modbus
             _defaultByteOrder = settings.DefaultPayloadByteOrder;
             _singleCoilWrite = settings.SingleCoilWrite;
             _pingTag = ModbusTag.Parse(settings.PingAddress, _defaultByteOrder);
-            // Only plc4net polls a subscription; plc4j and plc4go have no such option, so it is read here
-            // and not generated from modbus.options.
-            var interval = IntParameter(connectionString, 1000, "subscription-polling-interval-ms");
-            if (interval < 1) throw new PlcConnectionException("subscription-polling-interval-ms must be positive.");
-            _subscriptions = new PollingSubscriptionManager(this, Parse, TimeSpan.FromMilliseconds(interval),
+            _subscriptions = new PollingSubscriptionManager(this, Parse, settings.SubscriptionPollingInterval,
                 ex => Logger.LogWarning(ex, "Modbus subscription failed"));
         }
 
@@ -102,25 +98,6 @@ namespace org.apache.plc4net.drivers.modbus
         {
             cancellationToken.ThrowIfCancellationRequested();
             await ReadTagAsync(_pingTag, cancellationToken).ConfigureAwait(false);
-        }
-
-        /// <summary>
-        /// Reads an integer connection-string parameter that modbus.options does not declare; a value that
-        /// is present but not a number is an error rather than a silent default.
-        /// </summary>
-        protected static int IntParameter(ConnectionString connectionString, int defaultValue, string name)
-        {
-            var raw = connectionString.GetParameter(name);
-            if (raw == null)
-            {
-                return defaultValue;
-            }
-            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
-            {
-                throw new PlcConnectionException(
-                    $"The connection string parameter '{name}' must be a whole number, but was '{raw}'.");
-            }
-            return value;
         }
 
         public override IPlcConnectionMetadata PlcConnectionMetadata => Metadata;

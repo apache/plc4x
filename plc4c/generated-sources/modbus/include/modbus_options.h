@@ -23,7 +23,7 @@
 #define PLC4C_MODBUS_OPTIONS_H_
 
 /* The SHA-256 of modbus.options this header was generated from (its text with LF line breaks). */
-#define PLC4C_MODBUS_OPTIONS_SHA256 "b15e0670668d0cbe7641fdfe5c94b4a52b0a3a06e0732968659e2cd27660c244"
+#define PLC4C_MODBUS_OPTIONS_SHA256 "31cf654ca2943d4dcb0db6e0248fe3fba6fd9cc63f7c247a6c177f5ad5f40922"
 
 /* modbus-tcp */
 #define PLC4C_MODBUS_OPTIONS_MODBUS_TCP_PROTOCOL_CODE "modbus-tcp"
@@ -44,6 +44,7 @@
  * - option max-coils-per-request: plc4c passes no connection-string options to its drivers yet
  * - option max-registers-per-request: plc4c passes no connection-string options to its drivers yet
  * - option single-coil-write: plc4c passes no connection-string options to its drivers yet
+ * - option subscription-polling-interval-ms: plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions
  */
 
 /*

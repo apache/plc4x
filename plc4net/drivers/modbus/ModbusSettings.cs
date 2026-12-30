@@ -33,7 +33,8 @@ namespace org.apache.plc4net.drivers.modbus
         ModbusByteOrder DefaultPayloadByteOrder,
         ushort MaxCoilsPerRequest,
         ushort MaxRegistersPerRequest,
-        bool SingleCoilWrite)
+        bool SingleCoilWrite,
+        TimeSpan SubscriptionPollingInterval)
     {
         /// <summary>The request timeout in whole milliseconds; the option is a number of milliseconds.</summary>
         public int RequestTimeoutMs => checked((int)RequestTimeout.TotalMilliseconds);
@@ -41,16 +42,16 @@ namespace org.apache.plc4net.drivers.modbus
         public static ModbusSettings From(ModbusTcpOptions options) => new(
             options.DefaultUnitIdentifier, options.RequestTimeout, options.PingAddress,
             options.DefaultPayloadByteOrder, options.MaxCoilsPerRequest, options.MaxRegistersPerRequest,
-            options.SingleCoilWrite);
+            options.SingleCoilWrite, options.SubscriptionPollingInterval);
 
         public static ModbusSettings From(ModbusRtuOptions options) => new(
             options.DefaultUnitIdentifier, options.RequestTimeout, options.PingAddress,
             options.DefaultPayloadByteOrder, options.MaxCoilsPerRequest, options.MaxRegistersPerRequest,
-            options.SingleCoilWrite);
+            options.SingleCoilWrite, options.SubscriptionPollingInterval);
 
         public static ModbusSettings From(ModbusAsciiOptions options) => new(
             options.DefaultUnitIdentifier, options.RequestTimeout, options.PingAddress,
             options.DefaultPayloadByteOrder, options.MaxCoilsPerRequest, options.MaxRegistersPerRequest,
-            options.SingleCoilWrite);
+            options.SingleCoilWrite, options.SubscriptionPollingInterval);
     }
 }

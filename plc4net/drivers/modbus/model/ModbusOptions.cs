@@ -30,7 +30,7 @@ namespace org.apache.plc4net.drivers.modbus
     public static class ModbusOptionsSpecification
     {
         /// <summary>The SHA-256 of modbus.options (UTF-8, LF line breaks) this code was generated from.</summary>
-        public const string Sha256 = "b15e0670668d0cbe7641fdfe5c94b4a52b0a3a06e0732968659e2cd27660c244";
+        public const string Sha256 = "31cf654ca2943d4dcb0db6e0248fe3fba6fd9cc63f7c247a6c177f5ad5f40922";
 
         /// <summary>The drivers of the specification plc4net does not have, with the reason.</summary>
         public static readonly IReadOnlyDictionary<string, string> DriversNotHere = new Dictionary<string, string>
@@ -96,9 +96,8 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>
         /// <c>ping-address</c>:
         /// Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).
-        /// plc4net: plc4net cannot read a holding register as BOOL yet, so it pings with the same register read as INT
         /// </summary>
-        public string PingAddress { get; init; } = "holding-register:1:INT";
+        public string PingAddress { get; init; } = "4x00001:BOOL";
 
         /// <summary>
         /// <c>default-payload-byte-order</c> (since 0.13.0):
@@ -114,14 +113,14 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>
         /// <c>max-coils-per-request</c> (since 0.13.0):
         /// Maximum number of coils addressable in one request (Defaults to 2000)
-        /// plc4net: uses the default for 0 and 2000 for anything above 2000, without a warning; plc4j passes the value on unchecked
+        /// plc4net: uses the default for 0 and 2000 for anything above 2000, with a warning, as plc4go does; plc4j passes the value on unchecked
         /// </summary>
         public ushort MaxCoilsPerRequest { get; init; } = 2000;
 
         /// <summary>
         /// <c>max-registers-per-request</c> (since 0.13.0):
         /// Maximum number of registers addressable in one request (Defaults to 125)
-        /// plc4net: uses the default for 0 and 125 for anything above 125, without a warning; plc4j passes the value on unchecked
+        /// plc4net: uses the default for 0 and 125 for anything above 125, with a warning, as plc4go does; plc4j passes the value on unchecked
         /// </summary>
         public ushort MaxRegistersPerRequest { get; init; } = 125;
 
@@ -130,6 +129,12 @@ namespace org.apache.plc4net.drivers.modbus
         /// Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
         /// </summary>
         public bool SingleCoilWrite { get; init; } = false;
+
+        /// <summary>
+        /// <c>subscription-polling-interval-ms</c>:
+        /// How often a change-of-state subscription reads its tags, in milliseconds (Defaults to 1000).
+        /// </summary>
+        public TimeSpan SubscriptionPollingInterval { get; init; } = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>Reads the options of modbus-tcp through the reader, which records what was read.</summary>
         /// <exception cref="PlcConnectionException">A value the option does not accept, or a required option that is missing.</exception>
@@ -173,23 +178,29 @@ namespace org.apache.plc4net.drivers.modbus
             {
                 result = result with { SingleCoilWrite = OptionParsers.ParseBoolean("single-coil-write", value) };
             }
+            value = reader.Get("subscription-polling-interval-ms");
+            if (value != null)
+            {
+                result = result with { SubscriptionPollingInterval = TimeSpan.FromMilliseconds(OptionParsers.ParseUnsigned("subscription-polling-interval-ms", value, 1, 2147483647)) };
+            }
             return result;
         }
 
         /// <summary>The options for a log line; a secret one is shown as &lt;redacted&gt;, whatever its value.</summary>
         public override string ToString() =>
-            $"ModbusTcpOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite} }}";
+            $"ModbusTcpOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite}, SubscriptionPollingInterval = {SubscriptionPollingInterval} }}";
 
         /// <summary>The options the specification declares for modbus-tcp, including those plc4net does not read.</summary>
         public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "5000"),
             new OptionDeclaration("default-unit-identifier", "int", Default: "1"),
-            new OptionDeclaration("ping-address", "string", Default: "holding-register:1:INT"),
+            new OptionDeclaration("ping-address", "string", Default: "4x00001:BOOL"),
             new OptionDeclaration("default-payload-byte-order", "enum", Default: "BIG_ENDIAN"),
             new OptionDeclaration("max-coils-per-request", "int", Default: "2000"),
             new OptionDeclaration("max-registers-per-request", "int", Default: "125"),
             new OptionDeclaration("single-coil-write", "boolean", Default: "false"),
+            new OptionDeclaration("subscription-polling-interval-ms", "duration", Default: "1000"),
         };
 
         /// <summary>The transports the specification declares for modbus-tcp, including those plc4net does not have.</summary>
@@ -231,9 +242,8 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>
         /// <c>ping-address</c>:
         /// Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).
-        /// plc4net: plc4net cannot read a holding register as BOOL yet, so it pings with the same register read as INT
         /// </summary>
-        public string PingAddress { get; init; } = "holding-register:1:INT";
+        public string PingAddress { get; init; } = "4x00001:BOOL";
 
         /// <summary>
         /// <c>default-payload-byte-order</c> (since 0.13.0):
@@ -249,14 +259,14 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>
         /// <c>max-coils-per-request</c> (since 0.13.0):
         /// Maximum number of coils addressable in one request (Defaults to 2000)
-        /// plc4net: uses the default for 0 and 2000 for anything above 2000, without a warning; plc4j passes the value on unchecked
+        /// plc4net: uses the default for 0 and 2000 for anything above 2000, with a warning, as plc4go does; plc4j passes the value on unchecked
         /// </summary>
         public ushort MaxCoilsPerRequest { get; init; } = 2000;
 
         /// <summary>
         /// <c>max-registers-per-request</c> (since 0.13.0):
         /// Maximum number of registers addressable in one request (Defaults to 125)
-        /// plc4net: uses the default for 0 and 125 for anything above 125, without a warning; plc4j passes the value on unchecked
+        /// plc4net: uses the default for 0 and 125 for anything above 125, with a warning, as plc4go does; plc4j passes the value on unchecked
         /// </summary>
         public ushort MaxRegistersPerRequest { get; init; } = 125;
 
@@ -265,6 +275,12 @@ namespace org.apache.plc4net.drivers.modbus
         /// Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
         /// </summary>
         public bool SingleCoilWrite { get; init; } = false;
+
+        /// <summary>
+        /// <c>subscription-polling-interval-ms</c>:
+        /// How often a change-of-state subscription reads its tags, in milliseconds (Defaults to 1000).
+        /// </summary>
+        public TimeSpan SubscriptionPollingInterval { get; init; } = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>Reads the options of modbus-rtu through the reader, which records what was read.</summary>
         /// <exception cref="PlcConnectionException">A value the option does not accept, or a required option that is missing.</exception>
@@ -308,23 +324,29 @@ namespace org.apache.plc4net.drivers.modbus
             {
                 result = result with { SingleCoilWrite = OptionParsers.ParseBoolean("single-coil-write", value) };
             }
+            value = reader.Get("subscription-polling-interval-ms");
+            if (value != null)
+            {
+                result = result with { SubscriptionPollingInterval = TimeSpan.FromMilliseconds(OptionParsers.ParseUnsigned("subscription-polling-interval-ms", value, 1, 2147483647)) };
+            }
             return result;
         }
 
         /// <summary>The options for a log line; a secret one is shown as &lt;redacted&gt;, whatever its value.</summary>
         public override string ToString() =>
-            $"ModbusRtuOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite} }}";
+            $"ModbusRtuOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite}, SubscriptionPollingInterval = {SubscriptionPollingInterval} }}";
 
         /// <summary>The options the specification declares for modbus-rtu, including those plc4net does not read.</summary>
         public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "5000"),
             new OptionDeclaration("default-unit-identifier", "int", Default: "1"),
-            new OptionDeclaration("ping-address", "string", Default: "holding-register:1:INT"),
+            new OptionDeclaration("ping-address", "string", Default: "4x00001:BOOL"),
             new OptionDeclaration("default-payload-byte-order", "enum", Default: "BIG_ENDIAN"),
             new OptionDeclaration("max-coils-per-request", "int", Default: "2000"),
             new OptionDeclaration("max-registers-per-request", "int", Default: "125"),
             new OptionDeclaration("single-coil-write", "boolean", Default: "false"),
+            new OptionDeclaration("subscription-polling-interval-ms", "duration", Default: "1000"),
         };
 
         /// <summary>The transports the specification declares for modbus-rtu, including those plc4net does not have.</summary>
@@ -367,9 +389,8 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>
         /// <c>ping-address</c>:
         /// Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).
-        /// plc4net: plc4net cannot read a holding register as BOOL yet, so it pings with the same register read as INT
         /// </summary>
-        public string PingAddress { get; init; } = "holding-register:1:INT";
+        public string PingAddress { get; init; } = "4x00001:BOOL";
 
         /// <summary>
         /// <c>default-payload-byte-order</c> (since 0.13.0):
@@ -385,14 +406,14 @@ namespace org.apache.plc4net.drivers.modbus
         /// <summary>
         /// <c>max-coils-per-request</c> (since 0.13.0):
         /// Maximum number of coils addressable in one request (Defaults to 2000)
-        /// plc4net: uses the default for 0 and 2000 for anything above 2000, without a warning; plc4j passes the value on unchecked
+        /// plc4net: uses the default for 0 and 2000 for anything above 2000, with a warning, as plc4go does; plc4j passes the value on unchecked
         /// </summary>
         public ushort MaxCoilsPerRequest { get; init; } = 2000;
 
         /// <summary>
         /// <c>max-registers-per-request</c> (since 0.13.0):
         /// Maximum number of registers addressable in one request (Defaults to 125)
-        /// plc4net: uses the default for 0 and 125 for anything above 125, without a warning; plc4j passes the value on unchecked
+        /// plc4net: uses the default for 0 and 125 for anything above 125, with a warning, as plc4go does; plc4j passes the value on unchecked
         /// </summary>
         public ushort MaxRegistersPerRequest { get; init; } = 125;
 
@@ -401,6 +422,12 @@ namespace org.apache.plc4net.drivers.modbus
         /// Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
         /// </summary>
         public bool SingleCoilWrite { get; init; } = false;
+
+        /// <summary>
+        /// <c>subscription-polling-interval-ms</c>:
+        /// How often a change-of-state subscription reads its tags, in milliseconds (Defaults to 1000).
+        /// </summary>
+        public TimeSpan SubscriptionPollingInterval { get; init; } = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>Reads the options of modbus-ascii through the reader, which records what was read.</summary>
         /// <exception cref="PlcConnectionException">A value the option does not accept, or a required option that is missing.</exception>
@@ -444,23 +471,29 @@ namespace org.apache.plc4net.drivers.modbus
             {
                 result = result with { SingleCoilWrite = OptionParsers.ParseBoolean("single-coil-write", value) };
             }
+            value = reader.Get("subscription-polling-interval-ms");
+            if (value != null)
+            {
+                result = result with { SubscriptionPollingInterval = TimeSpan.FromMilliseconds(OptionParsers.ParseUnsigned("subscription-polling-interval-ms", value, 1, 2147483647)) };
+            }
             return result;
         }
 
         /// <summary>The options for a log line; a secret one is shown as &lt;redacted&gt;, whatever its value.</summary>
         public override string ToString() =>
-            $"ModbusAsciiOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite} }}";
+            $"ModbusAsciiOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite}, SubscriptionPollingInterval = {SubscriptionPollingInterval} }}";
 
         /// <summary>The options the specification declares for modbus-ascii, including those plc4net does not read.</summary>
         public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "5000"),
             new OptionDeclaration("default-unit-identifier", "int", Default: "1"),
-            new OptionDeclaration("ping-address", "string", Default: "holding-register:1:INT"),
+            new OptionDeclaration("ping-address", "string", Default: "4x00001:BOOL"),
             new OptionDeclaration("default-payload-byte-order", "enum", Default: "BIG_ENDIAN"),
             new OptionDeclaration("max-coils-per-request", "int", Default: "2000"),
             new OptionDeclaration("max-registers-per-request", "int", Default: "125"),
             new OptionDeclaration("single-coil-write", "boolean", Default: "false"),
+            new OptionDeclaration("subscription-polling-interval-ms", "duration", Default: "1000"),
         };
 
         /// <summary>The transports the specification declares for modbus-ascii, including those plc4net does not have.</summary>

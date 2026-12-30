@@ -172,6 +172,20 @@ namespace org.apache.plc4net.drivers.modbus.test
             Assert.Equal(new[] { warning }, logger.Warnings);
         }
 
+        [Theory]
+        [InlineData("subscription-polling-interval-ms=0")]
+        [InlineData("subscription-polling-interval-ms=fast")]
+        public void A_polling_interval_modbus_options_does_not_accept_is_refused(string option)
+        {
+            var (manager, _) = NewManager();
+            var driver = new ModbusTcpDriver(manager);
+
+            var exception = Assert.ThrowsAny<System.Exception>(
+                () => driver.Connect("modbus-tcp:test://device?allow-unsupported-transport=true&" + option));
+
+            Assert.Contains("subscription-polling-interval-ms", exception.Message);
+        }
+
         [Fact]
         public void A_per_request_ceiling_within_the_limits_is_taken_without_a_word()
         {
