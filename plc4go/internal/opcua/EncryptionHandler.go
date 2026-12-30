@@ -107,11 +107,30 @@ var (
 	}
 )
 
+// checkRsaKeySize checks that an RSA public key is within the 2048 to 4096 bit range the
+// supported OPC UA security policies take (OPC UA Part 7).
+func checkRsaKeySize(key *rsa.PublicKey) error {
+	if key == nil || key.N == nil {
+		return errors.New("RSA public key has no modulus")
+	}
+	bits := key.N.BitLen()
+	if bits < minimumRsaKeyBits {
+		return errors.Errorf("an RSA key of %d bits is too small (minimum %d bits)", bits, minimumRsaKeyBits)
+	}
+	if bits > maximumRsaKeyBits {
+		return errors.Errorf("an RSA key of %d bits is too large (maximum %d bits)", bits, maximumRsaKeyBits)
+	}
+	return nil
+}
+
 // encryptPassword encrypts a UserName token secret to the server certificate with the given
 // encryption, the one of the user token's security policy.
 func (h *EncryptionHandler) encryptPassword(password []byte, encryption userTokenEncryption) ([]byte, error) {
 	publicKey, err := h.getServerPublicKey()
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRsaKeySize(publicKey); err != nil {
 		return nil, err
 	}
 	encryptOAEP, err := rsa.EncryptOAEP(encryption.oaepHash(), rand.Reader, publicKey, password, nil)

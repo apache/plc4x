@@ -111,12 +111,15 @@ type SecureChannel struct {
 	senderCertificate []byte
 	// serverCertificateChain is the certificate of the CreateSession response, with any issuers
 	// sent along.
-	serverCertificateChain    []*x509.Certificate
-	senderNonce               []byte
-	certificateThumbprint     readWriteModel.PascalByteString
-	checkedEndpoints          bool
-	encryptionHandler         *EncryptionHandler
-	configuration             Configuration `stringer:"true"`
+	serverCertificateChain []*x509.Certificate
+	senderNonce            []byte
+	certificateThumbprint  readWriteModel.PascalByteString
+	checkedEndpoints       bool
+	encryptionHandler      *EncryptionHandler
+	configuration          Configuration `stringer:"true"`
+	// host is the host the client connected to, kept separate from configuration.Host so
+	// server-supplied endpoint descriptions cannot replace it.
+	host                      string `ignore:"true"`
 	channelId                 atomic.Uint32
 	tokenId                   atomic.Uint32
 	authenticationToken       readWriteModel.NodeIdTypeDefinition
@@ -139,6 +142,7 @@ type SecureChannel struct {
 func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Configuration) *SecureChannel {
 	s := &SecureChannel{
 		configuration:             configuration,
+		host:                      configuration.Host,
 		endpoint:                  readWriteModel.NewPascalString(&configuration.Endpoint),
 		username:                  configuration.Username,
 		password:                  configuration.Password,
@@ -186,7 +190,8 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 			s.thumbprint = readWriteModel.NewPascalByteString(int32(len(digest)), digest[:])
 		}
 	} else {
-		s.encryptionHandler = NewEncryptionHandler(s.log, s.senderCertificate)
+		s.senderCertificate = configuration.SenderCertificate
+		s.encryptionHandler = NewEncryptionHandler(s.log, nil)
 		s.publicCertificate = NULL_BYTE_STRING
 		s.thumbprint = NULL_BYTE_STRING
 		s.isEncrypted = false
@@ -656,7 +661,8 @@ func (s *SecureChannel) onConnectCreateSessionRequest(ctx context.Context, conne
 			connection.fireConnectionError(err, errChan)
 			return
 		}
-		s.log.Trace().Interface("extensionObject", extensionObject).Msg("looking at message")
+		// The type only: CreateSessionResponse carries the server nonce and authentication token.
+		s.log.Trace().Type("extensionObject", extensionObject.GetBody()).Msg("looking at message")
 		if fault, ok := extensionObject.GetBody().(readWriteModel.ServiceFault); ok {
 			statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
 			statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
@@ -699,7 +705,11 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 		connection.fireConnectionError(err, errChan)
 		return
 	}
-	s.senderNonce = sessionResponse.GetServerNonce().GetStringValue()
+	if nonce := sessionResponse.GetServerNonce(); nonce != nil {
+		s.senderNonce = nonce.GetStringValue()
+	} else {
+		s.senderNonce = nil
+	}
 	endpoints := make([]string, 3)
 	if address, err := url.Parse(s.configuration.Host); err == nil {
 		// Only use the reverse-DNS result on success and with at least one name,
@@ -783,7 +793,8 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 			connection.fireConnectionError(err, errChan)
 			return
 		}
-		s.log.Trace().Interface("message", message).Msg("looking at message")
+		// The type only: ActivateSessionResponse carries the server nonce.
+		s.log.Trace().Type("message", message.GetBody()).Msg("looking at message")
 		if fault, ok := message.GetBody().(readWriteModel.ServiceFault); ok {
 			statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
 			statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
@@ -1417,6 +1428,9 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 					Err(err).
 					Msg("allow-insecure-credentials is set: sending the password encrypted to a server certificate that is not trusted")
 			}
+			if len(s.senderNonce) < NONCE_LENGTH {
+				return nil, errors.Errorf("the server nonce is %d bytes, at least %d bytes are required to encrypt the password", len(s.senderNonce), NONCE_LENGTH)
+			}
 			// Encrypt the length of password and server nonce (int32, little endian), the password and
 			// the server nonce to the server's public key, as plc4j does.
 			encodeablePassword := binary.LittleEndian.AppendUint32(nil, uint32(len(passwordBytes)+len(s.senderNonce)))
@@ -1476,6 +1490,9 @@ func (s *SecureChannel) checkServerSignature(response readWriteModel.CreateSessi
 	serverKey, ok := serverCertificate.PublicKey.(*rsa.PublicKey)
 	if !ok {
 		return errors.New("the server certificate has no RSA key")
+	}
+	if err := checkRsaKeySize(serverKey); err != nil {
+		return err
 	}
 	signed := append(append([]byte(nil), s.publicCertificate.GetStringValue()...), s.sessionNonce...)
 	if err := s.policy.asymmetricVerify(serverKey, signed, signature.GetSignature().GetStringValue()); err != nil {

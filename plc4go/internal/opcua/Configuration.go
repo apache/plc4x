@@ -97,7 +97,8 @@ type Configuration struct {
 	// content anyway. plc4j's PKCS#12 and JKS stores are not read here.
 	TrustStoreType string
 	// ServerCertificateFile (server-certificate-file) is the server's own certificate, PEM or DER:
-	// trusted as it is (when no TrustStore is set) and used to open a secure channel to.
+	// pinned on every channel and used to open a secure channel to. When TrustStore is also set,
+	// the pinned certificate must also validate against it.
 	ServerCertificateFile string
 
 	// verifier judges the server certificate; built from the fields above by ParseFromOptions.

@@ -88,29 +88,51 @@ func (s *SecureChannel) checkOpenResponseCertificate(response readWriteModel.Opc
 	return nil
 }
 
+// connectedHost is the host the client connected to, kept separate from configuration.Host so
+// server-supplied endpoint descriptions cannot replace it.
+func (s *SecureChannel) connectedHost() string {
+	if s.host != "" {
+		return s.host
+	}
+	return s.configuration.Host
+}
+
 // adoptSessionCertificate takes the certificate of the CreateSession response, which a password is
 // encrypted to. On a channel with a security policy other than None it has to be the one the
 // channel was opened to, it has to be trusted, and the endpoint the session is for must not name
-// another one.
+// another one. Whenever a server certificate is pinned (server-certificate-file), the session
+// certificate has to be that pinned one on every channel.
 func (s *SecureChannel) adoptSessionCertificate(response readWriteModel.CreateSessionResponse) error {
+	var pinned []byte
+	if s.isEncrypted {
+		pinned = s.senderCertificate
+	} else {
+		pinned = s.configuration.SenderCertificate
+	}
 	chain, err := parseCertificateChain(response.GetServerCertificate().GetStringValue())
 	if err != nil {
-		if s.isEncrypted {
+		if s.isEncrypted || len(pinned) > 0 {
 			return err
 		}
-		// Security policy None: only a password needs the certificate, and one that cannot be read
-		// is not encrypted to (encryptPassword finds no certificate). An anonymous login goes on.
+		// Security policy None without a pinned certificate: only a password needs the
+		// certificate, and one that cannot be read is not encrypted to (encryptPassword finds no
+		// certificate). An anonymous login goes on.
 		s.log.Debug().Err(err).Msg("the server certificate of the CreateSession response cannot be read")
 		chain = nil
 	}
-	if s.isEncrypted {
+	if s.isEncrypted || len(pinned) > 0 {
 		if len(chain) == 0 {
 			return errors.New("the CreateSession response carries no server certificate")
 		}
-		if same, err := sameLeaf(chain[0].Raw, s.senderCertificate); err != nil || !same {
-			return errors.New("the server certificate of the CreateSession response is not the one the secure channel was opened to")
+		if same, err := sameLeaf(chain[0].Raw, pinned); err != nil || !same {
+			if s.isEncrypted {
+				return errors.New("the server certificate of the CreateSession response is not the one the secure channel was opened to")
+			}
+			return errors.New("the server certificate of the CreateSession response is not the one of server-certificate-file")
 		}
-		if err := s.configuration.certificateVerifier().verify(chain); err != nil {
+	}
+	if s.isEncrypted {
+		if err := s.configuration.certificateVerifier().verify(chain, s.connectedHost()); err != nil {
 			return errors.Wrap(err, "the server certificate of the CreateSession response is not trusted")
 		}
 		if err := s.checkEndpointCertificates(response.GetServerEndpoints()); err != nil {
@@ -169,7 +191,7 @@ func (s *SecureChannel) checkCertificateForCredentials() error {
 		// Nothing to encrypt to: encryptPassword refuses for want of a certificate.
 		return nil
 	}
-	if err := s.configuration.certificateVerifier().verify(chain); err != nil {
+	if err := s.configuration.certificateVerifier().verify(chain, s.connectedHost()); err != nil {
 		return errors.WithMessagef(errInsecureCredentials, "the server certificate is not trusted (%v)", err)
 	}
 	return nil

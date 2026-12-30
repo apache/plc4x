@@ -28,6 +28,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -48,6 +49,9 @@ const (
 	credentialsTestPort     = "4840"
 )
 
+// testServerNonce is a valid 32-byte CreateSession server nonce for credential tests.
+var testServerNonce = bytes.Repeat([]byte{1, 2, 3, 4}, 8)
+
 // newServerCertificate makes the certificate a server presents in its CreateSession response,
 // with the key that can decrypt what is encrypted to it.
 func newServerCertificate(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
@@ -57,6 +61,7 @@ func newServerCertificate(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "any server"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
 	}
@@ -75,7 +80,7 @@ func newCredentialsTestChannel(log zerolog.Logger, configuration Configuration, 
 		securityPolicy:    securityPolicyUriPrefix + configuration.SecurityPolicy,
 		username:          configuration.Username,
 		password:          configuration.Password,
-		senderNonce:       []byte{1, 2, 3, 4},
+		senderNonce:       append([]byte(nil), testServerNonce...),
 		encryptionHandler: encryptionHandler,
 		log:               log,
 	}
@@ -194,7 +199,7 @@ func createSessionResponse(certificate *x509.Certificate, tokenType readWriteMod
 		readWriteModel.NewNodeId(readWriteModel.NewNodeIdTwoByte(0)),
 		readWriteModel.NewNodeId(readWriteModel.NewNodeIdTwoByte(0)),
 		120000,
-		readWriteModel.NewPascalByteString(4, []byte{1, 2, 3, 4}),
+		readWriteModel.NewPascalByteString(int32(len(testServerNonce)), testServerNonce),
 		readWriteModel.NewPascalByteString(int32(len(certificate.Raw)), certificate.Raw),
 		[]readWriteModel.EndpointDescription{endpoint},
 		nil,
@@ -270,7 +275,6 @@ func TestSecureChannel_activateSession_failsWithoutAMatchingTokenPolicy(t *testi
 // with the square of its size, and a message of the maximum size holds a key of millions of bits.
 // A larger key is refused before anything is encrypted to it.
 func TestSecureChannel_getIdentityToken_refusesAServerKeyLargerThan4096Bits(t *testing.T) {
-	t.Skip("fails until the fix lands: the password is encrypted to a server key of any size")
 	signer, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	// Only the public key goes into the certificate: an odd modulus of 16384 bits is enough.
@@ -300,7 +304,6 @@ func TestSecureChannel_getIdentityToken_refusesAServerKeyLargerThan4096Bits(t *t
 // The key of the certificate a password is encrypted to is at least 2048 bits, the smallest the
 // security policies take (OPC UA Part 7), as on a secured channel.
 func TestSecureChannel_getIdentityToken_refusesAServerKeySmallerThan2048Bits(t *testing.T) {
-	t.Skip("fails until the fix lands: the password is encrypted to a server key smaller than 2048 bits")
 	key, err := rsa.GenerateKey(rand.Reader, 1024)
 	require.NoError(t, err)
 	template := &x509.Certificate{
@@ -325,7 +328,6 @@ func TestSecureChannel_getIdentityToken_refusesAServerKeySmallerThan2048Bits(t *
 // bytes (OPC UA Part 4, CreateSession); a shorter or missing one fails the login instead of
 // being encrypted with the password.
 func TestSecureChannel_getIdentityToken_refusesAServerNonceShorterThan32Bytes(t *testing.T) {
-	t.Skip("fails until the fix lands: the password is encrypted with a server nonce of any length")
 	for name, nonce := range map[string][]byte{"none": nil, "4 bytes": {1, 2, 3, 4}, "31 bytes": make([]byte, 31)} {
 		t.Run(name, func(t *testing.T) {
 			_, certificate := newServerCertificate(t)

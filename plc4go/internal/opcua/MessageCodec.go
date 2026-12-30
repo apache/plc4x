@@ -76,9 +76,6 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 }
 
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
-	// The type only: the body can carry the password of a UserName token, which goes as it is
-	// when the user token policy has security policy None (allow-insecure-credentials).
-	m.log.Trace().Str("interactionInfo", interactionInfo).Type("message", message).Msg("Sending message")
 	// Cast the message to the correct type of struct
 	opcuaApu, ok := message.(readWriteModel.OpcuaAPU)
 	if !ok {
@@ -88,6 +85,9 @@ func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message
 			return errors.Errorf("Invalid message type %T", message)
 		}
 	}
+	// The type only: the body can carry the password of a UserName token, which goes as it is
+	// when the user token policy has security policy None (allow-insecure-credentials).
+	m.log.Trace().Str("interactionInfo", interactionInfo).Type("messageType", opcuaApu.GetMessage()).Msg("Sending message")
 
 	// Serialize the request
 	wbbb := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
@@ -156,7 +156,7 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	}
 	readBytes, err := ti.Read(ctx, numberOfBytesToRead)
 	if err != nil {
-		return nil, errors.Wrapf(err, "could not read %d bytes", readBytes)
+		return nil, errors.Wrapf(err, "could not read %d bytes", numberOfBytesToRead)
 	}
 	frame := readBytes
 	if security := m.security.Load(); security != nil {
@@ -175,7 +175,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	if err != nil {
 		return nil, errors.New("Could not parse pdu")
 	}
-	m.log.Debug().Interface("opcuaAPU", opcuaAPU).Msg("got message")
+	// The type only: the body carries channel and session nonces, authentication tokens, and
+	// decrypted service payloads.
+	m.log.Debug().Type("messageType", opcuaAPU.GetMessage()).Msg("got message")
 	if messageError, ok := opcuaAPU.GetMessage().(readWriteModel.OpcuaMessageError); ok {
 		// The server ends the connection with an Error message: what waits for an answer fails now,
 		// with the server's reason, and does not wait for its timeout.

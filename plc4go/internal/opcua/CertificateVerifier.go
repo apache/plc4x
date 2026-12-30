@@ -39,8 +39,9 @@ import (
 // pins one certificate, and with none of them nothing is trusted.
 type certificateVerifier interface {
 	// verify checks the chain the server sent: its own certificate first, then any issuers it sent
-	// along. A nil error means the certificate is trusted.
-	verify(chain []*x509.Certificate) error
+	// along. host is the host the client connected to (empty when none is known). A nil error means
+	// the certificate is trusted.
+	verify(chain []*x509.Certificate, host string) error
 }
 
 // errNoTrustAnchor is why a certificate is not trusted when nothing to trust was configured.
@@ -51,26 +52,27 @@ var errNoTrustAnchor = errors.New("no trust anchor is configured: set tls.trust-
 // rejectingVerifier trusts nothing. It is what an unconfigured verifier means.
 type rejectingVerifier struct{}
 
-func (rejectingVerifier) verify([]*x509.Certificate) error {
+func (rejectingVerifier) verify([]*x509.Certificate, string) error {
 	return errNoTrustAnchor
 }
 
 // permissiveVerifier trusts any certificate: tls.verify=false.
 type permissiveVerifier struct{}
 
-func (permissiveVerifier) verify([]*x509.Certificate) error {
+func (permissiveVerifier) verify([]*x509.Certificate, string) error {
 	return nil
 }
 
 // trustStoreVerifier validates the chain against the certificates of tls.trust-store: the server's
 // certificate has to be one of them or be issued (through the intermediates the server sent along)
-// by one of them, has to be within its validity period, and has to be usable by a server.
+// by one of them, has to be within its validity period, has to be usable by a server, and (when a
+// host is given) has to name the host connected to in its subject alternative names.
 type trustStoreVerifier struct {
 	roots *x509.CertPool
 	now   func() time.Time
 }
 
-func (v trustStoreVerifier) verify(chain []*x509.Certificate) error {
+func (v trustStoreVerifier) verify(chain []*x509.Certificate, host string) error {
 	if len(chain) == 0 {
 		return errors.New("the server presented no certificate")
 	}
@@ -79,6 +81,7 @@ func (v trustStoreVerifier) verify(chain []*x509.Certificate) error {
 		intermediates.AddCert(issuer)
 	}
 	_, err := chain[0].Verify(x509.VerifyOptions{
+		DNSName:       host,
 		Roots:         v.roots,
 		Intermediates: intermediates,
 		CurrentTime:   v.now(),
@@ -93,13 +96,13 @@ func (v trustStoreVerifier) verify(chain []*x509.Certificate) error {
 }
 
 // pinnedVerifier trusts exactly the certificate of server-certificate-file, within its validity
-// period.
+// period. A pinned certificate needs no host check.
 type pinnedVerifier struct {
 	pinned *x509.Certificate
 	now    func() time.Time
 }
 
-func (v pinnedVerifier) verify(chain []*x509.Certificate) error {
+func (v pinnedVerifier) verify(chain []*x509.Certificate, _ string) error {
 	if len(chain) == 0 {
 		return errors.New("the server presented no certificate")
 	}
@@ -107,6 +110,20 @@ func (v pinnedVerifier) verify(chain []*x509.Certificate) error {
 		return errors.New("the server certificate is not the one of server-certificate-file")
 	}
 	return checkValidityPeriod(chain[0], v.now())
+}
+
+// compositeVerifier requires every verifier in it to accept the certificate.
+type compositeVerifier struct {
+	verifiers []certificateVerifier
+}
+
+func (v compositeVerifier) verify(chain []*x509.Certificate, host string) error {
+	for _, verifier := range v.verifiers {
+		if err := verifier.verify(chain, host); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func checkValidityPeriod(certificate *x509.Certificate, now time.Time) error {
@@ -144,17 +161,25 @@ func newCertificateVerifier(log zerolog.Logger, c *Configuration) (certificateVe
 		log.Warn().Msg("tls.verify is false: the OPC UA server certificate is NOT verified, any certificate is trusted")
 		return permissiveVerifier{}, nil
 	}
+	var verifiers []certificateVerifier
+	if pinned != nil {
+		verifiers = append(verifiers, pinnedVerifier{pinned: pinned, now: time.Now})
+	}
 	if c.TrustStore != "" {
 		roots, err := readTrustStore(c.TrustStore)
 		if err != nil {
 			return nil, errors.Wrap(err, "error reading tls.trust-store")
 		}
-		return trustStoreVerifier{roots: roots, now: time.Now}, nil
+		verifiers = append(verifiers, trustStoreVerifier{roots: roots, now: time.Now})
 	}
-	if pinned != nil {
-		return pinnedVerifier{pinned: pinned, now: time.Now}, nil
+	switch len(verifiers) {
+	case 0:
+		return rejectingVerifier{}, nil
+	case 1:
+		return verifiers[0], nil
+	default:
+		return compositeVerifier{verifiers: verifiers}, nil
 	}
-	return rejectingVerifier{}, nil
 }
 
 // readTrustStore reads the certificates of a trust store: one file, or every certificate file

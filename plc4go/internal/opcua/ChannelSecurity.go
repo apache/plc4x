@@ -48,8 +48,10 @@ const (
 	lastSequenceNumberBeforeWrap = math.MaxUint32 - 1024
 	// maxPendingMessages bounds the messages whose chunks are being collected at once.
 	maxPendingMessages = 64
-	// minimumRsaKeyBits is the smallest RSA key the supported security policies take.
+	// minimumRsaKeyBits and maximumRsaKeyBits bound the RSA key sizes the supported security
+	// policies take (OPC UA Part 7).
 	minimumRsaKeyBits = 2048
+	maximumRsaKeyBits = 4096
 )
 
 // errSecurityCheckFailed is what a received chunk that fails a check of the secure channel ends
@@ -76,8 +78,9 @@ type channelLimits struct {
 
 // chunkAssembly collects the bodies of the chunks of one message.
 type chunkAssembly struct {
-	body   []byte
-	chunks uint32
+	messageType [3]byte
+	body        []byte
+	chunks      uint32
 }
 
 // channelSecurity is the secure conversation of OPC UA Part 6, 6.7 on one connection: it splits a
@@ -158,11 +161,11 @@ func newChannelSecurity(log zerolog.Logger, policy *securityPolicy, mode readWri
 	if leafKey, ok := localLeaf[0].PublicKey.(*rsa.PublicKey); !ok || !leafKey.Equal(&localKey.PublicKey) {
 		return nil, errors.New("the client certificate is not the one of the private key")
 	}
-	// The supported policies take RSA keys of 2048 to 4096 bits (OPC UA Part 7); a smaller one is
-	// refused rather than used.
-	for _, bits := range []int{remoteKey.N.BitLen(), localKey.N.BitLen()} {
-		if bits < minimumRsaKeyBits {
-			return nil, errors.Errorf("an RSA key of %d bits is too small for security policy %s, which needs at least %d", bits, policy.name, minimumRsaKeyBits)
+	// The supported policies take RSA keys of 2048 to 4096 bits (OPC UA Part 7); a key outside
+	// that range is refused rather than used.
+	for _, key := range []*rsa.PublicKey{remoteKey, &localKey.PublicKey} {
+		if err := checkRsaKeySize(key); err != nil {
+			return nil, errors.Wrapf(err, "security policy %s", policy.name)
 		}
 	}
 	thumbprint := sha1.Sum(localLeaf[0].Raw)
@@ -684,9 +687,13 @@ func (c *channelSecurity) decodeSymmetric(chunk []byte) ([]byte, error) {
 		c.previous = nil
 	}
 	requestId := binary.LittleEndian.Uint32(plain[headerEnd+4:])
+	messageType := [3]byte(plain[:3])
 	piece := plain[headerEnd+sequenceHeaderSize : bodyEnd]
 	switch plain[3] {
 	case 'A':
+		if assembly := c.assemblies[requestId]; assembly != nil && assembly.messageType != messageType {
+			return nil, errors.Errorf("abort chunk message type %q does not match pending message type %q for request %d", messageType[:], assembly.messageType[:], requestId)
+		}
 		// The other side abandoned the message: what came of it is dropped, and the abort,
 		// with its error and reason, goes up as it is.
 		c.dropAssembly(requestId)
@@ -700,8 +707,10 @@ func (c *channelSecurity) decodeSymmetric(chunk []byte) ([]byte, error) {
 		if len(c.assemblies) >= maxPendingMessages {
 			return nil, errors.Errorf("more than %d messages are being received at once", maxPendingMessages)
 		}
-		assembly = &chunkAssembly{}
+		assembly = &chunkAssembly{messageType: messageType}
 		c.assemblies[requestId] = assembly
+	} else if assembly.messageType != messageType {
+		return nil, errors.Errorf("chunk message type %q does not match pending message type %q for request %d", messageType[:], assembly.messageType[:], requestId)
 	}
 	assembly.chunks++
 	if limit := c.limits.maxReceiveChunkCount; limit > 0 && assembly.chunks > limit {

@@ -112,7 +112,6 @@ func TestMessageCodec_sendLogsNoBody(t *testing.T) {
 // The body of a message received stays out of the log at every level: the answer to
 // OpenSecureChannel carries the server nonce the keys of the channel are derived from.
 func TestMessageCodec_receiveLogsNoBody(t *testing.T) {
-	t.Skip("fails until the fix lands: the codec logs the body of every message received at debug level")
 	output := &lockedBuffer{}
 	log := zerolog.New(output).Level(zerolog.TraceLevel)
 	transportInstance := test.NewTransportInstance(test.NewTransport(), options.WithCustomLogger(zerolog.Nop()), test.WithSimulatedLatency(0))
@@ -137,4 +136,33 @@ func TestMessageCodec_receiveLogsNoBody(t *testing.T) {
 	for _, encoded := range []string{string(body), base64.StdEncoding.EncodeToString(body), hex.EncodeToString(body)} {
 		assert.NotContains(t, logged, encoded)
 	}
+}
+
+// CreateSessionResponse and ActivateSessionResponse carry server nonces and the session's
+// authentication token: none of those reach the log, even at trace level.
+func TestSecureChannel_sessionResponsesLogNoSecrets(t *testing.T) {
+	output := &lockedBuffer{}
+	log := zerolog.New(output).Level(zerolog.TraceLevel)
+	transportInstance := test.NewTransportInstance(test.NewTransport(), options.WithCustomLogger(zerolog.Nop()), test.WithSimulatedLatency(0))
+	peer := newOpcuaPeer(t)
+	transportInstance.SetWriteInterceptor(peer.intercept)
+	codec := NewMessageCodec(transportInstance, options.WithCustomLogger(log))
+	t.Cleanup(func() { _ = codec.Disconnect() })
+
+	configuration := createDefaultConfiguration()
+	configuration.Host = "localhost"
+	configuration.Port = peerTestPort
+	configuration.TransportEndpoint = "/milo"
+	configuration.Endpoint = "opc.tcp://localhost:" + peerTestPort + "/milo"
+	driverContext := NewDriverContext(configuration)
+	driverContext.awaitSetupComplete = true
+	connection := NewConnection(codec, configuration, driverContext, NewTagHandler(), map[string][]string{}, options.WithCustomLogger(log))
+
+	require.NoError(t, connection.Connect(t.Context()))
+	require.NoError(t, connection.Close())
+
+	logged := output.String()
+	assert.Contains(t, logged, "looking at message")
+	assert.NotContains(t, logged, "ServerNonce")
+	assert.NotContains(t, logged, "AuthenticationToken")
 }

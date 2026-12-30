@@ -25,6 +25,7 @@ import (
 	"crypto/sha1"
 	"crypto/x509"
 	"encoding/binary"
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func sessionResponse(sessionCertificate, endpointCertificate []byte, policyUri s
 		readWriteModel.NewNodeId(readWriteModel.NewNodeIdTwoByte(0)),
 		readWriteModel.NewNodeId(readWriteModel.NewNodeIdTwoByte(0)),
 		120000,
-		readWriteModel.NewPascalByteString(4, []byte{1, 2, 3, 4}),
+		readWriteModel.NewPascalByteString(int32(len(testServerNonce)), testServerNonce),
 		byteString(sessionCertificate),
 		[]readWriteModel.EndpointDescription{endpoint},
 		nil,
@@ -298,8 +299,8 @@ func TestSecureChannel_getIdentityToken_sendsThePasswordToATrustedCertificate(t 
 	decrypted, err := rsa.DecryptOAEP(sha1.New(), nil, server.key, encrypted, nil)
 	require.NoError(t, err)
 	// The length of password and server nonce, then the password, then the server nonce (Part 4, UserNameIdentityToken).
-	want := binary.LittleEndian.AppendUint32(nil, uint32(len(credentialsTestPassword)+4))
-	want = append(append(want, credentialsTestPassword...), 1, 2, 3, 4)
+	want := binary.LittleEndian.AppendUint32(nil, uint32(len(credentialsTestPassword)+len(testServerNonce)))
+	want = append(append(want, credentialsTestPassword...), testServerNonce...)
 	assert.Equal(t, want, decrypted)
 	assert.Empty(t, logged.String())
 }
@@ -358,7 +359,6 @@ func TestParseFromOptions_acceptsAUsernameWithATrustAnchor(t *testing.T) {
 // policy None the CreateSession certificate arrives unauthenticated, and any certificate the same
 // CA issued for another server would otherwise get the password.
 func TestSecureChannel_getIdentityToken_refusesATrustedCertificateForAnotherHost(t *testing.T) {
-	t.Skip("fails until the fix lands: a trust-store certificate is not checked against the host connected to")
 	ca := newTestCA(t, "ca")
 	other := newTestServer(t, &ca) // names no host at all, and so not 127.0.0.1
 	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
@@ -381,7 +381,6 @@ func TestSecureChannel_getIdentityToken_refusesATrustedCertificateForAnotherHost
 // channel with security policy None, a CreateSession certificate other than the pinned one is not
 // encrypted to, even when the trust store vouches for it.
 func TestSecureChannel_getIdentityToken_keepsThePinnedCertificateNextToATrustStore(t *testing.T) {
-	t.Skip("fails until the fix lands: with tls.trust-store set, server-certificate-file is not checked on a None channel")
 	ca := newTestCA(t, "ca")
 	pinned := newTestServer(t, &ca)
 	other := newTestServer(t, &ca)
@@ -404,4 +403,100 @@ func TestSecureChannel_getIdentityToken_keepsThePinnedCertificateNextToATrustSto
 
 	require.Error(t, err)
 	assert.Nil(t, token)
+}
+
+// The host checked against tls.trust-store is the host the client connected to, not a host the
+// server names in its CreateSession endpoint descriptions (which selectEndpoint reads when
+// discovery is disabled).
+func TestSecureChannel_activateSession_checksConnectedHostNotEndpointHost(t *testing.T) {
+	ca := newTestCA(t, "ca")
+	otherHostCert := newTestServerForHosts(t, &ca, []string{"other.example.com"})
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"username":        {credentialsTestUser},
+		"password":        {credentialsTestPassword},
+		"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)},
+	})
+	require.NoError(t, err)
+
+	nullString := readWriteModel.NewPascalString(nil)
+	serverDesc := readWriteModel.NewApplicationDescription(nullString, nullString,
+		readWriteModel.NewLocalizedText(false, false, nullString, nullString),
+		readWriteModel.ApplicationType_applicationTypeServer, nullString, nullString, nil)
+	endpoint := readWriteModel.NewEndpointDescription(
+		readWriteModel.NewPascalString(new("opc.tcp://other.example.com:"+credentialsTestPort)),
+		serverDesc,
+		byteString(nil),
+		readWriteModel.MessageSecurityMode_messageSecurityModeNone,
+		readWriteModel.NewPascalString(new(securityPolicyNoneUri)),
+		[]readWriteModel.UserTokenPolicy{
+			readWriteModel.NewUserTokenPolicy(readWriteModel.NewPascalString(new("username")), readWriteModel.UserTokenType_userTokenTypeUserName, nullString, nullString, readWriteModel.NewPascalString(new(basic256Sha256Uri))),
+		},
+		nullString,
+		0,
+	)
+	response := readWriteModel.NewCreateSessionResponse(
+		readWriteModel.NewResponseHeader(0, 0, readWriteModel.NewStatusCode(0),
+			readWriteModel.NewDiagnosticInfo(false, false, false, false, false, false, false, nil, nil, nil, nil, nil, nil, nil),
+			nil, NULL_EXTENSION_OBJECT),
+		readWriteModel.NewNodeId(readWriteModel.NewNodeIdTwoByte(0)),
+		readWriteModel.NewNodeId(readWriteModel.NewNodeIdTwoByte(0)),
+		120000,
+		readWriteModel.NewPascalByteString(int32(len(testServerNonce)), testServerNonce),
+		byteString(otherHostCert.certificate.Raw),
+		[]readWriteModel.EndpointDescription{endpoint},
+		nil,
+		readWriteModel.NewSignatureData(nullString, byteString(nil)),
+		0,
+	)
+
+	written, connectErr, _ := activateSession(t, configuration, response)
+
+	require.Error(t, connectErr)
+	assert.Empty(t, written)
+}
+
+// On a secured channel with tls.trust-store, adoptSessionCertificate also checks the leaf
+// certificate against the host connected to.
+func TestSecureChannel_adoptSessionCertificate_checksHostOnEncryptedChannel(t *testing.T) {
+	ca := newTestCA(t, "ca")
+	forOtherHost := newTestServerForHosts(t, &ca, []string{"other.example.com"})
+	forConnectedHost := newTestServerForHosts(t, &ca, nil, net.ParseIP("127.0.0.1"))
+
+	channel := encryptedChannel(zerolog.Nop(), trusting(ca.certificate), forOtherHost.certificate)
+	channel.host = "127.0.0.1"
+	assert.Error(t, channel.adoptSessionCertificate(sessionResponse(forOtherHost.certificate.Raw, forOtherHost.certificate.Raw, basic256Sha256Uri)))
+
+	channel = encryptedChannel(zerolog.Nop(), trusting(ca.certificate), forConnectedHost.certificate)
+	channel.host = "127.0.0.1"
+	assert.NoError(t, channel.adoptSessionCertificate(sessionResponse(forConnectedHost.certificate.Raw, forConnectedHost.certificate.Raw, basic256Sha256Uri)))
+}
+
+// With server-certificate-file configured, a None channel enforces the pin in
+// adoptSessionCertificate: another, missing, or unreadable certificate is refused, and the pinned
+// one is adopted.
+func TestSecureChannel_adoptSessionCertificate_enforcesPinOnNoneChannel(t *testing.T) {
+	ca := newTestCA(t, "ca")
+	pinned := newTestServer(t, &ca)
+	other := newTestServer(t, &ca)
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"server-certificate-file": {writePEM(t, filepath.Join(t.TempDir(), "server.pem"), pinned.certificate)},
+	})
+	require.NoError(t, err)
+
+	for name, presented := range map[string][]byte{
+		"another certificate": other.certificate.Raw,
+		"no certificate":      nil,
+		"unreadable bytes":    {1, 2, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			channel := NewSecureChannel(zerolog.Nop(), NewDriverContext(configuration), configuration)
+			err := channel.adoptSessionCertificate(sessionResponse(presented, nil, securityPolicyNoneUri))
+			require.Error(t, err)
+			assert.Nil(t, channel.encryptionHandler.serverCertificate)
+		})
+	}
+
+	channel := NewSecureChannel(zerolog.Nop(), NewDriverContext(configuration), configuration)
+	require.NoError(t, channel.adoptSessionCertificate(sessionResponse(pinned.certificate.Raw, nil, securityPolicyNoneUri)))
+	assert.Equal(t, pinned.certificate.Raw, channel.encryptionHandler.serverCertificate.Raw)
 }

@@ -27,6 +27,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -90,6 +91,34 @@ func newTestServer(t *testing.T, issuer *testCertificate) testCertificate {
 	return newTestCertificate(t, "server", issuer, false, from, to, x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth)
 }
 
+func newTestServerForHosts(t *testing.T, issuer *testCertificate, dnsNames []string, ipAddresses ...net.IP) testCertificate {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	testSerial = new(big.Int).Add(testSerial, big.NewInt(1))
+	from, to := validNow()
+	template := &x509.Certificate{
+		SerialNumber:          testSerial,
+		Subject:               pkix.Name{CommonName: "server"},
+		DNSNames:              dnsNames,
+		IPAddresses:           ipAddresses,
+		NotBefore:             from,
+		NotAfter:              to,
+		BasicConstraintsValid: true,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+	}
+	parent, signer := template, key
+	if issuer != nil {
+		parent, signer = issuer.certificate, issuer.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
+	require.NoError(t, err)
+	certificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	return testCertificate{certificate: certificate, key: key}
+}
+
 func writePEM(t *testing.T, file string, certificates ...*x509.Certificate) string {
 	t.Helper()
 	var content bytes.Buffer
@@ -113,7 +142,7 @@ func TestCertificateVerifier_trustsACertificateIssuedByATrustedCA(t *testing.T) 
 	server := newTestServer(t, &ca)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)}})
 
-	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate}))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate}, ""))
 }
 
 // The intermediates the server sends along complete the chain; without them it does not reach the CA.
@@ -124,8 +153,8 @@ func TestCertificateVerifier_usesTheIntermediatesTheServerSends(t *testing.T) {
 	server := newTestServer(t, &intermediate)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "root.pem"), root.certificate)}})
 
-	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate, intermediate.certificate}))
-	assert.Error(t, verifier.verify([]*x509.Certificate{server.certificate}))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate, intermediate.certificate}, ""))
+	assert.Error(t, verifier.verify([]*x509.Certificate{server.certificate}, ""))
 }
 
 // OPC UA servers often present a self-signed certificate, trusted by putting it in the trust store.
@@ -133,7 +162,7 @@ func TestCertificateVerifier_trustsASelfSignedCertificateInTheTrustStore(t *test
 	server := newTestServer(t, nil)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "server.pem"), server.certificate)}})
 
-	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate}))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate}, ""))
 }
 
 func TestCertificateVerifier_refusesACertificateOfAnotherCA(t *testing.T) {
@@ -142,7 +171,7 @@ func TestCertificateVerifier_refusesACertificateOfAnotherCA(t *testing.T) {
 	server := newTestServer(t, &other)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), trusted.certificate)}})
 
-	err := verifier.verify([]*x509.Certificate{server.certificate})
+	err := verifier.verify([]*x509.Certificate{server.certificate}, "")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "tls.trust-store")
@@ -154,7 +183,7 @@ func TestCertificateVerifier_refusesASelfSignedCertificateNotInTheTrustStore(t *
 	stranger := newTestServer(t, nil)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)}})
 
-	assert.Error(t, verifier.verify([]*x509.Certificate{stranger.certificate}))
+	assert.Error(t, verifier.verify([]*x509.Certificate{stranger.certificate}, ""))
 }
 
 func TestCertificateVerifier_refusesAnExpiredCertificate(t *testing.T) {
@@ -162,7 +191,7 @@ func TestCertificateVerifier_refusesAnExpiredCertificate(t *testing.T) {
 	expired := newTestCertificate(t, "server", &ca, false, time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour), x509.ExtKeyUsageServerAuth)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)}})
 
-	err := verifier.verify([]*x509.Certificate{expired.certificate})
+	err := verifier.verify([]*x509.Certificate{expired.certificate}, "")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "expired")
@@ -173,7 +202,7 @@ func TestCertificateVerifier_refusesAnExpiredCertificateInTheTrustStore(t *testi
 	expired := newTestCertificate(t, "server", nil, false, time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour), x509.ExtKeyUsageServerAuth)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "server.pem"), expired.certificate)}})
 
-	assert.Error(t, verifier.verify([]*x509.Certificate{expired.certificate}))
+	assert.Error(t, verifier.verify([]*x509.Certificate{expired.certificate}, ""))
 }
 
 // The server question, as plc4j asks it: a certificate only for client authentication is refused.
@@ -183,7 +212,7 @@ func TestCertificateVerifier_refusesACertificateNotMeantForAServer(t *testing.T)
 	clientOnly := newTestCertificate(t, "client", &ca, false, from, to, x509.ExtKeyUsageClientAuth)
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)}})
 
-	assert.Error(t, verifier.verify([]*x509.Certificate{clientOnly.certificate}))
+	assert.Error(t, verifier.verify([]*x509.Certificate{clientOnly.certificate}, ""))
 }
 
 // A directory is read as an OPC UA trusted/certs folder: every certificate file in it, PEM or DER.
@@ -197,8 +226,8 @@ func TestCertificateVerifier_readsATrustStoreDirectory(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(directory, "crl"), 0o700))
 	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {directory}})
 
-	assert.NoError(t, verifier.verify([]*x509.Certificate{newTestServer(t, &pemCA).certificate}))
-	assert.NoError(t, verifier.verify([]*x509.Certificate{newTestServer(t, &derCA).certificate}))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{newTestServer(t, &pemCA).certificate}, ""))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{newTestServer(t, &derCA).certificate}, ""))
 }
 
 func TestCertificateVerifier_pinsTheServerCertificateFile(t *testing.T) {
@@ -208,8 +237,8 @@ func TestCertificateVerifier_pinsTheServerCertificateFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, server.certificate.Raw, 0o600))
 	verifier, configuration := verifierFor(t, map[string][]string{"server-certificate-file": {file}})
 
-	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate}))
-	assert.Error(t, verifier.verify([]*x509.Certificate{other.certificate}))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{server.certificate}, "127.0.0.1"))
+	assert.Error(t, verifier.verify([]*x509.Certificate{other.certificate}, "127.0.0.1"))
 	assert.Equal(t, server.certificate.Raw, configuration.SenderCertificate, "and the channel is opened to it")
 }
 
@@ -217,7 +246,7 @@ func TestCertificateVerifier_refusesAnExpiredPinnedCertificate(t *testing.T) {
 	expired := newTestCertificate(t, "server", nil, false, time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour))
 	verifier, _ := verifierFor(t, map[string][]string{"server-certificate-file": {writePEM(t, filepath.Join(t.TempDir(), "server.pem"), expired.certificate)}})
 
-	err := verifier.verify([]*x509.Certificate{expired.certificate})
+	err := verifier.verify([]*x509.Certificate{expired.certificate}, "")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "expired")
@@ -227,12 +256,12 @@ func TestCertificateVerifier_refusesAnExpiredPinnedCertificate(t *testing.T) {
 func TestCertificateVerifier_trustsNothingWithoutATrustAnchor(t *testing.T) {
 	verifier, _ := verifierFor(t, map[string][]string{})
 
-	err := verifier.verify([]*x509.Certificate{newTestServer(t, nil).certificate})
+	err := verifier.verify([]*x509.Certificate{newTestServer(t, nil).certificate}, "")
 
 	require.ErrorIs(t, err, errNoTrustAnchor)
 	assert.Contains(t, err.Error(), "tls.trust-store")
 	assert.Contains(t, err.Error(), "server-certificate-file")
-	assert.ErrorIs(t, (&Configuration{}).certificateVerifier().verify(nil), errNoTrustAnchor, "nor does a configuration not parsed")
+	assert.ErrorIs(t, (&Configuration{}).certificateVerifier().verify(nil, ""), errNoTrustAnchor, "nor does a configuration not parsed")
 }
 
 // tls.verify=false trusts any certificate, as in plc4j, and says so.
@@ -241,9 +270,52 @@ func TestCertificateVerifier_trustsAnythingWithVerifyFalse(t *testing.T) {
 	configuration, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{"tls.verify": {"false"}})
 	require.NoError(t, err)
 
-	assert.NoError(t, configuration.certificateVerifier().verify([]*x509.Certificate{newTestServer(t, nil).certificate}))
+	assert.NoError(t, configuration.certificateVerifier().verify([]*x509.Certificate{newTestServer(t, nil).certificate}, "127.0.0.1"))
 	assert.Contains(t, logged.String(), `"level":"warn"`)
 	assert.Contains(t, logged.String(), "tls.verify")
+}
+
+// With tls.trust-store, the leaf certificate has to name the host connected to in its subject
+// alternative names (DNS name or IP address); CommonName alone does not match.
+func TestCertificateVerifier_checksHostAgainstSANs(t *testing.T) {
+	ca := newTestCA(t, "ca")
+	verifier, _ := verifierFor(t, map[string][]string{"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)}})
+
+	forHost := newTestServerForHosts(t, &ca, []string{"plc.example.com"}, net.ParseIP("127.0.0.1"), net.ParseIP("::1"))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{forHost.certificate}, "plc.example.com"))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{forHost.certificate}, "127.0.0.1"))
+	assert.NoError(t, verifier.verify([]*x509.Certificate{forHost.certificate}, "::1"))
+	assert.Error(t, verifier.verify([]*x509.Certificate{forHost.certificate}, "other.example.com"))
+	assert.Error(t, verifier.verify([]*x509.Certificate{forHost.certificate}, "127.0.0.2"))
+
+	// A certificate with the host only in CommonName and no SANs is refused.
+	from, to := validNow()
+	cnOnly := newTestCertificate(t, "plc.example.com", &ca, false, from, to, x509.ExtKeyUsageServerAuth)
+	assert.Error(t, verifier.verify([]*x509.Certificate{cnOnly.certificate}, "plc.example.com"))
+}
+
+// With both tls.trust-store and server-certificate-file set, the certificate has to be the pinned
+// one and also validate against the trust store.
+func TestCertificateVerifier_keepsPinAlongsideTrustStore(t *testing.T) {
+	ca := newTestCA(t, "ca")
+	otherCA := newTestCA(t, "other")
+	pinned := newTestServerForHosts(t, &ca, nil, net.ParseIP("127.0.0.1"))
+	sameCAOther := newTestServerForHosts(t, &ca, nil, net.ParseIP("127.0.0.1"))
+	directory := t.TempDir()
+
+	verifier, _ := verifierFor(t, map[string][]string{
+		"tls.trust-store":         {writePEM(t, filepath.Join(directory, "ca.pem"), ca.certificate)},
+		"server-certificate-file": {writePEM(t, filepath.Join(directory, "server.pem"), pinned.certificate)},
+	})
+	assert.NoError(t, verifier.verify([]*x509.Certificate{pinned.certificate}, "127.0.0.1"))
+	assert.Error(t, verifier.verify([]*x509.Certificate{sameCAOther.certificate}, "127.0.0.1"))
+	assert.Error(t, verifier.verify([]*x509.Certificate{pinned.certificate}, "127.0.0.2"))
+
+	untrustedPinVerifier, _ := verifierFor(t, map[string][]string{
+		"tls.trust-store":         {writePEM(t, filepath.Join(directory, "other-ca.pem"), otherCA.certificate)},
+		"server-certificate-file": {writePEM(t, filepath.Join(directory, "server2.pem"), pinned.certificate)},
+	})
+	assert.Error(t, untrustedPinVerifier.verify([]*x509.Certificate{pinned.certificate}, "127.0.0.1"))
 }
 
 func TestCertificateVerifier_refusesATrustStoreTypeItCannotRead(t *testing.T) {

@@ -736,7 +736,6 @@ func TestChannelSecurity_breakOff(t *testing.T) {
 // The chunks of one message have the message type of that message: a CloseSecureChannel chunk
 // and a final service message chunk with the same request id are not put together into one message.
 func TestChannelSecurity_decode_refusesChunksOfAnotherMessageType(t *testing.T) {
-	t.Skip("fails until the fix lands: chunks are collected by request id alone, whatever their message type")
 	client, server := openTestChannels(t, supportedSecurityPolicies[0], modeSign)
 	server.limits.sendBufferSize = 1024
 	next := server.sendSequence
@@ -756,4 +755,71 @@ func TestChannelSecurity_decode_refusesChunksOfAnotherMessageType(t *testing.T) 
 
 	assert.Same(t, errSecurityCheckFailed, err)
 	assert.Nil(t, frame)
+
+	t.Run("MSG followed by CLO final", func(t *testing.T) {
+		client, server := openTestChannels(t, supportedSecurityPolicies[0], modeSign)
+		server.limits.sendBufferSize = 1024
+		next := server.sendSequence
+		msgChunks, err := server.encode(msgFrame("MSG", 4, testBody(2*900)))
+		require.NoError(t, err)
+		require.Len(t, msgChunks, 2)
+		frame, err := client.decode(msgChunks[0])
+		require.NoError(t, err)
+		require.Nil(t, frame)
+
+		server.sendSequence = next + 1
+		closeChunks, err := server.encode(msgFrame("CLO", 4, testBody(10)))
+		require.NoError(t, err)
+		require.Len(t, closeChunks, 1)
+		frame, err = client.decode(closeChunks[0])
+		assert.Same(t, errSecurityCheckFailed, err)
+		assert.Nil(t, frame)
+	})
+
+	t.Run("MSG followed by CLO abort", func(t *testing.T) {
+		policy := supportedSecurityPolicies[0]
+		client, server := openTestChannels(t, policy, modeSign)
+		server.limits.sendBufferSize = 1024
+		next := server.sendSequence
+		msgChunks, err := server.encode(msgFrame("MSG", 5, testBody(2*900)))
+		require.NoError(t, err)
+		require.Len(t, msgChunks, 2)
+		frame, err := client.decode(msgChunks[0])
+		require.NoError(t, err)
+		require.Nil(t, frame)
+
+		server.sendSequence = next + 1
+		closeChunks, err := server.encode(msgFrame("CLO", 5, []byte("abort")))
+		require.NoError(t, err)
+		plain := closeChunks[0][:len(closeChunks[0])-policy.symmetricSignatureSize()]
+		plain[3] = 'A'
+		mac := hmac.New(policy.newHash, server.current.sending.signingKey)
+		mac.Write(plain)
+		frame, err = client.decode(mac.Sum(plain))
+		assert.Same(t, errSecurityCheckFailed, err)
+		assert.Nil(t, frame)
+	})
+}
+
+// An RSA key larger than 4096 bits, the largest the supported policies take (OPC UA Part 7), is
+// refused on either side of a secured channel.
+func TestChannelSecurity_refusesALargeKey(t *testing.T) {
+	pairs, err := testCertificates()
+	require.NoError(t, err)
+	modulus, err := crand.Int(crand.Reader, new(big.Int).Lsh(big.NewInt(1), 8192))
+	require.NoError(t, err)
+	modulus.SetBit(modulus, 8191, 1)
+	modulus.SetBit(modulus, 0, 1)
+	largePublic := &rsa.PublicKey{N: modulus, E: 65537}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(crand.Reader, template, template, largePublic, pairs[0].getKeyPair())
+	require.NoError(t, err)
+	largeCertificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	policy := supportedSecurityPolicies[0]
+
+	_, err = newChannelSecurity(zerolog.Nop(), policy, modeSignAndEncrypt, pairs[0].getKeyPair(), pairs[0].getEncodedChain(), largeCertificate)
+	assert.ErrorContains(t, err, "8192 bits is too large")
+	_, err = newChannelSecurity(zerolog.Nop(), policy, modeSignAndEncrypt, &rsa.PrivateKey{PublicKey: *largePublic}, der, pairs[1].getCertificate())
+	assert.ErrorContains(t, err, "8192 bits is too large")
 }

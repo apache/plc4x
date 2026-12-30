@@ -185,6 +185,22 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go OPC UA: received messages and CreateSession/ActivateSession
+  responses log their type rather than their body, so channel and
+  session nonces and authentication tokens do not reach debug or
+  trace logs.
+- plc4go OPC UA: password encryption and secured channels refuse
+  server or client RSA keys smaller than 2048 bits or larger than
+  4096 bits, and password encryption requires a server nonce of at
+  least 32 bytes.
+- plc4go OPC UA: chunk reassembly refuses a chunk whose message type
+  differs from the first chunk collected for the same request id,
+  ending the channel like other secure-channel check failures.
+- plc4go OPC UA: tls.trust-store also checks that the server's leaf
+  certificate names the host the client connected to (DNS name or IP
+  address in its subject alternative names), and server-certificate-file
+  remains enforced on every channel also when tls.trust-store is set.
+
 - plc4j OPC UA: with two or more subscriptions on one connection,
   the values of one subscription reached the consumers of
   another, under that subscription's tag names, and were
