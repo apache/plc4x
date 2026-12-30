@@ -274,6 +274,14 @@ Incompatible changes
   server-certificate-file is trusted only within its validity
   period, as plc4go and a trust store check it. An expired
   certificate, or one not valid yet, now fails the connection.
+- plc4j OPC UA: a server certificate validated against
+  tls.trust-store now also has to name the host the client
+  connected to in its subject alternative names (a DNS name,
+  with HTTPS wildcard rules, or an IP address when connecting by
+  IP; the common name is not used as a fallback). A certificate
+  that does not name the connected host now fails the connection.
+  When both server-certificate-file and tls.trust-store are
+  configured, both checks now have to pass.
 - plc4go: the executor the request transaction managers share
   no longer starts when the package is imported. It starts with
   the first request and stops once every connection and driver

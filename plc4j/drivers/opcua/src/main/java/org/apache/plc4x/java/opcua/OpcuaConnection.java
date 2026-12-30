@@ -18,7 +18,7 @@
  */
 package org.apache.plc4x.java.opcua;
 
-import static org.apache.plc4x.java.opcua.context.SecureChannel.getX509Certificate;
+import static org.apache.plc4x.java.opcua.context.SecureChannel.getX509CertificateChain;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -223,15 +223,16 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
                         configuration.getSecurityPolicy()));
                 }
 
-                X509Certificate discovered =
-                    getX509Certificate(endpoint.getServerCertificate().getStringValue());
+                List<X509Certificate> discoveredChain =
+                    getX509CertificateChain(endpoint.getServerCertificate().getStringValue());
                 try {
-                    driverContext.getCertificateVerifier().checkCertificateTrusted(discovered);
+                    driverContext.getCertificateVerifier().checkCertificateChainTrusted(
+                        discoveredChain, driverContext.getHost());
                 } catch (CertificateException e) {
                     throw new PlcConnectionException(
                         "The certificate the server presented during discovery is not trusted", e);
                 }
-                configuration.setServerCertificate(discovered);
+                configuration.setServerCertificate(discoveredChain.get(0));
                 // onDiscover() already performed Hello + OpenSecureChannel on this TCP
                 // connection, so the secure channel is open. Reuse it and only establish the
                 // session — a second Hello on the same connection would stall (Hello is a

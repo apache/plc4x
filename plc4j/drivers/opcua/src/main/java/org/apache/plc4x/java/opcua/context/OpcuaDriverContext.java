@@ -23,12 +23,15 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.plc4x.java.api.exceptions.PlcRuntimeException;
 import org.apache.plc4x.java.opcua.config.OpcuaConfiguration;
 import org.apache.plc4x.java.opcua.readwrite.PascalByteString;
 import org.apache.plc4x.java.opcua.security.CertificateVerifier;
+import org.apache.plc4x.java.opcua.security.CompositeCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.PermissiveCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.PinnedCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.RejectingCertificateVerifier;
@@ -118,11 +121,12 @@ public class OpcuaDriverContext {
 
 
     /**
-     * Selects the server-certificate trust strategy, in order of precedence:
+     * Selects the server-certificate trust strategy:
      * <ol>
      *   <li>{@code tls.verify=false} &rarr; trust everything (unsafe, opt-in only);</li>
-     *   <li>a {@code tls.trust-store} &rarr; validate the certificate chain against the trust store;</li>
-     *   <li>a {@code server-certificate-file} &rarr; pin trust to that exact certificate;</li>
+     *   <li>{@code server-certificate-file} and/or {@code tls.trust-store} &rarr; pin trust to that
+     *       exact certificate, validate the certificate chain and connected host against the trust
+     *       store, or require both when both options are set;</li>
      *   <li>otherwise &rarr; fail closed and reject, since no trust anchor is available.</li>
      * </ol>
      * Note that the pinned certificate is read from the configured file only — a
@@ -137,18 +141,25 @@ public class OpcuaDriverContext {
                 + "production.");
             return new PermissiveCertificateVerifier();
         }
-        if (configuration.getTrustStoreFile() != null) {
-            KeyStore trustStore = openKeyStore(configuration.getTrustStoreFile(), configuration.getTrustStoreType(), configuration.getTrustStorePassword());
-            return new TrustStoreCertificateVerifier(trustStore);
-        }
+        List<CertificateVerifier> verifiers = new ArrayList<>(2);
         if (configuration.getServerCertificateFile() != null) {
             LOGGER.info("Pinning OPC UA server certificate trust to {}", configuration.getServerCertificateFile());
-            return new PinnedCertificateVerifier(configuration.getServerCertificate());
+            verifiers.add(new PinnedCertificateVerifier(configuration.getServerCertificate()));
         }
-        LOGGER.warn("No OPC UA trust anchor configured ('tls.trust-store' or 'server-certificate-file'); "
-            + "server certificates will be rejected. Set 'tls.verify=false' to bypass "
-            + "verification for local testing only.");
-        return new RejectingCertificateVerifier();
+        if (configuration.getTrustStoreFile() != null) {
+            KeyStore trustStore = openKeyStore(configuration.getTrustStoreFile(), configuration.getTrustStoreType(), configuration.getTrustStorePassword());
+            verifiers.add(new TrustStoreCertificateVerifier(trustStore));
+        }
+        if (verifiers.isEmpty()) {
+            LOGGER.warn("No OPC UA trust anchor configured ('tls.trust-store' or 'server-certificate-file'); "
+                + "server certificates will be rejected. Set 'tls.verify=false' to bypass "
+                + "verification for local testing only.");
+            return new RejectingCertificateVerifier();
+        }
+        if (verifiers.size() == 1) {
+            return verifiers.get(0);
+        }
+        return new CompositeCertificateVerifier(verifiers);
     }
 
     public String getHost() {

@@ -28,6 +28,17 @@ public interface CertificateVerifier {
     void checkCertificateTrusted(X509Certificate certificate) throws CertificateException;
 
     /**
+     * Checks a single server certificate for a connection to {@code host}.
+     *
+     * <p>The default delegates to {@link #checkCertificateTrusted(X509Certificate)}, which is right
+     * for verifiers that do not check the host name (a pinned certificate, a permissive verifier,
+     * or a rejecting verifier).</p>
+     */
+    default void checkCertificateTrusted(X509Certificate certificate, String host) throws CertificateException {
+        checkCertificateTrusted(certificate);
+    }
+
+    /**
      * Checks a certificate together with the issuers the server sent alongside it.
      *
      * <p>A server certificate is often not signed by an anchor directly but through intermediates,
@@ -42,6 +53,16 @@ public interface CertificateVerifier {
             throw new CertificateException("No certificate to check");
         }
         checkCertificateTrusted(chain.get(0));
+    }
+
+    /**
+     * Checks a certificate chain together with the host the client connected to.
+     */
+    default void checkCertificateChainTrusted(List<X509Certificate> chain, String host) throws CertificateException {
+        if (chain == null || chain.isEmpty()) {
+            throw new CertificateException("No certificate to check");
+        }
+        checkCertificateTrusted(chain.get(0), host);
     }
 
 }

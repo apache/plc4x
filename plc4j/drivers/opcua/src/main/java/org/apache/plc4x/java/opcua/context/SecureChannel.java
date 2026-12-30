@@ -314,7 +314,8 @@ public class SecureChannel {
                         System.arraycopy(temporaryNonce, 0, rawData, certificateLength, 32);
                         X509Certificate remoteCertificate = conversation.getRemoteCertificate();
                         // make sure returned certificate is trusted
-                        driverContext.getCertificateVerifier().checkCertificateTrusted(remoteCertificate);
+                        driverContext.getCertificateVerifier().checkCertificateTrusted(
+                            remoteCertificate, driverContext.getHost());
 
                         Signature signature = signatureAlgorithm.getSignature();
                         signature.initVerify(remoteCertificate.getPublicKey());
@@ -374,7 +375,8 @@ public class SecureChannel {
                 // without them a chain reaching the anchor through intermediates cannot be
                 // validated.
                 try {
-                    driverContext.getCertificateVerifier().checkCertificateChainTrusted(serverChain);
+                    driverContext.getCertificateVerifier().checkCertificateChainTrusted(
+                        serverChain, driverContext.getHost());
                 } catch (CertificateException e) {
                     throw new PlcRuntimeException(
                         "The certificate in the create-session response is not trusted", e);
@@ -969,7 +971,7 @@ public class SecureChannel {
         List<X509Certificate> chain = serverCertificateChain != null
             ? serverCertificateChain : List.of(remoteCertificate);
         try {
-            driverContext.getCertificateVerifier().checkCertificateChainTrusted(chain);
+            driverContext.getCertificateVerifier().checkCertificateChainTrusted(chain, driverContext.getHost());
         } catch (CertificateException e) {
             if (!configuration.isAllowInsecureCredentials()) {
                 throw new PlcRuntimeException("Refusing to send the user credentials: the channel has"

@@ -39,6 +39,10 @@ class PinnedCertificateVerifierTest {
         X509Certificate pinned = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
         PinnedCertificateVerifier verifier = new PinnedCertificateVerifier(pinned);
         assertThatCode(() -> verifier.checkCertificateTrusted(pinned)).doesNotThrowAnyException();
+        // A pinned certificate requires no host check.
+        assertThatCode(() -> verifier.checkCertificateTrusted(pinned, "other.example.com")).doesNotThrowAnyException();
+        assertThatCode(() -> verifier.checkCertificateChainTrusted(List.of(pinned), "other.example.com"))
+            .doesNotThrowAnyException();
     }
 
     @Test
@@ -76,6 +80,11 @@ class PinnedCertificateVerifierTest {
             .isInstanceOf(CertificateException.class)
             .hasMessageContaining("No certificate to check");
         assertThatThrownBy(() -> verifier.checkCertificateChainTrusted(null))
+            .isInstanceOf(CertificateException.class);
+        assertThatThrownBy(() -> verifier.checkCertificateChainTrusted(List.of(), "plc.example.com"))
+            .isInstanceOf(CertificateException.class)
+            .hasMessageContaining("No certificate to check");
+        assertThatThrownBy(() -> verifier.checkCertificateChainTrusted(null, "plc.example.com"))
             .isInstanceOf(CertificateException.class);
     }
 

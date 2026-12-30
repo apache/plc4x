@@ -109,6 +109,15 @@ public class TestCertificateGenerator {
      */
     public static Entry<PrivateKey, X509Certificate> generateSignedBy(int keySize, String dn, long validitySec,
         PrivateKey issuerKey, X509Certificate issuerCertificate) {
+        return generateSignedBy(keySize, dn, validitySec, issuerKey, issuerCertificate, new GeneralName[0]);
+    }
+
+    /**
+     * Generates a certificate signed by the given issuer and carrying the given subject alternative
+     * names (DNS names, IP addresses, URIs).
+     */
+    public static Entry<PrivateKey, X509Certificate> generateSignedBy(int keySize, String dn, long validitySec,
+        PrivateKey issuerKey, X509Certificate issuerCertificate, GeneralName... alternativeNames) {
         try {
             KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
             keyPairGenerator.initialize(keySize, new SecureRandom());
@@ -122,12 +131,15 @@ public class TestCertificateGenerator {
                 new X500Principal(dn),
                 keyPair.getPublic()
             );
+            if (alternativeNames != null && alternativeNames.length > 0) {
+                certGen.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(alternativeNames));
+            }
             X509CertificateHolder cert = certGen.build(new JcaContentSignerBuilder("SHA256withRSA")
                 .build(issuerKey));
 
             X509Certificate certificate = new JcaX509CertificateConverter().getCertificate(cert);
             return Map.entry(keyPair.getPrivate(), certificate);
-        } catch (CertificateException | NoSuchAlgorithmException | OperatorCreationException e) {
+        } catch (CertificateException | CertIOException | NoSuchAlgorithmException | OperatorCreationException e) {
             throw new RuntimeException("Could not initialize test - certificate generation failed", e);
         }
     }

@@ -19,6 +19,7 @@
 package org.apache.plc4x.java.opcua.security;
 
 import org.apache.plc4x.java.opcua.TestCertificateGenerator;
+import org.bouncycastle.asn1.x509.GeneralName;
 import org.junit.jupiter.api.Test;
 
 import java.security.KeyStore;
@@ -36,8 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /**
  * The certificate being judged here belongs to the server we are talking to, and it usually arrives
  * with the issuers that vouch for it. Judging the leaf on its own turns away a chain that is
- * perfectly trustworthy, and asking the client-side question of a server certificate answers about
- * the wrong extended key usage.
+ * perfectly trustworthy, asking the client-side question of a server certificate answers about the
+ * wrong extended key usage, and trusting any leaf signed by the CA accepts a certificate issued for
+ * another server unless the leaf names the host the client connected to.
  */
 class TrustStoreCertificateVerifierTest {
 
@@ -55,13 +57,16 @@ class TrustStoreCertificateVerifierTest {
         Entry<PrivateKey, X509Certificate> root =
             TestCertificateGenerator.generateCa(2048, "CN=Test Root", 3600, null, null);
         Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generateSignedBy(
-            2048, "CN=Test Server", 3600, root.getKey(), root.getValue());
+            2048, "CN=Test Server", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "plc.example.com"));
 
         TrustStoreCertificateVerifier verifier =
             new TrustStoreCertificateVerifier(storeContaining(root.getValue()));
 
         assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(
-            Collections.singletonList(server.getValue())));
+            Collections.singletonList(server.getValue()), "plc.example.com"));
+        assertDoesNotThrow(() -> verifier.checkCertificateTrusted(
+            server.getValue(), "PLC.EXAMPLE.COM"));
     }
 
     /**
@@ -75,14 +80,15 @@ class TrustStoreCertificateVerifierTest {
         Entry<PrivateKey, X509Certificate> intermediate = TestCertificateGenerator.generateCa(
             2048, "CN=Test Intermediate", 3600, root.getKey(), root.getValue());
         Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generateSignedBy(
-            2048, "CN=Test Server", 3600, intermediate.getKey(), intermediate.getValue());
+            2048, "CN=Test Server", 3600, intermediate.getKey(), intermediate.getValue(),
+            new GeneralName(GeneralName.dNSName, "plc.example.com"));
 
         TrustStoreCertificateVerifier verifier =
             new TrustStoreCertificateVerifier(storeContaining(root.getValue()));
 
         List<X509Certificate> chain =
             Arrays.asList(server.getValue(), intermediate.getValue());
-        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(chain),
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(chain, "plc.example.com"),
             "a three-level chain the server presented in full must validate");
     }
 
@@ -93,13 +99,14 @@ class TrustStoreCertificateVerifierTest {
         Entry<PrivateKey, X509Certificate> theirRoot =
             TestCertificateGenerator.generateCa(2048, "CN=Somebody Else", 3600, null, null);
         Entry<PrivateKey, X509Certificate> theirServer = TestCertificateGenerator.generateSignedBy(
-            2048, "CN=Their Server", 3600, theirRoot.getKey(), theirRoot.getValue());
+            2048, "CN=Their Server", 3600, theirRoot.getKey(), theirRoot.getValue(),
+            new GeneralName(GeneralName.dNSName, "plc.example.com"));
 
         TrustStoreCertificateVerifier verifier =
             new TrustStoreCertificateVerifier(storeContaining(ourRoot.getValue()));
 
         assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
-            Collections.singletonList(theirServer.getValue())));
+            Collections.singletonList(theirServer.getValue()), "plc.example.com"));
     }
 
     @Test
@@ -110,8 +117,109 @@ class TrustStoreCertificateVerifierTest {
             new TrustStoreCertificateVerifier(storeContaining(root.getValue()));
 
         assertThrows(CertificateException.class,
-            () -> verifier.checkCertificateChainTrusted(Collections.emptyList()));
+            () -> verifier.checkCertificateChainTrusted(Collections.emptyList(), "plc.example.com"));
         assertThrows(CertificateException.class,
-            () -> verifier.checkCertificateChainTrusted(null));
+            () -> verifier.checkCertificateChainTrusted(null, "plc.example.com"));
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateTrusted(null, "plc.example.com"));
+    }
+
+    @Test
+    void refusesACertificateWhoseAlternativeNamesDoNotContainTheHost() throws Exception {
+        Entry<PrivateKey, X509Certificate> root =
+            TestCertificateGenerator.generateCa(2048, "CN=Test Root", 3600, null, null);
+        Entry<PrivateKey, X509Certificate> otherHost = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=other.example.com", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "other.example.com"));
+        Entry<PrivateKey, X509Certificate> commonNameOnly = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=plc.example.com", 3600, root.getKey(), root.getValue());
+
+        TrustStoreCertificateVerifier verifier =
+            new TrustStoreCertificateVerifier(storeContaining(root.getValue()));
+
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(otherHost.getValue()), "plc.example.com"));
+        // Common Name is not used as a fallback when no matching SAN is present.
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(commonNameOnly.getValue()), "plc.example.com"));
+        // Without a host to check against, the verifier fails closed.
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(otherHost.getValue())));
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(otherHost.getValue()), ""));
+    }
+
+    @Test
+    void acceptsACertificateNamingTheConnectedIpAddress() throws Exception {
+        Entry<PrivateKey, X509Certificate> root =
+            TestCertificateGenerator.generateCa(2048, "CN=Test Root", 3600, null, null);
+        Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Test Server", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.iPAddress, "192.0.2.10"),
+            new GeneralName(GeneralName.iPAddress, "2001:db8::1"));
+        Entry<PrivateKey, X509Certificate> dnsOnlyIp = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Test Server", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "192.0.2.10"));
+
+        TrustStoreCertificateVerifier verifier =
+            new TrustStoreCertificateVerifier(storeContaining(root.getValue()));
+
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "192.0.2.10"));
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "2001:db8::1"));
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "[2001:db8::1]"));
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "2001:db8::1%eth0"));
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(
+            List.of(server.getValue()), "2001:0db8:0000:0000:0000:0000:0000:0001"));
+
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "192.0.2.11"));
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "2001:db8::2"));
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "[not:an:ip]"));
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "[192.0.2.10]"));
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateChainTrusted(List.of(server.getValue()), "192.0.02.10"));
+        // An IP host matches only an iPAddress SAN, not a dNSName SAN.
+        assertThrows(CertificateException.class,
+            () -> verifier.checkCertificateChainTrusted(List.of(dnsOnlyIp.getValue()), "192.0.2.10"));
+    }
+
+    @Test
+    void appliesHttpsWildcardRulesToDnsNames() throws Exception {
+        Entry<PrivateKey, X509Certificate> root =
+            TestCertificateGenerator.generateCa(2048, "CN=Test Root", 3600, null, null);
+        Entry<PrivateKey, X509Certificate> wildcard = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Test Server", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "*.example.com"));
+        Entry<PrivateKey, X509Certificate> invalidWildcards = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Test Server", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "*.com"),
+            new GeneralName(GeneralName.dNSName, "*"),
+            new GeneralName(GeneralName.dNSName, "f*.example.com"),
+            new GeneralName(GeneralName.dNSName, "plc.*.example.com"),
+            new GeneralName(GeneralName.dNSName, "*.*.example.com"));
+
+        TrustStoreCertificateVerifier verifier =
+            new TrustStoreCertificateVerifier(storeContaining(root.getValue()));
+
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(
+            List.of(wildcard.getValue()), "plc.example.com"));
+        assertDoesNotThrow(() -> verifier.checkCertificateChainTrusted(
+            List.of(wildcard.getValue()), "PLC.example.com."));
+
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(wildcard.getValue()), "a.b.example.com"));
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(wildcard.getValue()), "example.com"));
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(invalidWildcards.getValue()), "example.com"));
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(invalidWildcards.getValue()), "foo.example.com"));
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(invalidWildcards.getValue()), "plc.sub.example.com"));
+        assertThrows(CertificateException.class, () -> verifier.checkCertificateChainTrusted(
+            List.of(invalidWildcards.getValue()), "a.b.example.com"));
     }
 }

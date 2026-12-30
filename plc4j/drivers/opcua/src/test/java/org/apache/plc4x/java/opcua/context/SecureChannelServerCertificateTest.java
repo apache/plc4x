@@ -77,6 +77,7 @@ import org.apache.plc4x.java.opcua.security.CertificateVerifier;
 import org.apache.plc4x.java.opcua.security.PinnedCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.RejectingCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.SecurityPolicy;
+import org.apache.plc4x.java.opcua.security.TrustStoreCertificateVerifier;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.junit.jupiter.api.BeforeEach;
@@ -446,7 +447,7 @@ class SecureChannelServerCertificateTest {
         channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server),
             tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
 
-        verify(verifier, Mockito.times(1)).checkCertificateChainTrusted(List.of(server));
+        verify(verifier, Mockito.times(1)).checkCertificateChainTrusted(List.of(server), "localhost");
         sentActivateSessionRequest();
     }
 
@@ -612,6 +613,117 @@ class SecureChannelServerCertificateTest {
 
         assertEquals(2, SecureChannel.certificateIdentityMismatches(certificate, List.of("localhost"),
             "urn:example:server").size());
+    }
+
+    /**
+     * With tls.trust-store, the host checked against the server certificate is the one from the
+     * connection string, not a host advertised in a server-supplied endpoint description.
+     */
+    @Test
+    void trustStoreChecksConnectionStringHostAndNotServerSuppliedEndpointHost() throws Exception {
+        Entry<PrivateKey, X509Certificate> root =
+            TestCertificateGenerator.generateCa(2048, "CN=Test Root", 3600, null, null);
+        Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=advertised.example.com", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "advertised.example.com"));
+
+        when(driverContext.getHost()).thenReturn("10.0.0.5");
+        when(driverContext.getEndpoint()).thenReturn("opc.tcp://10.0.0.5:4840");
+        when(driverContext.getCertificateVerifier()).thenReturn(trustStoreVerifier(root.getValue()));
+
+        // Protected channel: even when endpoint-host matches the server-supplied endpoint URL,
+        // the certificate is checked against the connected host (10.0.0.5).
+        OpcuaConfiguration protectedConfig = new ConfigurationFactory().createConfiguration(
+            OpcuaConfiguration.class,
+            "security-policy=Basic256Sha256&endpoint-host=advertised.example.com");
+        when(conversation.getSecurityPolicy()).thenReturn(SecurityPolicy.Basic256Sha256);
+        CertificateKeyPair keyPair = Mockito.mock(CertificateKeyPair.class);
+        when(keyPair.getEncodedCertificateChain()).thenReturn(new byte[]{1, 2, 3});
+        when(driverContext.getCertificateKeyPair()).thenReturn(keyPair);
+        when(driverContext.getThumbprint()).thenReturn(new PascalByteString(0, new byte[0]));
+        remoteCertificate.set(server.getValue());
+
+        SecureChannel protectedChannel = new SecureChannel(conversation, driverContext, protectedConfig, null);
+        assertThrows(PlcRuntimeException.class, () -> protectedChannel.onConnectActivateSessionRequest(
+            createSessionResponseForUrl("opc.tcp://advertised.example.com:4840",
+                SecurityPolicy.Basic256Sha256, MessageSecurityMode.messageSecurityModeSignAndEncrypt,
+                encoded(server.getValue()),
+                tokenPolicy(UserTokenType.userTokenTypeAnonymous, SecurityPolicy.NONE))));
+        assertNothingSent();
+
+        // Unprotected channel encrypting credentials: refuses a certificate whose SAN matches only
+        // the server-supplied endpoint URL rather than the connected host.
+        OpcuaConfiguration noneConfig = new ConfigurationFactory().createConfiguration(
+            OpcuaConfiguration.class,
+            "security-policy=NONE&endpoint-host=advertised.example.com");
+        when(conversation.getSecurityPolicy()).thenReturn(SecurityPolicy.NONE);
+        remoteCertificate.set(null);
+
+        SecureChannel noneChannel = new SecureChannel(conversation, driverContext, noneConfig,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+        assertThrows(PlcRuntimeException.class, () -> noneChannel.onConnectActivateSessionRequest(
+            createSessionResponseForUrl("opc.tcp://advertised.example.com:4840",
+                SecurityPolicy.NONE, MessageSecurityMode.messageSecurityModeNone,
+                encoded(server.getValue()),
+                tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256))));
+        verify(conversation, never()).encryptPassword(any(), any());
+        assertNothingSent();
+    }
+
+    @Test
+    void trustStoreAcceptsCertificateNamingConnectedDnsNameOrIpAddress() throws Exception {
+        Entry<PrivateKey, X509Certificate> root =
+            TestCertificateGenerator.generateCa(2048, "CN=Test Root", 3600, null, null);
+        Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Test Server", 3600, root.getKey(), root.getValue(),
+            new GeneralName(GeneralName.dNSName, "plc.example.com"),
+            new GeneralName(GeneralName.iPAddress, "10.0.0.5"));
+        when(driverContext.getCertificateVerifier()).thenReturn(trustStoreVerifier(root.getValue()));
+
+        when(driverContext.getHost()).thenReturn("plc.example.com");
+        when(driverContext.getEndpoint()).thenReturn("opc.tcp://plc.example.com:4840");
+        SecureChannel dnsChannel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+        dnsChannel.onConnectActivateSessionRequest(createSessionResponseForUrl("opc.tcp://plc.example.com:4840",
+            SecurityPolicy.NONE, MessageSecurityMode.messageSecurityModeNone, encoded(server.getValue()),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
+        assertEquals("secret", decryptedPassword(sentUsernameToken(), server.getKey()));
+
+        Mockito.clearInvocations(conversation);
+        when(driverContext.getHost()).thenReturn("10.0.0.5");
+        when(driverContext.getEndpoint()).thenReturn("opc.tcp://10.0.0.5:4840");
+        SecureChannel ipChannel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+        ipChannel.onConnectActivateSessionRequest(createSessionResponseForUrl("opc.tcp://10.0.0.5:4840",
+            SecurityPolicy.NONE, MessageSecurityMode.messageSecurityModeNone, encoded(server.getValue()),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
+        assertEquals("secret", decryptedPassword(sentUsernameToken(), server.getKey()));
+    }
+
+    private static TrustStoreCertificateVerifier trustStoreVerifier(X509Certificate anchor) throws Exception {
+        KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
+        trustStore.load(null, null);
+        trustStore.setCertificateEntry("anchor", anchor);
+        return new TrustStoreCertificateVerifier(trustStore);
+    }
+
+    private static CreateSessionResponse createSessionResponseForUrl(String endpointUrl,
+                                                                     SecurityPolicy policy,
+                                                                     MessageSecurityMode mode,
+                                                                     PascalByteString serverCertificate,
+                                                                     UserTokenPolicy... userTokenPolicies) {
+        EndpointDescription endpoint = new EndpointDescription(
+            new PascalString(endpointUrl),
+            Mockito.mock(ApplicationDescription.class),
+            serverCertificate,
+            mode,
+            new PascalString(policy.getSecurityPolicyUri()),
+            List.of(userTokenPolicies),
+            NULL_STRING,
+            (short) 0);
+        return new CreateSessionResponse(null, null, null, 0d,
+            new PascalByteString(SERVER_NONCE.length, SERVER_NONCE), serverCertificate,
+            List.of(endpoint), List.of(), null, 0L);
     }
 
     /**

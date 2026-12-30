@@ -26,11 +26,27 @@ import java.util.stream.Stream;
 
 import static org.apache.plc4x.java.opcua.context.OpcuaDriverContext.INET_ADDRESS_PATTERN;
 import static org.apache.plc4x.java.opcua.context.OpcuaDriverContext.URI_PATTERN;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.util.List;
+import java.util.Map.Entry;
+import org.apache.plc4x.java.opcua.TestCertificateGenerator;
 import org.apache.plc4x.java.opcua.config.OpcuaConfiguration;
+import org.apache.plc4x.java.opcua.security.CertificateVerifier;
 import org.apache.plc4x.java.opcua.security.SecurityPolicy;
+import org.bouncycastle.asn1.x509.GeneralName;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OpcuaDriverContextTest {
 
@@ -94,6 +110,60 @@ class OpcuaDriverContextTest {
         Field f = target.getClass().getDeclaredField(name);
         f.setAccessible(true);
         f.set(target, value);
+    }
+
+    @Test
+    void keepsPinnedCertificateAlongsideTrustStore(@TempDir Path tempDir) throws Exception {
+        Entry<PrivateKey, X509Certificate> ca =
+            TestCertificateGenerator.generateCa(2048, "CN=Trusted CA", 3600, null, null);
+        Entry<PrivateKey, X509Certificate> otherCa =
+            TestCertificateGenerator.generateCa(2048, "CN=Other CA", 3600, null, null);
+        X509Certificate pinned = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Server 1", 3600, ca.getKey(), ca.getValue(),
+            new GeneralName(GeneralName.iPAddress, "127.0.0.1")).getValue();
+        X509Certificate sameCaOther = TestCertificateGenerator.generateSignedBy(
+            2048, "CN=Server 2", 3600, ca.getKey(), ca.getValue(),
+            new GeneralName(GeneralName.iPAddress, "127.0.0.1")).getValue();
+
+        Path trustStoreFile = writeTrustStore(tempDir.resolve("trust.p12"), ca.getValue());
+        Path otherTrustStoreFile = writeTrustStore(tempDir.resolve("other-trust.p12"), otherCa.getValue());
+        Path pinnedFile = tempDir.resolve("server.der");
+        Files.write(pinnedFile, pinned.getEncoded());
+
+        CertificateVerifier bothVerifier = verifierFor(trustStoreFile, pinnedFile);
+        assertThatCode(() -> bothVerifier.checkCertificateChainTrusted(List.of(pinned), "127.0.0.1"))
+            .doesNotThrowAnyException();
+        assertThatThrownBy(() -> bothVerifier.checkCertificateChainTrusted(List.of(sameCaOther), "127.0.0.1"))
+            .isInstanceOf(CertificateException.class);
+        assertThatThrownBy(() -> bothVerifier.checkCertificateChainTrusted(List.of(pinned), "127.0.0.2"))
+            .isInstanceOf(CertificateException.class);
+
+        CertificateVerifier untrustedPinVerifier = verifierFor(otherTrustStoreFile, pinnedFile);
+        assertThatThrownBy(() -> untrustedPinVerifier.checkCertificateChainTrusted(List.of(pinned), "127.0.0.1"))
+            .isInstanceOf(CertificateException.class);
+    }
+
+    private static Path writeTrustStore(Path path, X509Certificate anchor) throws Exception {
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        store.load(null, "changeit".toCharArray());
+        store.setCertificateEntry("anchor", anchor);
+        try (OutputStream out = new FileOutputStream(path.toFile())) {
+            store.store(out, "changeit".toCharArray());
+        }
+        return path;
+    }
+
+    private static CertificateVerifier verifierFor(Path trustStoreFile, Path serverCertificateFile) throws Exception {
+        OpcuaConfiguration cfg = new OpcuaConfiguration();
+        setField(cfg, "verifyServerCertificate", true);
+        setField(cfg, "generatedKeySize", 2048);
+        setField(cfg, "trustStoreFile", trustStoreFile.toAbsolutePath().toString());
+        setField(cfg, "trustStoreType", "pkcs12");
+        setField(cfg, "trustStorePassword", "changeit");
+        setField(cfg, "serverCertificateFile", serverCertificateFile.toAbsolutePath().toString());
+        OpcuaDriverContext ctx = new OpcuaDriverContext();
+        ctx.openKeyStore(cfg);
+        return ctx.getCertificateVerifier();
     }
 
 
