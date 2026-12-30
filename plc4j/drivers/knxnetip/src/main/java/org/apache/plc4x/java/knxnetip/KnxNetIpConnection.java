@@ -124,7 +124,9 @@ import org.apache.plc4x.java.utils.auditlog.api.AuditLogEventType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -293,10 +295,11 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
         // The UDP transport exposes its bound local socket address via the
         // TransportInstance — that's the endpoint the gateway will use as
         // the data endpoint for replies, so we need to give it back to the
-        // gateway in the HPAI fields.
-        InetSocketAddress localAddress = resolveLocalAddress();
-        this.localIPAddress = new IPAddress(localAddress.getAddress().getAddress());
-        this.localPort = localAddress.getPort();
+        // gateway in the HPAI fields. In NAT mode they name 0.0.0.0:0 instead.
+        boolean natMode = getConfiguration().isNatMode();
+        InetSocketAddress clientEndpoint = clientEndpoint(natMode, natMode ? null : resolveLocalAddress());
+        this.localIPAddress = new IPAddress(clientEndpoint.getAddress().getAddress());
+        this.localPort = clientEndpoint.getPort();
 
         try {
             doHandshake().get(getConfiguration().getRequestTimeout() * 3L, TimeUnit.MILLISECONDS);
@@ -318,6 +321,24 @@ public class KnxNetIpConnection extends ConnectionBase<KnxNetIpConfiguration> {
                     gatewayName, communicationChannelId));
         }
         fireConnectionStateChanged(ConnectionStateChangeType.CONNECTED, null);
+    }
+
+    /**
+     * The endpoint the client names in the HPAI fields of its search, connect, connection-state and disconnect
+     * requests. In NAT mode (KNXnet/IP core, NAT mode of the HPAI) that is 0.0.0.0:0, which tells the gateway to
+     * answer to the address and port a request came from, as a client behind a NAT router needs; else it is the
+     * local address of the UDP socket.
+     */
+    static InetSocketAddress clientEndpoint(boolean natMode, InetSocketAddress localAddress) {
+        if (!natMode) {
+            return localAddress;
+        }
+        try {
+            return new InetSocketAddress(InetAddress.getByAddress(new byte[4]), 0);
+        } catch (UnknownHostException e) {
+            // Only thrown for an address of the wrong length.
+            throw new IllegalStateException(e);
+        }
     }
 
     private InetSocketAddress resolveLocalAddress() throws PlcConnectionException {

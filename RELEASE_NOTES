@@ -181,6 +181,12 @@ New Features
   cannot read a holding register as BOOL yet), and tls-psk is not
   available.
 
+- plc4j KNXnet/IP: the nat-mode connection option, which plc4go
+  already has: with nat-mode=true the search, connect,
+  connection-state and disconnect requests name 0.0.0.0:0 as the
+  client's endpoint, so a gateway behind a NAT router answers to
+  the address and port the requests came from.
+
 Incompatible changes
 --------------------
 

@@ -36,10 +36,12 @@ import org.apache.plc4x.java.knxnetip.readwrite.Status;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpQuery;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpTag;
 import org.apache.plc4x.java.knxnetip.tag.KnxNetIpTagHandler;
+import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.io.File;
+import java.net.InetSocketAddress;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -155,6 +157,23 @@ class KnxNetIpUnitsTest {
         assertThatThrownBy(() -> KnxNetIpConnection.tunnelConnectionTypeOf("bus"))
             .isInstanceOf(PlcRuntimeException.class)
             .hasMessageContaining("bus");
+    }
+
+    @Test
+    void natModeIsOffUnlessTheConnectionStringSwitchesItOn() {
+        assertThat(new ConfigurationFactory().createConfiguration(KnxNetIpConfiguration.class, "").isNatMode())
+            .isFalse();
+        assertThat(new ConfigurationFactory().createConfiguration(KnxNetIpConfiguration.class, "nat-mode=true")
+            .isNatMode()).isTrue();
+    }
+
+    @Test
+    void inNatModeTheClientEndpointIsTheNullEndpoint() {
+        InetSocketAddress local = new InetSocketAddress("192.168.1.10", 50123);
+        assertThat(KnxNetIpConnection.clientEndpoint(false, local)).isSameAs(local);
+        InetSocketAddress nat = KnxNetIpConnection.clientEndpoint(true, local);
+        assertThat(nat.getAddress().getAddress()).containsExactly(0, 0, 0, 0);
+        assertThat(nat.getPort()).isZero();
     }
 
     @Test

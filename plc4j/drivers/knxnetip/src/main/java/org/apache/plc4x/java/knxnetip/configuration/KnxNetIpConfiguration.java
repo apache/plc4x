@@ -23,6 +23,8 @@ import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Secret;
 import org.apache.plc4x.java.spi.config.annotations.Description;
+import org.apache.plc4x.java.spi.config.annotations.Since;
+import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.StringDefaultValue;
 import org.apache.plc4x.java.spi.config.exceptions.ConfigurationException;
@@ -66,6 +68,12 @@ public class KnxNetIpConfiguration implements Configuration {
     @IntDefaultValue(10_000)
     @Description("Maximum time (in milliseconds) to wait for a reply during the KNXnet/IP search, connect and tunnelling exchanges.")
     public int requestTimeout = 10_000;
+
+    @ConfigurationParameter("nat-mode")
+    @BooleanDefaultValue(false)
+    @Description("Use the NAT mode of KNXnet/IP: the requests name 0.0.0.0:0 as the client's endpoint, so the gateway answers to the address and port they came from instead of the client's local address. Needed when a NAT router sits between the client and the gateway.")
+    @Since("1.1.0")
+    public boolean natMode;
 
     public File getKnxprojFile() {
         return knxprojFile;
@@ -112,12 +120,21 @@ public class KnxNetIpConfiguration implements Configuration {
         this.requestTimeout = requestTimeout;
     }
 
+    public boolean isNatMode() {
+        return natMode;
+    }
+
+    public void setNatMode(boolean natMode) {
+        this.natMode = natMode;
+    }
+
     @Override
     public String toString() {
         return "KnxNetIpConfiguration{" +
             "knxprojFile=" + knxprojFile +
             ", groupAddressNumLevels=" + groupAddressNumLevels +
             ", connectionType='" + connectionType + '\'' +
+            ", natMode=" + natMode +
             '}';
     }
 
