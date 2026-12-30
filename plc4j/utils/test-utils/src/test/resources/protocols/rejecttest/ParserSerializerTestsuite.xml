@@ -63,4 +63,14 @@
     <root-type>Probe</root-type>
   </rejected-testcase>
 
+  <rejected-testcase>
+    <name>Wrong parser arguments</name>
+    <description>Refused input, but the parser is never called: Probe takes no parser arguments.</description>
+    <raw>01</raw>
+    <root-type>Probe</root-type>
+    <parser-arguments>
+      <response>true</response>
+    </parser-arguments>
+  </rejected-testcase>
+
 </test:testsuite>

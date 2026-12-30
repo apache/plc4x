@@ -67,4 +67,21 @@
     </parser-arguments>
   </rejected-testcase>
 
+  <rejected-testcase>
+    <name>Unknown root type</name>
+    <description>Refused input, but the parser is never called: there is no such root type.</description>
+    <raw>01</raw>
+    <root-type>NoSuchType</root-type>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>Argument that does not convert</name>
+    <description>Refused input, but the parser is never called: the argument is no boolean.</description>
+    <raw>01</raw>
+    <root-type>Probe</root-type>
+    <parser-arguments>
+      <response>maybe</response>
+    </parser-arguments>
+  </rejected-testcase>
+
 </test:testsuite>

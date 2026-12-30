@@ -187,6 +187,12 @@ public class ParserTruncationTestsuiteRunner extends XmlTestsuiteLoader {
                 return new ParserSerializerTestsuiteException(String.format(
                     "%s (%s) must be rejected, but parsed into %s", testcase.getName(), ENCODE_HEX(raw), message));
             } catch (BufferException e) {
+                // Only an error from the parser itself counts: the resolver throws a BufferException of its
+                // own before calling the parser (wrong number or type of parser-arguments).
+                if (!(e.getCause() instanceof InvocationTargetException)) {
+                    return new ParserSerializerTestsuiteException(String.format(
+                        "%s could not be handed to the parser: %s", testcase.getName(), e.getMessage()), e);
+                }
                 Throwable cause = parseFailureCause(e);
                 if (cause instanceof BufferException) {
                     LOGGER.info("{} was rejected: {}", testcase.getName(), cause.getMessage());

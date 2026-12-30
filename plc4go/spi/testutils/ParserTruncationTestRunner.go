@@ -22,6 +22,8 @@ package testutils
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,12 +143,26 @@ func (p *ParserSerializerTestsuite) parseRejected(testcase ParserSerializerTestc
 			return nil, errors.Errorf("%s (%x) must be rejected with an error, but panicked: %v", testcase.name, rawInput, result.recovered)
 		case result.err == nil:
 			return nil, errors.Errorf("%s (%x) must be rejected, but parsed into %v", testcase.name, rawInput, result.message)
+		case notFromTheParser(result.err):
+			return nil, errors.Wrapf(result.err, "%s could not be handed to the parser", testcase.name)
 		default:
 			return result.err, nil
 		}
 	case <-timer.C:
 		return nil, errors.Errorf("%s (%x) was neither parsed nor rejected within %s", testcase.name, rawInput, timeout)
 	}
+}
+
+// notFromTheParser tells the errors of a protocol's ParserHelper itself apart from those of the parser it
+// calls: an unknown root type, or a parser argument that does not convert to the parameter's type. A
+// rejected testcase that ends with one of them has a mistake in its root-type or parser-arguments and
+// never reached the parser, so it proves nothing.
+func notFromTheParser(err error) bool {
+	if strings.HasPrefix(err.Error(), "Unsupported type ") {
+		return true
+	}
+	var numError *strconv.NumError
+	return errors.As(err, &numError) && err.Error() == "Error parsing: "+numError.Error()
 }
 
 func (p *ParserSerializerTestsuite) newReadBuffer(rawInput []byte) utils.ReadBuffer {

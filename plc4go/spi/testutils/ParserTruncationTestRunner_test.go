@@ -38,8 +38,18 @@ type probeParser struct {
 	arguments []string
 }
 
-func (p *probeParser) Parse(_ string, arguments []string, readBuffer utils.ReadBuffer) (any, error) {
+func (p *probeParser) Parse(typeName string, arguments []string, readBuffer utils.ReadBuffer) (any, error) {
 	p.arguments = arguments
+	// Like a generated ParserHelper: an unknown root type and an argument that does not convert are
+	// refused before parsing.
+	if typeName != "Probe" {
+		return nil, errors.Errorf("Unsupported type %s", typeName)
+	}
+	if len(arguments) == 1 {
+		if _, err := utils.StrToBool(arguments[0]); err != nil {
+			return nil, errors.Wrap(err, "Error parsing")
+		}
+	}
 	behaviour, err := readBuffer.ReadUint8("behaviour", 8)
 	if err != nil {
 		return nil, err
@@ -84,7 +94,7 @@ func TestParseParserSerializerTestSuite_KeepsRejectedTestcasesApart(t *testing.T
 	testsuite, _ := parseRejectedTestsuite(t)
 	require.Len(t, testsuite.testcases, 1)
 	assert.Equal(t, "Parses", testsuite.testcases[0].name)
-	assert.Len(t, testsuite.rejectedTestcases, 5)
+	assert.Len(t, testsuite.rejectedTestcases, 7)
 	for _, testcase := range testsuite.rejectedTestcases {
 		assert.Empty(t, testcase.referenceXml, testcase.name)
 	}
@@ -125,6 +135,27 @@ func TestParseRejected_PassesTheParserArguments(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, parser.arguments)
 }
 
+func TestParseRejected_UnknownRootTypeFails(t *testing.T) {
+	testsuite, _ := parseRejectedTestsuite(t)
+	_, failure := testsuite.parseRejected(rejectedTestcase(t, testsuite, "Unknown root type"), time.Second)
+	require.Error(t, failure)
+	assert.Contains(t, failure.Error(), "could not be handed to the parser: Unsupported type NoSuchType")
+}
+
+func TestParseRejected_ParserArgumentThatDoesNotConvertFails(t *testing.T) {
+	testsuite, _ := parseRejectedTestsuite(t)
+	_, failure := testsuite.parseRejected(rejectedTestcase(t, testsuite, "Argument that does not convert"), time.Second)
+	require.Error(t, failure)
+	assert.Contains(t, failure.Error(), "could not be handed to the parser: Error parsing")
+}
+
+func TestNotFromTheParser_KeepsAParserErrorThatWrapsAConversion(t *testing.T) {
+	// A parser that converts text from the message wraps the conversion error further; that is a rejection.
+	_, convErr := utils.StrToBool("maybe")
+	assert.False(t, notFromTheParser(errors.Wrap(errors.Wrap(convErr, "Error parsing"), "Error parsing 'value' field")))
+	assert.True(t, notFromTheParser(errors.Wrap(convErr, "Error parsing")))
+}
+
 func TestParseRejected_RawInputThatIsNotHex(t *testing.T) {
 	testsuite, _ := parseRejectedTestsuite(t)
 	_, failure := testsuite.parseRejected(ParserSerializerTestcase{name: "not hex", rawInputText: "zz"}, time.Second)
@@ -136,5 +167,5 @@ func TestRunParserTruncationTestsuite_RunsTheRejectedTestcases(t *testing.T) {
 	// The cases that must fail are skipped here; the ones above show that they do.
 	parser := &probeParser{release: make(chan struct{})}
 	defer close(parser.release)
-	RunParserTruncationTestsuite(t, rejectedTestsuite, parser, WithSkippedTestCases("Parsed", "Panics", "Hangs"))
+	RunParserTruncationTestsuite(t, rejectedTestsuite, parser, WithSkippedTestCases("Parsed", "Panics", "Hangs", "Unknown root type", "Argument that does not convert"))
 }

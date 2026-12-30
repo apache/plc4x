@@ -71,7 +71,15 @@ class RejectedTestcaseRunnerTest {
 
     @Test
     void everyRejectedTestcaseBecomesATest() throws Exception {
-        assertEquals(5, rejectedTests(new Runner()).size());
+        assertEquals(6, rejectedTests(new Runner()).size());
+    }
+
+    @Test
+    void anInputThatNeverReachesTheParserFails() throws Exception {
+        // The resolver refuses the parser arguments with a BufferException of its own; that is no rejection.
+        Throwable failure = outcome("Wrong parser arguments");
+        assertInstanceOf(ParserSerializerTestsuiteException.class, failure);
+        assertTrue(failure.getMessage().contains("could not be handed to the parser"), failure.getMessage());
     }
 
     @Test
