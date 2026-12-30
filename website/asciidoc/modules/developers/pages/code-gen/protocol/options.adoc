@@ -19,8 +19,8 @@
 
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
 what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
-`eip.options`; S7 its Java and Go code from `s7.options`; the other protocols and languages still declare their
-options by hand. This page describes
+`eip.options`; S7 its Java and Go code from `s7.options`, and ADS from `ads.options`; the other protocols and
+languages still declare their options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -337,7 +337,19 @@ Modbus keeps its packages `...modbus.tcp.config`, `...rtu.config` and `...ascii.
 The option `configurationClassNames` names a driver's configuration class where it is not `<Code>Configuration`:
 EtherNet/IP keeps `EIPConfiguration`, which its drivers `eip` and `logix` share. Drivers that name the same class in
 the same package share it; it is generated once, and the generation fails when it would come out differently for one
-of them (an `override`, a deviation, another language list):
+of them (an `override`, a deviation, another language list). Two more options keep the API of a hand-written class
+that had more than its options:
+
+* `configurationSuperclasses` names, by driver code, a hand-written class the generated configuration class extends.
+  It holds what the specification cannot say. ADS: `AdsConfigurationBase` with `amsNetIdOf`, its converter and the
+  deprecated `getTimeoutRequest()`, an alias of the generated `getRequestTimeout()`; they are reached through
+  `AdsConfiguration` as before.
+* `configurationValueTypes` and `configurationConverters` give a `string` option (without values or default) a Java
+  type and the `ConfigurationParameterConverter` that turns its text into it, both by option name; the field gets
+  `@ParameterConverter`. ADS: `target-ams-net-id` and `source-ams-net-id` are `AmsNetId` objects, and the docs table
+  keeps showing them as `STRUCT`.
+
+The generated classes are:
 
 * `<Code>Configuration implements Configuration` (`ModbusTcpConfiguration`): one field per option in file
   order, with the annotations the hand-written classes had (`@ConfigurationParameter`, `@Description` with the
@@ -631,10 +643,15 @@ enforce ranges yet)
 | |both ignore |`big-endian` on `logix`: both drivers always speak little-endian there
 
 |ADS |aliases in Go |`sourceAmsNetId`, `sourceAmsPort`, `targetAmsNetId`, `targetAmsPort`, `requestTimeoutMs`,
-`loadSymbolAndDataTypeTables` (old camel-case names)
-| |only Go |`traceEnabled`, read by the connection, not the configuration
-| |behaves differently |`load-symbol-and-data-type-tables`: Go also accepts `1`, `t`, `0`, `f`
-| |type |`source-ams-net-id`, `target-ams-net-id`: Java converts them with an `AmsNetId` converter; see <<open>>
+`loadSymbolAndDataTypeTables` (old camel-case names, which PLC4J never read): kept by hand in `Configuration.go`
+with a deprecation warning, the camel-case one winning when both are given, as before
+| |only Go |`traceEnabled`, read by the connection, not the configuration (as in every PLC4Go driver)
+| |type |`source-ams-net-id`, `target-ams-net-id`: a `string` in the specification; each language parses it by
+hand (six numbers from 0 to 255; PLC4J's pattern allows one to three digits per octet, PLC4Go any number of digits,
+so `0001` is accepted only by PLC4Go)
+| |ranges |`target-ams-port`, `source-ams-port` (0..65535), `max-data-type-table-depth` (1..65535),
+`request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J takes it (the generated Java does not enforce
+ranges yet)
 |===
 
 Runtime-only options at the transport level (Java's `tcp.no-delay`, `tcp.keep-alive`, buffer sizes, local
@@ -653,9 +670,11 @@ Decided for the pilot (Modbus, Java and Go):
   Then the Go clamping of `max-*-per-request` can give way to `range '1..2000'`/`'1..125'` everywhere.
 . *Java package of the generated configuration: kept.* The generated classes keep the packages and names of the
   hand-written ones (option `configurationPackages`), so no class moves.
-. *Custom value types (ADS `AmsNetId`, Profinet's device and GSD converters): planned.* A type `custom NAME`,
-  parsed by a hand-written helper per language as `[manual]` fields are in the mspec (`StaticHelper`), added when
-  ADS is migrated.
+. *Custom value types (ADS `AmsNetId`, Profinet's device and GSD converters): no new type.* ADS declares its net
+  ids as `string`: the value is text in every language, and each language parses it by hand. Java keeps its
+  `AmsNetId` field through the generator options `configurationValueTypes` and `configurationConverters`, so the
+  format and the other generators needed no change. A `custom NAME` type, with a hand-written parser per language,
+  is still possible should a protocol need the value parsed by generated code.
 
 Later, not part of the pilot:
 
@@ -663,9 +682,9 @@ Later, not part of the pilot:
   `code-generation`) and add a column per language; until then the Java generator writes deviations into the
   description.
 . *Options under a prefix and old spellings.* OPC UA needs a group of options under a prefix that is not a
-  transport (`encoding.*`), ADS the old camel-case names Go still accepts (EtherNet/IP translates its four by hand
-  until then; S7's options under its transport's prefix need no grammar, see <<transport-block>>). Each is added
-  to the format, the parser and both generators by the protocol that is migrated with
+  transport (`encoding.*`), ADS the old camel-case names Go still accepts (EtherNet/IP translates its four and ADS
+  its six by hand until then; S7's options under its transport's prefix need no grammar, see <<transport-block>>).
+  Each is added to the format, the parser and both generators by the protocol that is migrated with
   it, so the format never describes what no generator does.
 . *Transport specifications.* The same format, one file per transport (`tcp.options`, `serial.options`), once
   two protocols are migrated; until then transports keep their Java configuration classes and Go its
