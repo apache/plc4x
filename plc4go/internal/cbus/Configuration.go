@@ -85,9 +85,12 @@ func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configur
 	parsed, err := ParseCBusOptions(reader)
 	if err != nil {
 		// The generated parser stops at the value it refuses; the declared options after it were not
-		// read, and reporting them as not known on top of the refusal would be wrong.
+		// read, and reporting them as not known on top of the refusal would be wrong. An option plc4go
+		// does not have is still reported.
 		for _, declaration := range CBusOptionsDeclarations {
-			reader.Ignore(declaration.Name)
+			if declaration.NotHere == "" {
+				reader.Ignore(declaration.Name)
+			}
 		}
 		return Configuration{}, err
 	}

@@ -147,6 +147,17 @@ func TestParseFromOptions_aRefusedValueDoesNotMakeBuildingKeyUnknown(t *testing.
 	assert.NotContains(t, logged.String(), "traceEnabled")
 }
 
+// An option plc4go does not have is reported after a refused value too.
+func TestParseFromOptions_aRefusedValueStillReportsAnOptionPlc4goDoesNotHave(t *testing.T) {
+	var logged bytes.Buffer
+	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"group-address-num-levels": {"7"},
+		"knxproj-file-path":        {"/tmp/x.knxproj"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, logged.String(), "knxproj-file-path")
+}
+
 // buildingKey is the spelling plc4go read before knxnetip.options declared building-key. It still works,
 // with a warning that names building-key and does not show the key.
 func TestParseFromOptions_legacyBuildingKeySpelling(t *testing.T) {
