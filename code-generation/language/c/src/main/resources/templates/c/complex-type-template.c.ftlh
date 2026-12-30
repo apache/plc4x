@@ -175,6 +175,7 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
     uint8_t _${arrayField.name}Length = ${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)};
     uint8_t ${arrayField.name}EndPos = plc4c_spi_read_get_pos(readBuffer) + _${arrayField.name}Length;
     while(plc4c_spi_read_get_pos(readBuffer) < ${arrayField.name}EndPos) {
+      uint32_t _${arrayField.name}PosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
                 <#-- Inizialize a local variable with the simple type (Intentionally keeping the java-style names so they can be used in expressions) -->
 <#if elementTypeReference.isSimpleTypeReference()>
     <#assign simpleTypeReference = elementTypeReference.asSimpleTypeReference().orElseThrow()>
@@ -194,12 +195,17 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
       }
       plc4c_utils_list_insert_head_value(${arrayField.name}, _value);
 </#if>
-                <#-- After parsing, update the current position, but only if it's needed -->
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _${arrayField.name}PosBefore) {
+        return PARSE_ERROR;
+      }
     }
             <#-- A terminated array keeps on reading data as long as the termination expression evaluates to false -->
             <#elseif arrayField.isTerminatedArrayField()>
     // Terminated array
     while(!((bool) (${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)}))) {
+      uint32_t _${arrayField.name}PosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
             <#-- Inizialize a local variable with the simple type (Intentionally keeping the java-style names so they can be used in expressions) -->
 <#if elementTypeReference.isSimpleTypeReference()>
     <#assign simpleTypeReference = elementTypeReference.asSimpleTypeReference().orElseThrow()>
@@ -219,7 +225,11 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
       }
       plc4c_utils_list_insert_head_value(${arrayField.name}, _value);
 </#if>
-              <#-- After parsing, update the current position, but only if it's needed -->
+      // The termination looks at the data from the current position on: an element that did not
+      // move it forward would leave the termination unanswered forever.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _${arrayField.name}PosBefore) {
+        return PARSE_ERROR;
+      }
     }
             </#if>
   }

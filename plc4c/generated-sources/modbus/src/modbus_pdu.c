@@ -832,12 +832,18 @@ if( ( errorFlag == false ) && ( functionFlag == 0x14 ) && ( response == false ) 
     uint8_t _itemsLength = byteCount;
     uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_read_file_record_request_items = items;
@@ -864,12 +870,18 @@ if( ( errorFlag == false ) && ( functionFlag == 0x14 ) && ( response == true ) )
     uint8_t _itemsLength = byteCount;
     uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_read_file_record_response_items = items;
@@ -896,12 +908,18 @@ if( ( errorFlag == false ) && ( functionFlag == 0x15 ) && ( response == false ) 
     uint8_t _itemsLength = byteCount;
     uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_write_file_record_request_items = items;
@@ -928,12 +946,18 @@ if( ( errorFlag == false ) && ( functionFlag == 0x15 ) && ( response == true ) )
     uint8_t _itemsLength = byteCount;
     uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
+      uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item* _value = NULL;
       _res = plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item_parse(ctx, readBuffer, (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(items, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _itemsPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->modbus_pdu_write_file_record_response_items = items;

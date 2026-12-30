@@ -728,11 +728,34 @@ void test_plc4c_spi_read_string(void) {
     // Read the only part of a long (having to fill up 1s)
 }
 
+void test_plc4c_spi_read_get_pos_in_bits(void) {
+  uint8_t data[] = {0xA5, 0x5A};
+  plc4c_spi_read_buffer* read_buffer;
+  plc4c_spi_read_buffer_create(data, 2, &read_buffer);
+  bool bit;
+  uint8_t value;
+
+  TEST_ASSERT_EQUAL_UINT32(0, plc4c_spi_read_get_pos_in_bits(read_buffer));
+  // A read smaller than a byte moves the position in bits, not the one in bytes: an
+  // array element made of bit fields advances only the former.
+  plc4c_spi_read_bit(read_buffer, &bit);
+  TEST_ASSERT_EQUAL_UINT32(0, plc4c_spi_read_get_pos(read_buffer));
+  TEST_ASSERT_EQUAL_UINT32(1, plc4c_spi_read_get_pos_in_bits(read_buffer));
+  plc4c_spi_read_unsigned_byte(read_buffer, 7, &value);
+  TEST_ASSERT_EQUAL_UINT32(8, plc4c_spi_read_get_pos_in_bits(read_buffer));
+  plc4c_spi_read_unsigned_byte(read_buffer, 3, &value);
+  TEST_ASSERT_EQUAL_UINT32(1, plc4c_spi_read_get_pos(read_buffer));
+  TEST_ASSERT_EQUAL_UINT32(11, plc4c_spi_read_get_pos_in_bits(read_buffer));
+
+  plc4c_spi_read_buffer_destroy(read_buffer);
+}
+
 void test_plc4c_spi_read_buffer(void) {
   printf("Test being run in %s\n\n", (plc4c_is_bigendian() ? "Big Endian" : "Little Endian"));
 
   test_plc4c_spi_read_buffer_create();
   test_plc4c_spi_read_get_total_bytes();
+  test_plc4c_spi_read_get_pos_in_bits();
   test_plc4c_spi_read_has_more();
   test_plc4c_spi_read_get_bytes();
   test_plc4c_spi_read_peek_byte();

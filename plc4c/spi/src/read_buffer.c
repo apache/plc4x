@@ -260,6 +260,10 @@ uint32_t plc4c_spi_read_get_pos(plc4c_spi_read_buffer* buf) {
   return buf->curPosByte;
 }
 
+uint32_t plc4c_spi_read_get_pos_in_bits(plc4c_spi_read_buffer* buf) {
+  return ((uint32_t) buf->curPosByte) * 8 + buf->curPosBit;
+}
+
 uint32_t plc4c_spi_read_get_total_bytes(plc4c_spi_read_buffer* buf) {
   return buf->length;
 }

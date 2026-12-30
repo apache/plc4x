@@ -253,12 +253,18 @@ if( tpduCode == 0x70 ) { /* COTPPacketTpduError */
     uint8_t _parametersLength = (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos));
     uint8_t parametersEndPos = plc4c_spi_read_get_pos(readBuffer) + _parametersLength;
     while(plc4c_spi_read_get_pos(readBuffer) < parametersEndPos) {
+      uint32_t _parametersPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_s7_read_write_cotp_parameter* _value = NULL;
       _res = plc4c_s7_read_write_cotp_parameter_parse(ctx, readBuffer, (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos)), (void*) &_value);
       if(_res != OK) {
         return _res;
       }
       plc4c_utils_list_insert_head_value(parameters, _value);
+      // Only the position ends this array: an element that did not move it forward would be read
+      // again and again.
+      if(plc4c_spi_read_get_pos_in_bits(readBuffer) <= _parametersPosBefore) {
+        return PARSE_ERROR;
+      }
     }
   }
   (*_message)->parameters = parameters;

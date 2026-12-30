@@ -41,6 +41,10 @@ void plc4c_spi_read_buffer_destroy(plc4c_spi_read_buffer* buffer);
 
 uint32_t plc4c_spi_read_get_pos(plc4c_spi_read_buffer* buf);
 
+// The read position in bits; plc4c_spi_read_get_pos counts whole bytes only. Generated array
+// parsers compare it before and after each element to fail on one that read nothing.
+uint32_t plc4c_spi_read_get_pos_in_bits(plc4c_spi_read_buffer* buf);
+
 uint32_t plc4c_spi_read_get_total_bytes(plc4c_spi_read_buffer* buf);
 
 bool plc4c_spi_read_has_more(plc4c_spi_read_buffer* buf, uint16_t num_bits);

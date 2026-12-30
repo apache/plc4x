@@ -53,6 +53,12 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4c: an array whose end is given by a length in bytes (the
+  Modbus file record items, the S7 COTP parameters) or by a
+  termination condition was read until that end was reached, so
+  an element that read nothing was read again and again. Such an
+  element now ends the parse with PARSE_ERROR.
+
 - plc4net: an array whose end is given by a length in bytes
   (the Modbus file record items, the S7 COTP parameters) was read
   until the position reached that end, so an element that read
