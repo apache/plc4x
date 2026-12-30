@@ -103,8 +103,15 @@ func (m *Connection) executeSymbolicAddressQuery(query SymbolicPlcQuery, interce
 // browse returns. Any other query is the address of one symbol or of one member of a symbol, and
 // selects that. Either way each result carries its members, recursively, as children.
 func (m *Connection) filterSymbols(filterExpression string) []apiModel.PlcBrowseItem {
+	budget := &browseBudget{left: maxBrowseCost}
+	defer func() {
+		if budget.exhausted {
+			m.log.Warn().Str("query", filterExpression).Int("limitBytes", maxBrowseCost).
+				Msg("The browse result lists only the first members: browse a symbol or a member to list the rest")
+		}
+	}()
 	if filterExpression == "" || strings.ContainsAny(filterExpression, "*?") {
-		return m.matchSymbols(filterExpression)
+		return m.matchSymbols(filterExpression, budget)
 	}
 	addressSegments := strings.Split(filterExpression, ".")
 
@@ -150,12 +157,12 @@ func (m *Connection) filterSymbols(filterExpression string) []apiModel.PlcBrowse
 		dataType = childDataType
 	}
 	return []apiModel.PlcBrowseItem{
-		m.browseItem(address, address, typeName, dataType, symbol.GetGroup(), offset, !symbol.GetFlagReadOnly(), comment, 0),
+		m.browseItem(address, address, typeName, dataType, symbol.GetGroup(), offset, !symbol.GetFlagReadOnly(), comment, 0, budget),
 	}
 }
 
 // matchSymbols lists the symbols whose names match a pattern, in name order.
-func (m *Connection) matchSymbols(pattern string) []apiModel.PlcBrowseItem {
+func (m *Connection) matchSymbols(pattern string, budget *browseBudget) []apiModel.PlcBrowseItem {
 	if pattern == "" {
 		pattern = "*"
 	}
@@ -194,9 +201,28 @@ func (m *Connection) matchSymbols(pattern string) []apiModel.PlcBrowseItem {
 			continue
 		}
 		items = append(items, m.browseItem(symbol.GetName(), symbol.GetName(), symbol.GetDataTypeName(), dataType, symbol.GetGroup(),
-			symbol.GetOffset(), !symbol.GetFlagReadOnly(), symbol.GetComment(), 0))
+			symbol.GetOffset(), !symbol.GetFlagReadOnly(), symbol.GetComment(), 0, budget))
 	}
 	return items
+}
+
+// The members a browse query lists come from the data type table the device uploads, where a type
+// may hold several members of the next type, level after level: without a bound the result grows
+// exponentially with the depth even though no type contains itself, and each member's address
+// repeats the names above it, which may be 64 KiB each. So listing a member costs its address plus
+// browseCostPerMember (a listed member takes about 860 bytes besides its address), and one query
+// lists members for at most maxBrowseCost: about half a million members with short names, more than
+// the largest programs declare in all their symbols together. The symbols themselves are always
+// listed.
+const (
+	browseCostPerMember = 1024
+	maxBrowseCost       = 512 << 20
+)
+
+// browseBudget is what is left of a browse query's cost, and whether it ran out.
+type browseBudget struct {
+	left      int
+	exhausted bool
 }
 
 // browseItem describes a symbol or a member at the given address, under the type name the device
@@ -205,8 +231,8 @@ func (m *Connection) matchSymbols(pattern string) []apiModel.PlcBrowseItem {
 // and size in bytes), so it can also be read by direct address.
 //
 // The members of an array's elements are not listed: they are only addressed through an element,
-// and the data type name says what the elements are.
-func (m *Connection) browseItem(address string, name string, typeName string, dataType driverModel.AdsDataTypeTableEntry, indexGroup uint32, indexOffset uint32, writable bool, comment string, depth uint16) apiModel.PlcBrowseItem {
+// and the data type name says what the elements are. Members beyond the budget are left out.
+func (m *Connection) browseItem(address string, name string, typeName string, dataType driverModel.AdsDataTypeTableEntry, indexGroup uint32, indexOffset uint32, writable bool, comment string, depth uint16, budget *browseBudget) apiModel.PlcBrowseItem {
 	var arrayInfo []apiModel.ArrayInfo
 	for _, ai := range dataType.GetArrayInfo() {
 		arrayInfo = append(arrayInfo, &spiModel.DefaultArrayInfo{
@@ -228,8 +254,15 @@ func (m *Connection) browseItem(address string, name string, typeName string, da
 				m.log.Debug().Str("member", child.GetMainName()).Str("dataType", child.GetSecondaryName()).Msg("Couldn't find the data type of the member")
 				continue
 			}
-			children[child.GetMainName()] = m.browseItem(address+"."+child.GetMainName(), child.GetMainName(), child.GetSecondaryName(), childDataType,
-				indexGroup, indexOffset+child.GetOffset(), writable, child.GetComment(), depth+1)
+			childAddress := address + "." + child.GetMainName()
+			cost := browseCostPerMember + len(childAddress)
+			if cost > budget.left {
+				budget.exhausted = true
+				break
+			}
+			budget.left -= cost
+			children[child.GetMainName()] = m.browseItem(childAddress, child.GetMainName(), child.GetSecondaryName(), childDataType,
+				indexGroup, indexOffset+child.GetOffset(), writable, child.GetComment(), depth+1, budget)
 		}
 	}
 	options := map[string]apiValues.PlcValue{

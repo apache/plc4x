@@ -72,6 +72,15 @@ Bug Fixes
   was not recognised, because upper-casing it gave a dotted
   capital I. Type names are now folded independent of the
   locale.
+- plc4go ADS: browsing a data type table in which each type
+  holds several members of the next one listed every path
+  through it, a number that grows exponentially with the depth,
+  and ran out of memory; long member names, repeated in every
+  address below them, did the same with fewer members. A browse
+  query now lists members for at most an estimated 512 MiB
+  (1 KiB per member plus its address: about half a million
+  members with short names) across its symbols, logs a warning
+  when it stops there, and still lists every symbol.
 - plc4go ADS: a data type table from the device in which a
   struct contains itself, directly or through other types, made
   reading or subscribing a value of that type recurse until the
