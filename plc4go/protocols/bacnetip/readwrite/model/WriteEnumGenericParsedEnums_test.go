@@ -32,7 +32,6 @@ import (
 // default branch. String() of every message carrying one (rendered in the driver's debug and trace logs, and by
 // the value decoder) and serializing it panic.
 func TestWriteEnumGeneric_writesEveryEnumReadEnumGenericReads(t *testing.T) {
-	t.Skip("fails until the fix lands: WriteEnumGeneric lacks seven enums ReadEnumGeneric parses and panics on them")
 	for _, value := range []any{
 		BACnetAccessRuleLocationSpecifier(0),
 		BACnetAccessRuleTimeRangeSpecifier(0),

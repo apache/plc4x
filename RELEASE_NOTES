@@ -1802,6 +1802,12 @@ Bug Fixes
   by its identifier only (no object type) made the parser panic. It
   is parsed now.
 
+- plc4go BACnet/IP: printing or serializing a message that carries an
+  access rule location or time range specifier, a text message
+  priority, an enrollment summary filter, a router entry status or a
+  security response code panicked. They are written like every other
+  enumerated value now.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

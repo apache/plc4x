@@ -684,6 +684,20 @@ func WriteEnumGeneric(ctx context.Context, writeBuffer utils.WriteBuffer, value 
 		valueValue = uint32(v)
 	case BACnetAccumulatorRecordAccumulatorStatus: // <<-- private enum is always defined
 		valueValue = uint32(v)
+	case BACnetAccessRuleLocationSpecifier: // <<-- private enum is always defined
+		valueValue = uint32(v)
+	case BACnetAccessRuleTimeRangeSpecifier: // <<-- private enum is always defined
+		valueValue = uint32(v)
+	case BACnetConfirmedServiceRequestConfirmedTextMessageMessagePriority: // <<-- private enum is always defined
+		valueValue = uint32(v)
+	case BACnetConfirmedServiceRequestGetEnrollmentSummaryAcknowledgementFilter: // <<-- private enum is always defined
+		valueValue = uint32(v)
+	case BACnetConfirmedServiceRequestGetEnrollmentSummaryEventStateFilter: // <<-- private enum is always defined
+		valueValue = uint32(v)
+	case BACnetRouterEntryStatus: // <<-- private enum is always defined
+		valueValue = uint32(v)
+	case SecurityResponseCode: // <<-- private enum is always defined
+		valueValue = uint32(v)
 	default:
 		panic(fmt.Sprintf("doesn't work yet... implement manually support for %T", value))
 	}
