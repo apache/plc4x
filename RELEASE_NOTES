@@ -133,6 +133,14 @@ New Features
 Incompatible changes
 --------------------
 
+- plc4py UMAS: the unit identifier is read from unit-identifier
+  and defaults to 0, as in plc4j and plc4go (it was read from
+  unit_identifier and defaulted to 1). unit_identifier is still
+  accepted, with a deprecation warning. A connection that set
+  neither now talks to unit 0. Options the driver does not read
+  are reported with a warning, and a value that does not fit a
+  byte is refused.
+
 - plc4py Modbus: the driver registers under the protocol code
   modbus-tcp, as in plc4j and plc4go (modbus-tcp://host or
   modbus-tcp:tcp://host). The code modbus it used before still

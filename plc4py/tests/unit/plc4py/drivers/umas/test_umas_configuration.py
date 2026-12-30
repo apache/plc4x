@@ -16,6 +16,10 @@
 # specific language governing permissions and limitations
 # under the License.
 #
+import logging
+
+import pytest
+
 from plc4py.drivers.umas.UmasConfiguration import UmasConfiguration
 
 
@@ -23,7 +27,8 @@ def test_a_url_without_a_port_uses_the_umas_tcp_default_port():
     configuration = UmasConfiguration("umas://127.0.0.1")
     assert configuration.port == 502
     assert configuration.transport == "tcp"
-    assert configuration.unit_identifier == 1
+    # plc4j's @IntDefaultValue(0) and plc4go's defaultUnitIdentifier
+    assert configuration.unit_identifier == 0
 
 
 def test_a_url_with_a_port_keeps_it():
@@ -31,6 +36,41 @@ def test_a_url_with_a_port_keeps_it():
 
 
 def test_the_unit_identifier_is_read_from_the_url():
-    configuration = UmasConfiguration("umas://127.0.0.1?unit_identifier=3")
+    configuration = UmasConfiguration("umas://127.0.0.1?unit-identifier=3")
     assert configuration.port == 502
     assert configuration.unit_identifier == 3
+
+
+def test_the_old_name_of_the_unit_identifier_still_works_with_a_warning(caplog):
+    with caplog.at_level(logging.WARNING):
+        configuration = UmasConfiguration("umas://127.0.0.1?unit_identifier=3")
+    assert configuration.unit_identifier == 3
+    assert (
+        "Connection string option 'unit_identifier' is deprecated, use 'unit-identifier'"
+        in caplog.text
+    )
+
+
+@pytest.mark.parametrize("value", ["256", "-1", "x"])
+def test_a_unit_identifier_that_does_not_fit_a_byte_is_refused(value):
+    with pytest.raises(ValueError, match="unit-identifier"):
+        UmasConfiguration(f"umas://127.0.0.1?unit-identifier={value}")
+
+
+def test_an_unknown_option_is_reported_and_ignored(caplog):
+    with caplog.at_level(logging.WARNING):
+        UmasConfiguration("umas://127.0.0.1?unit-id=3&request-timeout-ms=100")
+    assert (
+        "Connection string option 'unit-id' is not known to the umas driver and is ignored"
+        in caplog.text
+    )
+    assert "request-timeout-ms" not in caplog.text
+
+
+def test_a_repeated_option_is_reported_and_the_first_value_is_used(caplog):
+    with caplog.at_level(logging.WARNING):
+        configuration = UmasConfiguration(
+            "umas://127.0.0.1?unit-identifier=3&unit-identifier=4"
+        )
+    assert configuration.unit_identifier == 3
+    assert "Option 'unit-identifier' must be unique" in caplog.text
