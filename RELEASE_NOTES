@@ -72,6 +72,16 @@ Bug Fixes
   was not recognised, because upper-casing it gave a dotted
   capital I. Type names are now folded independent of the
   locale.
+- plc4go ADS: a data type table from the device in which a
+  struct contains itself, directly or through other types, made
+  reading or subscribing a value of that type recurse until the
+  stack overflowed, which ended the process. An array dimension
+  of elements that occupy no bytes, or members that overlap at
+  one offset, made the decoder loop up to 2^32 times and run out
+  of memory, as did members that overlap and are strings. Such a
+  value is now an error: a value may nest at most 1024 levels,
+  at most 1024 of its values may occupy no bytes, and decoding
+  it may take an estimated 3 KiB of memory per byte of data.
 - plc4j PROFINET (profinet and profinet-ng): a GSDML file that
   used an attribute or element of a newer GSDML version in its
   ProfileBody, SystemDefinedSubmoduleList, Input, Output or
