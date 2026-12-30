@@ -1,0 +1,42 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// Connection options of the IEC 60870-5-104 driver.
+// Format: website/asciidoc/modules/developers/pages/code-gen/protocol/options.adoc
+//
+// The driver only subscribes: after the two handshake round trips (test frame, start of data transfer) the
+// station sends on its own, and the driver acknowledges what it received.
+
+// The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
+// PLC4Py have no IEC 60870-5-104 driver.
+[languages plc4j plc4go]
+
+[options iec-60870-5-104 default-transport tcp
+    [option 'request-timeout-ms' duration default '4000' range '1..'
+        doc 'Maximum time (in milliseconds) to wait for the test-frame and start-data-transfer handshake replies during connection setup.'
+    ]
+    // 'w' in the standard, which recommends 8 (two thirds of the default k of 12). The receive sequence number
+    // is 15 bits wide, so the window ends at 32767.
+    [option 'ack-threshold' int default '8' range '1..32767'
+        doc 'Acknowledgement window (''w'' in IEC 60870-5-104): the number of I-format frames received before an S-format acknowledgement is sent. 1 to 32767.'
+    ]
+
+    // IEC 60870-5-104 is registered with IANA on TCP/2404 (defaultPort in iec-60870-5-104.mspec).
+    [transport tcp port '2404']
+]
