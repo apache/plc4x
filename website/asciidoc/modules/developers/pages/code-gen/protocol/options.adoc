@@ -19,8 +19,9 @@
 
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
 what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
-`eip.options`; S7 its Java and Go code from `s7.options`, ADS from `ads.options`, and KNXnet/IP (`knxnet-ip`) from
-`knxnetip.options`; the other protocols and languages still declare their options by hand. This page describes
+`eip.options`; S7 its Java, Go and C# code, and what PLC4C has of it, from `s7.options`, ADS from `ads.options`,
+and KNXnet/IP (`knxnet-ip`) from `knxnetip.options`; the other protocols and languages still declare their options
+by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -283,14 +284,14 @@ declare" is checked by tests, and the generated code is made the only way in:
   declared `not-in plc4py`, when a hand-written file of the driver reads an option by name, and when a transport
   declared `not-in plc4py` is not refused with its reason. The digest check is what Java and Go get from
   regenerating in CI; PLC4Py's build does not regenerate.
-* *C#*: CI regenerates `ModbusOptions.cs` (`generate_protocol_models.py --check`, run by the
-  `check-generated-code` profile of `plc4net/pom.xml`), and the driver's tests
-  (`plc4net/test/modbus-test/ModbusOptionsParityTests.cs`) fail when the checked-in file is not what the generator
+* *C#*: CI regenerates `ModbusOptions.cs` and `S7Options.cs` (`generate_protocol_models.py --check`, run by the
+  `check-generated-code` profile of `plc4net/pom.xml`), and the drivers' tests
+  (`plc4net/test/modbus-test/ModbusOptionsParityTests.cs`, `plc4net/test/s7-test/S7OptionsParityTests.cs`) fail when the checked-in file is not what the generator
   makes of the specification (also its SHA-256), when the generated parser does not read exactly the options
   declared for PLC4Net, when a hand-written file of the driver names a declared option, when a connection does not
   parse its own driver's options, and when a driver's default transport, transports and default ports are not the
   declared ones or a transport declared `not-in plc4net` is accepted.
-* *C*: the driver's test (`plc4c/drivers/modbus/test/modbus_test.c`) fails when the header's SHA-256 is not that
+* *C*: the drivers' tests (`plc4c/drivers/modbus/test/modbus_test.c`, `plc4c/drivers/s7/test/s7_test.c`) fail when the header's SHA-256 is not that
   of the specification (CMake computes it when it configures the test) and when the driver's protocol code, default
   transport and default port are not the declared ones. CI builds C with `update-generated-code`, so there the
   header is always fresh and the digest check only catches a stale header in a build that does not regenerate;
@@ -441,7 +442,10 @@ PLC4Net does not use the Maven plugin: `plc4net/tools/code-gen` has its own read
 (`options/CSharpOptionsGenerator.cs`), so the .NET build needs no JDK. `plc4net-code-gen --options <file>
 <output.cs> <namespace>` writes one file; `tools/code-gen/generate_protocol_models.py` runs it after the models
 (and in `--check` mode compares it): Modbus goes to `plc4net/drivers/modbus/model/ModbusOptions.cs`, in the
-driver's namespace `org.apache.plc4net.drivers.modbus`. The runtime part, `plc4net/spi/drivers/options/Options.cs`,
+driver's namespace `org.apache.plc4net.drivers.modbus`, S7 to `plc4net/drivers/s7/model/S7Options.cs`
+(`org.apache.plc4net.drivers.s7`). The generated S7 enums `ControllerType` and `DeviceGroup` have the names of
+the mspec enums in `org.apache.plc4net.drivers.s7.readwrite.model`, and in the driver's namespace they hide them:
+code there writes the mspec one as `readwrite.model.ControllerType`. The runtime part, `plc4net/spi/drivers/options/Options.cs`,
 is hand-written: `OptionReader`, `OptionParsers` (the parsers of Go's `spi/options`, with its messages, throwing
 `PlcConnectionException`) and the declaration records. For each `options` block PLC4Net has:
 
@@ -454,7 +458,7 @@ is hand-written: `OptionReader`, `OptionParsers` (the parsers of Go's `spi/optio
   `Sha256` and `DriversNotHere`.
 
 The C# reader accepts what the Java one does: `plc4net/test/code-gen-test/OptionsParserTests.cs` has the cases of
-`OptionsParserTest` and reads `modbus.options` and `test.options`. The generated `ModbusByteOrder` replaced the
+`OptionsParserTest` and reads `modbus.options`, `s7.options` and `test.options`. The generated `ModbusByteOrder` replaced the
 hand-written enum of the same name and members.
 
 === Generated C
@@ -462,11 +466,16 @@ hand-written enum of the same name and members.
 PLC4C passes no connection-string options to its drivers yet (`plc4c_system_connect` hands `NULL` to the
 driver's configure function), so the C output has what a PLC4C driver has: the output flavor `configuration` of
 `CLanguageOutput` (`COptionsHelper`, `templates/c/options-template.h.ftlh`) writes
-`plc4c/generated-sources/modbus/include/modbus_options.h` with the SHA-256, and per driver PLC4C has its protocol
-code, default transport, the default port of that transport and of each transport it has (`..._DEFAULT_PORT`,
-`..._TRANSPORT_TCP_PORT`), as macros, and in comments what it does not have with the reason. The Modbus driver
-takes `protocol_code`, `default_transport_code` and `default_port` from it. An option that is not declared
-`not-in plc4c` makes the generation fail.
+`plc4c/generated-sources/<protocol>/include/<protocol>_options.h` (`modbus_options.h`, `s7_options.h`) with the
+SHA-256, and per driver PLC4C has its protocol code, default transport, the default port of that transport and of
+each transport it has (`..._DEFAULT_PORT`, `..._TRANSPORT_TCP_PORT`), the declared default of each option that
+has one and is not `only` another language (`PLC4C_S7_OPTIONS_S7_OPTION_COTP_LOCAL_RACK_DEFAULT 1`: a number as
+written, a negative one in parentheses, a boolean as `true`/`false` with `stdbool.h`, text and enum values as
+string literals), as macros, and in comments what it does not have with the reason. The Modbus and S7 drivers
+take `protocol_code`, `default_transport_code` and `default_port` from it, and the S7 driver also its rack,
+slot, device group, PDU size and max AMQ defaults (the device groups mapped by name with the mspec's
+`plc4c_s7_read_write_device_group_value_of`). An option that is not declared `not-in plc4c` makes the generation
+fail.
 
 === Tests of the generators
 
@@ -627,8 +636,16 @@ change-of-state subscription every 1000 ms without an option, PLC4Go has no Modb
 | |other default |`security-policy`: Java `Basic256Sha256`, Go `None`; `discovery`: Java `true`, Go `false`
 | |name matching |Go matches option names regardless of case
 
-|S7 |only Java |`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (no S7-H in Go; declared `not-in plc4go`).
+|S7 |only Java |`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (no S7-H in Go, .NET or C; declared `not-in`).
 Go read neither device group nor `read-timeout-ms` before `s7.options`; it reads all three now
+| |only .NET |`subscription-polling-interval-ms` (PLC4Net polls a change-of-state subscription; Java and Go use the
+cyclic services), `ping-address` (Java and Go ping `%M0:BYTE` without an option): declared `only plc4net`
+| |.NET aligned |before `s7.options` PLC4Net read the device groups also as `PG`, `OTHER`, in any case and as
+numbers, refused a rack or slot above 15, a `pdu-size` or `max-amq-*` of 0, read the TSAP options as hexadecimal
+and ignored `controller-type`; it reads them as Go and Java do now (`RELEASE_NOTES`). Without an SZL probe it
+keeps the UserData services with `ANY` (declared `in plc4net`)
+| |C |PLC4C reads no option (declared `not-in plc4c`); its S7 driver takes the declared defaults from
+`s7_options.h`. Its default transport is `tcp`, as in Go
 | |behaves differently |`pdu-size`: both derive the COTP TPDU size from it (the smallest of 128 to 8192 bytes that
 holds it) and ask for that size minus 16 bytes; above 8192 Go finds no TPDU size and Java takes 8192, and an
 explicit `cotp.tpdu-size` (Java only) keeps `pdu-size` as it is (declared `in plc4go`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
@@ -722,11 +739,21 @@ Later, not part of the pilot:
   transport's code as prefix, with PLC4J's and PLC4Go's names), so an old name such as `unit-identifier` is
   reported, and its `ConnectionString`, shared by every PLC4Net driver, reads options as PLC4Go does: names
   match in their own case, a bare `?single-coil-write` is empty, so the default, and of a repeated option the
-  first counts. Its `subscription-polling-interval-ms` is generated as well (`only plc4net`); the S7 and SLMP
-  drivers, which have no options specification yet, still read theirs by hand. A request to a unit identifier outside 1 to 247 over RTU or
+  first counts. Its `subscription-polling-interval-ms` is generated as well (`only plc4net`); the SLMP
+  driver, which has no options specification yet, still reads its options by hand. A request to a unit identifier outside 1 to 247 over RTU or
   ASCII is refused, although the option accepts 0 to 255.
 . *PLC4C Modbus.* Every option is declared `not-in plc4c`: `plc4c_system_connect` passes no options to a
   driver's configure function (nor to a transport's), and the Modbus driver always uses unit identifier 1 (its
   `request_timeout` field is set to 5000 and not used). Passing the options through the SPI comes first; then
   `default-unit-identifier` has a field in the driver's configuration already. PLC4C has no UDP or TLS transport
-  and no Modbus RTU or ASCII driver.
+  and no Modbus RTU or ASCII driver. The Modbus driver does not take its unit identifier and timeout from the
+  header's option defaults yet, as the S7 driver does.
+. *PLC4Net S7.* It has no S7-H connection and no SZL probe (`controller-type=ANY` keeps the UserData services
+  and leaves the answer to the PLC); the controller type it passes to `DataItem` is always `ANY`, which changes
+  nothing today because no case of the mspec switches on it. Rack and slot take any 32-bit number, as in Go and
+  Java, whose TSAP encoding lets a rack above 15 spill into the device-group byte: a `range '0..15'` for every
+  language would be the follow-up. `cotp.local-tsap` and `cotp.remote-tsap` are read by hand: they belong to a
+  COTP transport specification.
+. *PLC4C S7.* Every option is declared `not-in plc4c` (no options through the SPI, see PLC4C Modbus); the driver
+  has no request timeout, no S7-H, no subscriptions and no ping. Its controller enum has no `S7_200`; once options
+  are passed, `controller-type` needs a mapping by name as the device groups have.

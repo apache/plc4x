@@ -26,8 +26,9 @@ applyTo: "plc4c/**"
 - **Generated code:** `plc4c/generated-sources/<p>/` (`modbus`, `plc4x`, `s7`), produced by the
   `update-generated-code` profile of `plc4c/pom.xml`. Never edit it; the hand-written counterpart of a
   `STATIC_CALL` is `drivers/<p>/src/driver_<p>_static.c` with its header in `drivers/<p>/include/plc4c/`.
-  `modbus/include/modbus_options.h` comes from `modbus.options` (protocol code, default transport and ports): a
-  driver takes those from it, and its test compares the header's SHA-256 with the specification.
+  `<p>/include/<p>_options.h` comes from `<p>.options` (`modbus`, `s7`: protocol code, default transport and ports,
+  the declared option defaults): a driver takes those from it instead of literals of its own, and its test compares
+  the header's SHA-256 with the specification.
 - **Build and test:** `./mvnw -P with-c -pl :plc4c -am install`; Maven drives CMake (`cmake-maven-plugin`:
   generate, compile, test). Needs a C toolchain and CMake
   (`website/asciidoc/modules/developers/pages/preparing/`).
