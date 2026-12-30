@@ -352,3 +352,27 @@ func TestParseFromOptions_acceptsAUsernameWithATrustAnchor(t *testing.T) {
 		})
 	}
 }
+
+// With tls.trust-store, a certificate the trust store vouches for still has to name the host
+// connected to (OPC UA Part 4, certificate validation, host name): on a channel with security
+// policy None the CreateSession certificate arrives unauthenticated, and any certificate the same
+// CA issued for another server would otherwise get the password.
+func TestSecureChannel_getIdentityToken_refusesATrustedCertificateForAnotherHost(t *testing.T) {
+	t.Skip("fails until the fix lands: a trust-store certificate is not checked against the host connected to")
+	ca := newTestCA(t, "ca")
+	other := newTestServer(t, &ca) // names no host at all, and so not 127.0.0.1
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"username":        {credentialsTestUser},
+		"password":        {credentialsTestPassword},
+		"tls.trust-store": {writePEM(t, filepath.Join(t.TempDir(), "ca.pem"), ca.certificate)},
+	})
+	require.NoError(t, err)
+	configuration.Host = "127.0.0.1"
+	channel := newCredentialsTestChannel(zerolog.Nop(), configuration, nil)
+	require.NoError(t, channel.adoptSessionCertificate(sessionResponse(other.certificate.Raw, nil, basic256Sha256Uri)))
+
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
+
+	require.Error(t, err)
+	assert.Nil(t, token)
+}
