@@ -195,7 +195,7 @@ func (m *_PascalString) GetLengthInBits(ctx context.Context) uint64 {
 
 	// Optional Field (stringValue)
 	if m.StringValue != nil {
-		lengthInBits += 0
+		lengthInBits += uint64(int32(m.GetStringLength()) * int32(int32(8)))
 	}
 
 	return lengthInBits
