@@ -57,6 +57,12 @@
     [option 'nat-mode' boolean default 'false' since '1.1.0'
         doc 'Use the NAT mode of KNXnet/IP: the requests name 0.0.0.0:0 as the client''s endpoint, so the gateway answers to the address and port they came from instead of the client''s local address. Needed when a NAT router sits between the client and the gateway.'
     ]
+    // Hex, checked by hand in plc4go/internal/knxnetip/Configuration.go. plc4go read it as buildingKey before,
+    // which it still accepts with a deprecation warning.
+    [option 'building-key' string secret
+        doc 'Key, written in hex, that a browse authenticates at a device with before it reads the device''s tables.'
+        [only plc4go reason 'plc4j browses the group addresses of the ETS project file and reads no device, so it never authenticates at one']
+    ]
 
     [transport udp port '3671']
 ]
