@@ -32,7 +32,6 @@ class UmasConfiguration(PlcConfiguration):
             self.transport = "tcp"
 
         if self.port is None:
-            self.port = UmasConstants.UMAS_TCP_DEFAULT_PORT
+            self.port = Constants.UMAS_TCP_DEFAULT_PORT
 
-        if "unit_identifier" not in self.parameters:
-            self.unit_identifier = 1
+        self.unit_identifier = int(self.parameters.get("unit_identifier", 1))

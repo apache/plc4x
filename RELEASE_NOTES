@@ -71,6 +71,11 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: a connection string without a port failed with a
+  NameError, and one with a unit_identifier option failed as
+  well. The port defaults to 502 and the unit identifier is read
+  from the option.
+
 - plc4py UMAS: an array type name was read with a pattern whose
   ".." matched any two characters and whose bounds could be
   empty, so a malformed name gave wrong bounds or failed with an
