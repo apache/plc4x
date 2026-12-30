@@ -18,6 +18,7 @@
  */
 package org.apache.plc4x.java.umas.configuration;
 
+import org.apache.plc4x.java.api.metadata.Option;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.apache.plc4x.java.umas.UmasDriver;
 import org.apache.plc4x.java.umas.readwrite.Constants;
@@ -36,12 +37,10 @@ class UmasConfigurationTest {
         cfg.setUnitIdentifier(7);
         cfg.setRequestTimeout(5_000);
         cfg.setMaxFrameSize(240);
-        cfg.setBrowserGenerateArrayNodes(true);
 
         assertThat(cfg.getUnitIdentifier()).isEqualTo(7);
         assertThat(cfg.getRequestTimeout()).isEqualTo(5_000);
         assertThat(cfg.getMaxFrameSize()).isEqualTo(240);
-        assertThat(cfg.isBrowserGenerateArrayNodes()).isTrue();
         assertThat(cfg.toString()).isNotEmpty();
     }
 
@@ -57,23 +56,29 @@ class UmasConfigurationTest {
         assertThat(cfg.getUnitIdentifier()).isZero();
         assertThat(cfg.getRequestTimeout()).isEqualTo(4_000);
         assertThat(cfg.getMaxFrameSize()).isEqualTo(65_535);
-        assertThat(cfg.isBrowserGenerateArrayNodes()).isTrue();
     }
 
     @Test
     void newConfigurationStartsWithTheDeclaredDefaults() {
         assertThat(new UmasConfiguration().toString()).isEqualTo("UmasConfiguration{unitIdentifier=0, "
-            + "requestTimeout=4000, maxFrameSize=65535, browserGenerateArrayNodes=true}");
+            + "requestTimeout=4000, maxFrameSize=65535}");
     }
 
     @Test
     void overridesAreParsed() {
         UmasConfiguration cfg = new ConfigurationFactory().createConfiguration(UmasConfiguration.class,
-            "unit-identifier=3&request-timeout-ms=1500&max-frame-size=260&browser-generate-array-nodes=false");
+            "unit-identifier=3&request-timeout-ms=1500&max-frame-size=260");
         assertThat(cfg.getUnitIdentifier()).isEqualTo(3);
         assertThat(cfg.getRequestTimeout()).isEqualTo(1_500);
         assertThat(cfg.getMaxFrameSize()).isEqualTo(260);
-        assertThat(cfg.isBrowserGenerateArrayNodes()).isFalse();
+    }
+
+    // browser-generate-array-nodes was declared and read by nothing: it is not an option of the driver.
+    @Test
+    void theDriverDescribesTheOptionsItReads() {
+        List<String> keys = new UmasDriver().getMetadata().getProtocolConfigurationOptionMetadata().orElseThrow()
+            .getOptions().stream().map(Option::getKey).toList();
+        assertThat(keys).containsExactly("unit-identifier", "request-timeout-ms", "max-frame-size");
     }
 
     @Test

@@ -28,9 +28,7 @@ import (
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
-// Configuration is what a umas connection string can say about the connection. browser-generate-array-nodes
-// is declared not-in plc4go in umas.options: plc4go's browser never generates a node per array element, so
-// there is nothing for it to switch off.
+// Configuration is what a umas connection string can say about the connection.
 type Configuration struct {
 	// unitIdentifier is the Modbus unit/slave address every ADU carries. UMAS PLCs answer on 0.
 	unitIdentifier uint8

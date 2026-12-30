@@ -92,8 +92,8 @@ func TestParseFromOptions(t *testing.T) {
 			want:    Configuration{unitIdentifier: 0, requestTimeout: DefaultUmasOptions().RequestTimeout, maxFrameSize: minMaxFrameSize},
 		},
 		{
-			// browser-generate-array-nodes is declared not-in plc4go: it is reported as unknown and
-			// changes nothing.
+			// browser-generate-array-nodes is no option of the driver (nothing read it in any language):
+			// it is reported as unknown and changes nothing.
 			name:    "browser-generate-array-nodes is not read",
 			options: map[string][]string{"browser-generate-array-nodes": {"false"}},
 			want:    DefaultConfiguration(),

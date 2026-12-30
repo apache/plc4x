@@ -19,7 +19,6 @@ package org.apache.plc4x.java.umas.configuration;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.config.annotations.ConfigurationParameter;
 import org.apache.plc4x.java.spi.config.annotations.Description;
-import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue;
 import org.apache.plc4x.java.spi.config.annotations.defaults.IntDefaultValue;
 
 /**
@@ -42,12 +41,6 @@ public class UmasConfiguration implements Configuration {
   @IntDefaultValue(65535)
   @Description("Maximum UMAS frame size. The PLC reports its actual limit during InitComms.")
   private int maxFrameSize = 65535;
-
-  @ConfigurationParameter("browser-generate-array-nodes")
-  @BooleanDefaultValue(true)
-  @Description("Tells the browser to generate artificial child nodes representing individual array elements.\n"
-          + "Not available in plc4go: plc4go's umas browser always reports an array as one tag carrying ArrayInfo and never generates a node per element (plc4j's browser does the same and does not read this option yet)")
-  private boolean browserGenerateArrayNodes = true;
 
   public int getUnitIdentifier() {
     return unitIdentifier;
@@ -73,21 +66,12 @@ public class UmasConfiguration implements Configuration {
     this.maxFrameSize = maxFrameSize;
   }
 
-  public boolean isBrowserGenerateArrayNodes() {
-    return browserGenerateArrayNodes;
-  }
-
-  public void setBrowserGenerateArrayNodes(boolean browserGenerateArrayNodes) {
-    this.browserGenerateArrayNodes = browserGenerateArrayNodes;
-  }
-
   @Override
   public String toString() {
     return "UmasConfiguration{"
         + "unitIdentifier=" + unitIdentifier
         + ", requestTimeout=" + requestTimeout
         + ", maxFrameSize=" + maxFrameSize
-        + ", browserGenerateArrayNodes=" + browserGenerateArrayNodes
         + "}";
   }
 }

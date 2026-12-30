@@ -90,7 +90,6 @@ var UmasOptionsDeclarations = []spiOptions.Declaration{
 	{Name: "unit-identifier", Type: "int", Default: "0"},
 	{Name: "request-timeout-ms", Type: "duration", Default: "4000"},
 	{Name: "max-frame-size", Type: "int", Default: "65535"},
-	{Name: "browser-generate-array-nodes", Type: "boolean", Default: "true", NotHere: "plc4go's umas browser always reports an array as one tag carrying ArrayInfo and never generates a node per element (plc4j's browser does the same and does not read this option yet)"},
 }
 
 // UmasDefaultTransport is the transport a umas connection string that names none uses.

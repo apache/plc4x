@@ -225,10 +225,8 @@ var comparedDrivers = map[string]comparedDriver{
 		notReadHere: map[string]string{},
 	},
 	"umas": {
-		parse: wrap(umas.ParseFromOptions),
-		notReadHere: map[string]string{
-			"browser-generate-array-nodes": "plc4go's umas browser always reports an array as one tag carrying ArrayInfo and never generates a node per element, so there is nothing to switch off",
-		},
+		parse:       wrap(umas.ParseFromOptions),
+		notReadHere: map[string]string{},
 	},
 }
 
