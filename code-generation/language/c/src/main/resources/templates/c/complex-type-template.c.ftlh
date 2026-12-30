@@ -478,6 +478,14 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
   }<#sep> else </#sep>
             </#list>
             <#break>
+        <#case "validation">
+            <#assign validationField = field.asValidationField().orElseThrow()>
+
+  // Validation Field (${validationField.getDescription().orElse("\"Validation failed\"")})
+  if(!(${helper.toParseExpression(baseType, validationField, validationField.validationExpression, parserArguments)})) {
+    return PARSE_ERROR;
+  }
+            <#break>
         <#case "virtual">
             <#assign virtualField = field.asVirtualField().orElseThrow()>
 
