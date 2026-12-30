@@ -76,6 +76,11 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4j SLMP: the configuration classes are generated from
+  slmp.options. An SlmpConfiguration created with new has the
+  declared default request-timeout-ms 5000 instead of 0. Option
+  names, defaults, parsing and the website table are unchanged.
+
 - plc4j ADS: the configuration classes are generated from
   ads.options. AdsConfiguration has getRequestTimeout() and
   setRequestTimeout(); getTimeoutRequest() and setTimeoutRequest()

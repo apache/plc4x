@@ -246,6 +246,25 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/slmp/.../slmp.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>slmp</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <configurationPackages>
+                      <slmp>org.apache.plc4x.java.slmp.config</slmp>
+                    </configurationPackages>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

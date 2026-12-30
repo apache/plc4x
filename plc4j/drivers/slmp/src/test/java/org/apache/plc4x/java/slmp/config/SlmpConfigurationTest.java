@@ -18,10 +18,16 @@
  */
 package org.apache.plc4x.java.slmp.config;
 
+import org.apache.plc4x.java.slmp.SlmpDriver;
+import org.apache.plc4x.java.slmp.readwrite.Constants;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class SlmpConfigurationTest {
 
@@ -48,5 +54,25 @@ class SlmpConfigurationTest {
             .createConfiguration(SlmpConfiguration.class, "monitoring-timer=4&request-timeout-ms=2000");
         assertEquals(4, config.getMonitoringTimer());
         assertEquals(2_000, config.getRequestTimeout());
+    }
+
+    @Test
+    void newConfigurationStartsWithTheDeclaredDefaults() {
+        SlmpConfiguration config = new SlmpConfiguration();
+        assertEquals(0, config.getMonitoringTimer());
+        assertEquals(5_000, config.getRequestTimeout());
+        assertEquals("SlmpConfiguration{monitoringTimer=0, requestTimeout=5000}", config.toString());
+    }
+
+    @Test
+    void transportsAreTheDeclaredOnes() {
+        SlmpDriver driver = new SlmpDriver();
+        assertEquals("tcp", driver.getDefaultTransportCode().orElseThrow());
+        assertEquals(List.of("tcp", "test"), driver.getSupportedTransportCodes());
+        assertEquals(Set.of(Constants.SLMPDEFAULTPORT), driver.defaultPorts("tcp"));
+        assertEquals(Set.of(), driver.defaultPorts("udp"));
+        assertEquals(Constants.SLMPDEFAULTPORT, new SlmpTcpTransportConfiguration().getDefaultPort());
+        assertEquals(SlmpTcpTransportConfiguration.class, SlmpTransports.configurationClass("tcp"));
+        assertNull(SlmpTransports.configurationClass("udp"));
     }
 }

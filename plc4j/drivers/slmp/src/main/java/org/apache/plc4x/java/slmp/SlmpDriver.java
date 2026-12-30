@@ -20,7 +20,7 @@ package org.apache.plc4x.java.slmp;
 
 import org.apache.plc4x.java.api.model.PlcTag;
 import org.apache.plc4x.java.slmp.config.SlmpConfiguration;
-import org.apache.plc4x.java.slmp.config.SlmpTcpTransportConfiguration;
+import org.apache.plc4x.java.slmp.config.SlmpTransports;
 import org.apache.plc4x.java.slmp.tag.SlmpTag;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
@@ -53,28 +53,24 @@ public class SlmpDriver extends DriverBase {
 
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return SlmpTcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            SlmpTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return SlmpTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "test");
+        return SlmpTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(5007);
-        }
-        return Set.of();
+        return SlmpTransports.defaultPorts(transportCode);
     }
 
     @Override
