@@ -419,3 +419,22 @@ func TestConnection_writeRequest_isBuilt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), writeRequest.GetValue("int32").GetInt32())
 }
+
+// A server that answers a write with fewer results than items fails the items without one; the
+// write used to index past the results.
+func TestConnection_write_withoutResults(t *testing.T) {
+	connection, peer, _ := connectToPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer.lock.Lock()
+	peer.noResults = true
+	peer.lock.Unlock()
+
+	writeBuilder := connection.WriteRequestBuilder()
+	writeBuilder.AddTagAddress("int32", peerTags["int32"], int32(1))
+	writeRequest, err := writeBuilder.Build()
+	require.NoError(t, err)
+	writeResult := <-writeRequest.Execute(ctx)
+	require.NoError(t, writeResult.GetErr())
+	assert.Equal(t, "INTERNAL_ERROR", writeResult.GetResponse().GetResponseCode("int32").GetName())
+}

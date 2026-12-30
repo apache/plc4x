@@ -169,6 +169,11 @@ func (m *Writer) writeResponse(requestIn apiModel.PlcWriteRequest, results []rea
 	request = requestIn
 	responseCodes = map[string]apiModel.PlcResponseCode{}
 	for i, tagName := range request.GetTagNames() {
+		if i >= len(results) || results[i] == nil {
+			// The server answered fewer results than values were written.
+			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
+			continue
+		}
 		statusCode := results[i].GetStatusCode()
 		switch readWriteModel.OpcuaStatusCode(statusCode) {
 		case readWriteModel.OpcuaStatusCode_Good:
