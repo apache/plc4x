@@ -62,6 +62,11 @@ Bug Fixes
   interval. The longest interval that fits is about 429 seconds
   (2^32 - 1 times 100 ns); a longer or a negative one is
   refused with an error instead of being sent.
+- plc4j ADS: a request the AMS router answers with an AMS error,
+  for example to a target port nothing listens on, failed with
+  "Unexpected response type: AdsErrorResponse". It now fails
+  with the error code, e.g. "The request was answered with AMS
+  error TARGET_PORT_NOT_FOUND (0x6)", as in plc4go.
 - plc4j PROFINET (profinet and profinet-ng): a GSDML file that
   used an attribute or element of a newer GSDML version in its
   ProfileBody, SystemDefinedSubmoduleList, Input, Output or

@@ -425,11 +425,28 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             auditLog.write(AuditLogEventType.INCOMING_MESSAGE, "Received ADS response, invokeId=" + invokeId);
         }
         CompletableFuture<AmsTCPPacket> future = pendingRequests.remove(invokeId);
-        if (future != null) {
+        // (An answer with error code OK but a command id the mspec does not list is parsed as an
+        // AdsErrorResponse too; it carries no error and is left to the caller's type check.)
+        if (future != null && userdata instanceof AdsErrorResponse errorResponse
+            && errorResponse.getErrorCode() != ReturnCode.OK) {
+            // An AMS router that cannot deliver a request (unknown target net id or port, ...)
+            // answers it with an AMS error code instead of an ADS response; every answer with
+            // an AMS error code is parsed as an AdsErrorResponse. The code is what tells the user
+            // what is wrong, so the request fails with it.
+            future.completeExceptionally(new PlcException(describeAmsError(errorResponse.getErrorCode())));
+        } else if (future != null) {
             future.complete(packet);
         } else {
             LOGGER.warn("Received response for unknown invoke ID: {}", invokeId);
         }
+    }
+
+    private static String describeAmsError(ReturnCode errorCode) {
+        if (errorCode == null) {
+            // The parser keeps no raw value for a code the ReturnCode enum does not list.
+            return "The request was answered with an AMS error code PLC4X does not know";
+        }
+        return String.format("The request was answered with AMS error %s (0x%X)", errorCode.name(), errorCode.getValue());
     }
 
     private CompletableFuture<AmsTCPPacket> sendAmsTCPPacket(AmsTCPPacket request, long invokeId) {
