@@ -1002,4 +1002,18 @@
     </xml>
   </testcase>
 
+  <!--
+    Rejected testcases: input every parser must refuse with an error (see the
+    parser-serializer-testsuite.xsd).
+  -->
+  <rejected-testcase>
+    <name>COTP Connection Request with a header length beyond the packet</name>
+    <description>
+      The COTP header length (0x7f, 127) announces parameters far beyond the 22 bytes of the
+      TPKT packet.
+    </description>
+    <raw>030000167fe00000000f00c2020100c1020311c0010a</raw>
+    <root-type>TPKTPacket</root-type>
+  </rejected-testcase>
+
 </test:testsuite>
