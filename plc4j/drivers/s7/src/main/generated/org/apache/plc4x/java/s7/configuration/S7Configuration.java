@@ -37,41 +37,48 @@ public class S7Configuration implements Configuration {
 
   @ConfigurationParameter("pdu-size")
   @IntDefaultValue(1024)
-  @Description("Maximum size of an S7 data-packet sent to and received from the remote PLC.")
+  @Description("Maximum size of an S7 data-packet sent to and received from the remote PLC.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int pduSize = 1024;
 
   @ConfigurationParameter("max-amq-caller")
   @IntDefaultValue(8)
-  @Description("Maximum number of unconfirmed requests the PLC will accept in parallel.")
+  @Description("Maximum number of unconfirmed requests the PLC will accept in parallel.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int maxAmqCaller = 8;
 
   @ConfigurationParameter("max-amq-callee")
   @IntDefaultValue(8)
-  @Description("Maximum number of unconfirmed responses or requests PLC4X will accept in parallel.")
+  @Description("Maximum number of unconfirmed responses or requests PLC4X will accept in parallel.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int maxAmqCallee = 8;
 
   @ConfigurationParameter("controller-type")
   @StringDefaultValue("ANY")
-  @Description("Skip controller-type detection and assume the given type.")
+  @Description("Skip controller-type detection and assume the given type.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private ControllerType controllerType = ControllerType.ANY;
 
   @ConfigurationParameter("read-timeout-ms")
   @IntDefaultValue(10000)
-  @Description("Maximum waiting time (in milliseconds) for a single S7 request/response exchange.")
+  @Description("Maximum waiting time (in milliseconds) for a single S7 request/response exchange.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet, and its S7 driver does not time out a request")
   private int readTimeout = 10000;
 
   @ConfigurationParameter("ha-heartbeat-interval-ms")
   @IntDefaultValue(4000)
   @Description("S7H dual-path only: interval between heartbeat ticks (in milliseconds). Each tick pings each inner connection so a standby disruption is detected within interval + ha-failover-timeout-ms. Lower values detect faster but generate more background traffic. Default 4000 (4s).\n"
           + "Not available in plc4go: plc4go has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace\n"
-          + "Not available in plc4net: plc4net has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace")
+          + "Not available in plc4net: plc4net has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace\n"
+          + "Not available in plc4c: plc4c has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace")
   private int haHeartbeatInterval = 4000;
 
   @ConfigurationParameter("ha-failover-timeout-ms")
   @IntDefaultValue(2000)
   @Description("S7H dual-path only: maximum time (in milliseconds) the wrapper waits for an operation on the active inner before swapping to the alternate. The same value is used as the per-tick ping timeout in the heartbeat. Lower values fail over faster but risk swapping on transient slow responses. Default 2000 (2s).\n"
           + "Not available in plc4go: plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to\n"
-          + "Not available in plc4net: plc4net has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to")
+          + "Not available in plc4net: plc4net has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to\n"
+          + "Not available in plc4c: plc4c has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to")
   private int haFailoverTimeout = 2000;
 
   public int getPduSize() {

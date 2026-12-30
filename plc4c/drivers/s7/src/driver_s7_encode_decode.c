@@ -50,9 +50,9 @@ uint16_t plc4c_driver_s7_get_nearest_matching_tpdu_size(uint16_t pdu_size) {
  */
 void plc4c_driver_s7_prepare_connection(plc4c_driver_s7_config* configuration) {
   configuration->calling_tsap_id = plc4c_driver_s7_encode_tsap_id(
-      PLC4C_DRIVER_S7_DEVICE_GROUP_OTHERS, configuration->local_rack, configuration->local_slot);
+      configuration->local_device_group, configuration->local_rack, configuration->local_slot);
   configuration->called_tsap_id = plc4c_driver_s7_encode_tsap_id(
-      PLC4C_DRIVER_S7_DEVICE_GROUP_PG_OR_PC, configuration->remote_rack, configuration->remote_slot);
+      configuration->remote_device_group, configuration->remote_rack, configuration->remote_slot);
   configuration->cotp_tpdu_size = plc4c_driver_s7_get_nearest_matching_tpdu_size(configuration->pdu_size);
   configuration->pdu_size = plc4c_s7_read_write_cotp_tpdu_size_get_size_in_bytes(configuration->cotp_tpdu_size) - 16;
 }

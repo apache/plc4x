@@ -64,4 +64,18 @@ if (BUILD_PHASE STREQUAL test-compile)
                 )
     ENDIF()
     add_test(NAME plc4c-driver-s7-test COMMAND plc4c-driver-s7-test)
+
+    # The SHA-256 of s7.options (its text with LF line breaks), so the test fails when the generated
+    # s7_options.h is older than the specification. Re-read when the file changes.
+    set(S7_OPTIONS_FILE
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../protocols/s7/src/main/resources/protocols/s7/s7.options")
+    if (EXISTS "${S7_OPTIONS_FILE}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${S7_OPTIONS_FILE}")
+        file(READ "${S7_OPTIONS_FILE}" S7_OPTIONS_TEXT)
+        string(REPLACE "\r\n" "\n" S7_OPTIONS_TEXT "${S7_OPTIONS_TEXT}")
+        string(REPLACE "\r" "\n" S7_OPTIONS_TEXT "${S7_OPTIONS_TEXT}")
+        string(SHA256 S7_OPTIONS_SHA256 "${S7_OPTIONS_TEXT}")
+        target_compile_definitions(plc4c-driver-s7-test PRIVATE
+                S7_OPTIONS_SPEC_SHA256="${S7_OPTIONS_SHA256}")
+    endif ()
 endif ()

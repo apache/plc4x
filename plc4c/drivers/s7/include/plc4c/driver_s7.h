@@ -51,6 +51,8 @@ struct plc4c_driver_s7_config {
   uint8_t local_slot;
   uint8_t remote_rack;
   uint8_t remote_slot;
+  plc4c_driver_s7_device_group local_device_group;
+  plc4c_driver_s7_device_group remote_device_group;
   uint16_t calling_tsap_id;
   uint16_t called_tsap_id;
   plc4c_s7_read_write_cotp_tpdu_size cotp_tpdu_size;

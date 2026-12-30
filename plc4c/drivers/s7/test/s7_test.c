@@ -29,6 +29,8 @@
 #include "plc4c/driver_s7.h"
 #include "plc4c/driver_s7_encode_decode.h"
 #include "plc4c/driver_s7_packets.h"
+#include "device_group.h"
+#include "s7_options.h"
 
 void parser_serializer_test_s7_read_write();
 
@@ -384,6 +386,66 @@ void a_default_connection_sends_the_tsaps_of_the_default_rack_and_slot(void) {
   free(configuration);
 }
 
+// s7_options.h is generated from s7.options: when the specification changed and the header was not regenerated,
+// the digests differ.
+void the_generated_options_are_those_of_the_current_specification(void) {
+#ifdef S7_OPTIONS_SPEC_SHA256
+  TEST_ASSERT_EQUAL_STRING(S7_OPTIONS_SPEC_SHA256, PLC4C_S7_OPTIONS_SHA256);
+#else
+  TEST_IGNORE_MESSAGE("s7.options is not in this source tree");
+#endif
+}
+
+void the_driver_has_the_declared_protocol_code_transport_and_port(void) {
+  plc4c_driver* driver = plc4c_driver_s7_create();
+  TEST_ASSERT_EQUAL_STRING("s7", driver->protocol_code);
+  TEST_ASSERT_EQUAL_STRING("tcp", driver->default_transport_code);
+  TEST_ASSERT_EQUAL_STRING(PLC4C_S7_OPTIONS_S7_DEFAULT_TRANSPORT, driver->default_transport_code);
+  TEST_ASSERT_EQUAL_UINT16(PLC4C_S7_OPTIONS_S7_DEFAULT_PORT, driver->default_port);
+  TEST_ASSERT_EQUAL_UINT16(PLC4C_S7_OPTIONS_S7_TRANSPORT_TCP_PORT, driver->default_port);
+  free(driver);
+}
+
+// A connection string without options gives the defaults s7.options declares, with the values plc4go sends.
+void a_connection_without_options_has_the_declared_defaults(void) {
+  plc4c_driver* driver = plc4c_driver_s7_create();
+  plc4c_driver_s7_config* configuration = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, driver->configure_function(NULL, (void**) &configuration));
+  free(driver);
+  TEST_ASSERT_EQUAL_UINT8(1, configuration->local_rack);
+  TEST_ASSERT_EQUAL_UINT8(1, configuration->local_slot);
+  TEST_ASSERT_EQUAL_INT(PLC4C_DRIVER_S7_DEVICE_GROUP_OTHERS, configuration->local_device_group);
+  TEST_ASSERT_EQUAL_UINT8(0, configuration->remote_rack);
+  TEST_ASSERT_EQUAL_UINT8(0, configuration->remote_slot);
+  TEST_ASSERT_EQUAL_INT(PLC4C_DRIVER_S7_DEVICE_GROUP_PG_OR_PC, configuration->remote_device_group);
+  TEST_ASSERT_EQUAL_UINT16(1024, configuration->pdu_size);
+  TEST_ASSERT_EQUAL_UINT8(8, configuration->max_amq_caller);
+  TEST_ASSERT_EQUAL_UINT8(8, configuration->max_amq_callee);
+  // The controller type is not taken from the header (the driver's enum is its own): ANY, as declared.
+  TEST_ASSERT_EQUAL_STRING("ANY", PLC4C_S7_OPTIONS_S7_OPTION_CONTROLLER_TYPE_DEFAULT);
+  TEST_ASSERT_EQUAL_INT(PLC4C_DRIVER_S7_CONTROLLER_TYPE_ANY, configuration->controller_type);
+  free(configuration);
+}
+
+// The device groups are the values s7.mspec's DeviceGroup gives the same names, as plc4go maps them.
+void the_device_groups_have_the_values_of_the_mspec(void) {
+  TEST_ASSERT_EQUAL_INT(PLC4C_DRIVER_S7_DEVICE_GROUP_PG_OR_PC, plc4c_s7_read_write_device_group_value_of("PG_OR_PC"));
+  TEST_ASSERT_EQUAL_INT(PLC4C_DRIVER_S7_DEVICE_GROUP_OS, plc4c_s7_read_write_device_group_value_of("OS"));
+  TEST_ASSERT_EQUAL_INT(PLC4C_DRIVER_S7_DEVICE_GROUP_OTHERS, plc4c_s7_read_write_device_group_value_of("OTHERS"));
+}
+
+// The TSAPs come from the device groups in the configuration (the defaults give 0x0311 and 0x0100, checked above).
+void the_tsaps_come_from_the_configured_device_groups(void) {
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  configuration->local_device_group = PLC4C_DRIVER_S7_DEVICE_GROUP_PG_OR_PC;
+  configuration->remote_device_group = PLC4C_DRIVER_S7_DEVICE_GROUP_OS;
+  configuration->pdu_size = 1024;
+  plc4c_driver_s7_prepare_connection(configuration);
+  TEST_ASSERT_EQUAL_HEX16(0x0111, configuration->calling_tsap_id);
+  TEST_ASSERT_EQUAL_HEX16(0x0200, configuration->called_tsap_id);
+  free(configuration);
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -408,6 +470,11 @@ int main(void) {
   RUN_TEST(connect_without_a_port_uses_the_iso_on_tcp_port);
   RUN_TEST(a_default_connection_asks_for_the_pdu_length_plc4go_asks_for);
   RUN_TEST(a_default_connection_sends_the_tsaps_of_the_default_rack_and_slot);
+  RUN_TEST(the_generated_options_are_those_of_the_current_specification);
+  RUN_TEST(the_driver_has_the_declared_protocol_code_transport_and_port);
+  RUN_TEST(a_connection_without_options_has_the_declared_defaults);
+  RUN_TEST(the_device_groups_have_the_values_of_the_mspec);
+  RUN_TEST(the_tsaps_come_from_the_configured_device_groups);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/

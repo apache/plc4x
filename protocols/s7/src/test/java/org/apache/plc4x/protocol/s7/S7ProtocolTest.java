@@ -28,6 +28,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class S7ProtocolTest {
 
@@ -43,11 +44,13 @@ class S7ProtocolTest {
     @Test
     void getOptionsSpec() throws Exception {
         OptionsSpec spec = OptionsSpecs.load("s7", getClass().getClassLoader());
-        assertEquals(List.of("plc4j", "plc4go", "plc4net"), spec.languages());
+        assertEquals(List.of("plc4j", "plc4go", "plc4net", "plc4c"), spec.languages());
         OptionsSpec.Driver s7 = spec.driver("s7").orElseThrow();
         assertEquals("cotp", s7.defaultTransportIn("plc4j"));
         assertEquals("tcp", s7.defaultTransportIn("plc4go"));
         assertEquals("cotp", s7.defaultTransportIn("plc4net"));
+        assertEquals("tcp", s7.defaultTransportIn("plc4c"));
+        assertTrue(s7.optionsIn("plc4c").isEmpty());
     }
 
 }

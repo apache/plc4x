@@ -324,6 +324,20 @@
                   <outputDir>${project.basedir}/generated-sources</outputDir>
                 </configuration>
               </execution>
+              <!-- What plc4c has of protocols/s7/.../s7.options: default transport, port and option defaults -->
+              <execution>
+                <id>generate-s7-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>s7</protocolName>
+                  <languageName>c</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/generated-sources</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-plc4x</id>
                 <phase>generate-sources</phase>

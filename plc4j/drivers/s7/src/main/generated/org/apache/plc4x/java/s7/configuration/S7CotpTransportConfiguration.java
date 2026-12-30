@@ -41,32 +41,38 @@ public class S7CotpTransportConfiguration extends AbstractS7CotpTransportConfigu
 
   @ConfigurationParameter("local-rack")
   @IntDefaultValue(1)
-  @Description("Rack value for the client (PLC4X device).")
+  @Description("Rack value for the client (PLC4X device).\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int localRack = 1;
 
   @ConfigurationParameter("local-slot")
   @IntDefaultValue(1)
-  @Description("Slot value for the client (PLC4X device).")
+  @Description("Slot value for the client (PLC4X device).\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int localSlot = 1;
 
   @ConfigurationParameter("local-device-group")
   @StringDefaultValue("OTHERS")
-  @Description("Local Device Group.")
+  @Description("Local Device Group.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private DeviceGroup localDeviceGroup = DeviceGroup.OTHERS;
 
   @ConfigurationParameter("remote-rack")
   @IntDefaultValue(0)
-  @Description("Rack value for the remote main CPU (PLC).")
+  @Description("Rack value for the remote main CPU (PLC).\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int remoteRack = 0;
 
   @ConfigurationParameter("remote-slot")
   @IntDefaultValue(0)
-  @Description("Slot value for the remote main CPU (PLC).")
+  @Description("Slot value for the remote main CPU (PLC).\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private int remoteSlot = 0;
 
   @ConfigurationParameter("remote-device-group")
   @StringDefaultValue("PG_OR_PC")
-  @Description("Remote Device Group.")
+  @Description("Remote Device Group.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet: its S7 driver uses the default")
   private DeviceGroup remoteDeviceGroup = DeviceGroup.PG_OR_PC;
 
   public int getLocalRack() {
