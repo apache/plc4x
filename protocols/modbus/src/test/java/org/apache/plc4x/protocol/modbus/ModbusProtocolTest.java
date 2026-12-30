@@ -43,7 +43,7 @@ class ModbusProtocolTest {
     @Test
     void getOptionsSpec() throws Exception {
         OptionsSpec spec = OptionsSpecs.load("modbus", getClass().getClassLoader());
-        assertEquals(List.of("plc4j", "plc4go", "plc4py", "plc4net"), spec.languages());
+        assertEquals(List.of("plc4j", "plc4go", "plc4py", "plc4net", "plc4c"), spec.languages());
         assertEquals(List.of("modbus-tcp", "modbus-rtu", "modbus-ascii"),
             spec.drivers().stream().map(OptionsSpec.Driver::code).toList());
     }

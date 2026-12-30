@@ -20,7 +20,7 @@
 #include "plc4c/driver_modbus.h"
 #include "plc4c/driver_modbus_sm.h"
 #include "plc4c/driver_modbus_encode_decode.h"
-#include "constants.h"
+#include "modbus_options.h"
 
 plc4c_return_code plc4c_driver_modbus_configure_function(plc4c_list* parameters,
                                                      void** configuration) {
@@ -42,10 +42,11 @@ plc4c_return_code plc4c_driver_modbus_configure_function(plc4c_list* parameters,
 
 plc4c_driver *plc4c_driver_modbus_create() {
   plc4c_driver *driver = (plc4c_driver *)malloc(sizeof(plc4c_driver));
-  driver->protocol_code = "modbus-tcp";
+  // Protocol code, default transport and port as modbus.options declares them for plc4c.
+  driver->protocol_code = PLC4C_MODBUS_OPTIONS_MODBUS_TCP_PROTOCOL_CODE;
   driver->protocol_name = "Modbus TCP";
-  driver->default_transport_code = "tcp";
-  driver->default_port = PLC4C_MODBUS_READ_WRITE_CONSTANTS_MODBUS_TCP_DEFAULT_PORT();
+  driver->default_transport_code = PLC4C_MODBUS_OPTIONS_MODBUS_TCP_DEFAULT_TRANSPORT;
+  driver->default_port = PLC4C_MODBUS_OPTIONS_MODBUS_TCP_DEFAULT_PORT;
   driver->parse_address_function = &plc4c_driver_modbus_encode_address;
   driver->configure_function = &plc4c_driver_modbus_configure_function;
   driver->connect_function = &plc4c_driver_modbus_connect_function;

@@ -310,6 +310,20 @@
                   <outputDir>${project.basedir}/generated-sources</outputDir>
                 </configuration>
               </execution>
+              <!-- What plc4c has of protocols/modbus/.../modbus.options: default transport and ports -->
+              <execution>
+                <id>generate-modbus-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>modbus</protocolName>
+                  <languageName>c</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/generated-sources</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-plc4x</id>
                 <phase>generate-sources</phase>

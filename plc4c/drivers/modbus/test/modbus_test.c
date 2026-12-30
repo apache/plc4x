@@ -27,6 +27,7 @@
 #include <plc4c/system.h>
 #include <plc4c/transport_tcp.h>
 #include "plc4c/driver_modbus.h"
+#include "modbus_options.h"
 
 static plc4c_return_code parse_write_file_record_request_item(
     uint8_t* data, uint32_t length,
@@ -129,6 +130,25 @@ void tcp_transport_without_a_host_is_refused(void) {
   free(transport);
 }
 
+// modbus_options.h is generated from modbus.options: when the specification changed and the header was not
+// regenerated, the digests differ.
+void the_generated_options_are_those_of_the_current_specification(void) {
+#ifdef MODBUS_OPTIONS_SPEC_SHA256
+  TEST_ASSERT_EQUAL_STRING(MODBUS_OPTIONS_SPEC_SHA256, PLC4C_MODBUS_OPTIONS_SHA256);
+#else
+  TEST_IGNORE_MESSAGE("modbus.options is not in this source tree");
+#endif
+}
+
+void the_driver_has_the_declared_protocol_code_transport_and_port(void) {
+  plc4c_driver* driver = plc4c_driver_modbus_create();
+  TEST_ASSERT_EQUAL_STRING("modbus-tcp", driver->protocol_code);
+  TEST_ASSERT_EQUAL_STRING(PLC4C_MODBUS_OPTIONS_MODBUS_TCP_DEFAULT_TRANSPORT, driver->default_transport_code);
+  TEST_ASSERT_EQUAL_UINT16(PLC4C_MODBUS_OPTIONS_MODBUS_TCP_DEFAULT_PORT, driver->default_port);
+  TEST_ASSERT_EQUAL_UINT16(PLC4C_MODBUS_OPTIONS_MODBUS_TCP_TRANSPORT_TCP_PORT, driver->default_port);
+  free(driver);
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -144,6 +164,8 @@ int main(void) {
   RUN_TEST(connect_without_a_port_uses_the_modbus_tcp_default_port);
   RUN_TEST(tcp_transport_without_a_port_and_without_a_default_port_is_refused);
   RUN_TEST(tcp_transport_without_a_host_is_refused);
+  RUN_TEST(the_generated_options_are_those_of_the_current_specification);
+  RUN_TEST(the_driver_has_the_declared_protocol_code_transport_and_port);
 
   return UNITY_END();
 }

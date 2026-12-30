@@ -50,4 +50,18 @@ if (BUILD_PHASE STREQUAL test-compile)
             unity
             )
     add_test(NAME plc4c-driver-modbus-test COMMAND plc4c-driver-modbus-test)
+
+    # The SHA-256 of modbus.options (its text with LF line breaks), so the test fails when the generated
+    # modbus_options.h is older than the specification. Re-read when the file changes.
+    set(MODBUS_OPTIONS_FILE
+            "${CMAKE_CURRENT_SOURCE_DIR}/../../../protocols/modbus/src/main/resources/protocols/modbus/modbus.options")
+    if (EXISTS "${MODBUS_OPTIONS_FILE}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MODBUS_OPTIONS_FILE}")
+        file(READ "${MODBUS_OPTIONS_FILE}" MODBUS_OPTIONS_TEXT)
+        string(REPLACE "\r\n" "\n" MODBUS_OPTIONS_TEXT "${MODBUS_OPTIONS_TEXT}")
+        string(REPLACE "\r" "\n" MODBUS_OPTIONS_TEXT "${MODBUS_OPTIONS_TEXT}")
+        string(SHA256 MODBUS_OPTIONS_SHA256 "${MODBUS_OPTIONS_TEXT}")
+        target_compile_definitions(plc4c-driver-modbus-test PRIVATE
+                MODBUS_OPTIONS_SPEC_SHA256="${MODBUS_OPTIONS_SHA256}")
+    endif ()
 endif ()

@@ -39,18 +39,21 @@ public class ModbusTcpConfiguration implements Configuration {
 
   @ConfigurationParameter("request-timeout-ms")
   @IntDefaultValue(5000)
-  @Description("Default timeout for all types of requests.")
+  @Description("Default timeout for all types of requests.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   private int requestTimeout;
 
   @ConfigurationParameter("default-unit-identifier")
   @IntDefaultValue(1)
-  @Description("Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.")
+  @Description("Unit-identifier or slave-id that identifies the target PLC (On RS485 multiple Modbus Devices can be listening). Defaults to 1.\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   private int defaultUnitIdentifier;
 
   @ConfigurationParameter("ping-address")
   @StringDefaultValue("4x00001:BOOL")
   @Description("Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).\n"
-          + "Not available in plc4py: plc4py connections have no ping yet")
+          + "Not available in plc4py: plc4py connections have no ping yet\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   private String pingAddress;
 
   @ConfigurationParameter("default-payload-byte-order")
@@ -60,27 +63,32 @@ public class ModbusTcpConfiguration implements Configuration {
           + " - BIG_ENDIAN\n"
           + " - LITTLE_ENDIAN\n"
           + " - BIG_ENDIAN_BYTE_SWAP\n"
-          + " - LITTLE_ENDIAN_BYTE_SWAP\n")
+          + " - LITTLE_ENDIAN_BYTE_SWAP\n"
+          + "\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   @Since("0.13.0")
   private ModbusByteOrder defaultPayloadByteOrder;
 
   @ConfigurationParameter("max-coils-per-request")
   @IntDefaultValue(2000)
   @Description("Maximum number of coils addressable in one request (Defaults to 2000)\n"
-          + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds")
+          + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   @Since("0.13.0")
   private int maxCoilsPerRequest;
 
   @ConfigurationParameter("max-registers-per-request")
   @IntDefaultValue(125)
   @Description("Maximum number of registers addressable in one request (Defaults to 125)\n"
-          + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds")
+          + "Not available in plc4py: plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   @Since("0.13.0")
   private int maxRegistersPerRequest;
 
   @ConfigurationParameter("single-coil-write")
   @BooleanDefaultValue(false)
-  @Description("Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).")
+  @Description("Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).\n"
+          + "Not available in plc4c: plc4c passes no connection-string options to its drivers yet")
   @Since("1.1.0")
   private boolean singleCoilWrite;
 
