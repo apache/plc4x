@@ -78,6 +78,12 @@ func TestParseFromOptions(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			// The declared int ends at 2147483647, as plc4j's int does.
+			name:    "a request timeout beyond the declared int",
+			options: map[string][]string{"request-timeout-ms": {"2147483648"}},
+			wantErr: true,
+		},
+		{
 			name:    "a non-numeric request timeout",
 			options: map[string][]string{"request-timeout-ms": {"soon"}},
 			wantErr: true,

@@ -21,17 +21,14 @@ package abeth
 
 import (
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/rs/zerolog"
 
-	"github.com/apache/plc4x/plc4go/spi/errors"
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 )
 
-// Configuration is what an ab-eth connection string can say about the connection. Ported from
-// plc4j's AbEthConfiguration, which knows exactly these two options.
+// Configuration is what an ab-eth connection string can say about the connection.
 type Configuration struct {
 	// station is the DF1 destination address every request is addressed to. It ends up in the
 	// destinationAddress field of the DF1 request message.
@@ -40,52 +37,35 @@ type Configuration struct {
 	requestTimeout time.Duration
 }
 
-const (
-	// defaultStation is plc4j's @IntDefaultValue(0) for the station option.
-	defaultStation = uint8(0)
-	// defaultRequestTimeout is plc4j's @IntDefaultValue(10_000) for the request-timeout-ms option.
-	defaultRequestTimeout = 10 * time.Second
-)
-
 // DefaultConfiguration is a connection without any options set.
 func DefaultConfiguration() Configuration {
-	return Configuration{
-		station:        defaultStation,
-		requestTimeout: defaultRequestTimeout,
-	}
+	return configurationFrom(DefaultAbEthOptions())
 }
 
-// ParseFromOptions reads the connection options out of a parsed connection string. The timeout is
-// spelled in milliseconds, the way plc4j's @IntDefaultValue(10_000) does.
+// ParseFromOptions reads the connection options out of a parsed connection string.
+//
+// What the options are called, their types, ranges and defaults is declared in ab-eth.options and
+// read by the generated ParseAbEthOptions (abeth_options.go): station is the single byte of the DF1
+// destination address, request-timeout-ms at least 1 ms.
 func ParseFromOptions(localLog zerolog.Logger, connectionOptions map[string][]string) (Configuration, error) {
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(localLog, connectionOptions)
 	defer reader.ReportUnknown("ab-eth")
 
-	configuration := DefaultConfiguration()
-
-	if stationString := reader.Get("station"); stationString != "" {
-		// The station is the DF1 destination address, which is a single byte on the wire.
-		parsedInt, err := strconv.ParseUint(stationString, 10, 8)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing station %s (has to fit into a single byte)", stationString)
-		}
-		configuration.station = uint8(parsedInt)
+	parsed, err := ParseAbEthOptions(reader)
+	if err != nil {
+		return Configuration{}, err
 	}
+	return configurationFrom(parsed), nil
+}
 
-	if requestTimeoutString := reader.Get("request-timeout-ms"); requestTimeoutString != "" {
-		parsedInt, err := strconv.ParseUint(requestTimeoutString, 10, 32)
-		if err != nil {
-			return Configuration{}, errors.Wrapf(err, "Error parsing request-timeout-ms %s", requestTimeoutString)
-		}
-		if parsedInt == 0 {
-			return Configuration{}, errors.New("request-timeout-ms must be greater than zero")
-		}
-		configuration.requestTimeout = time.Duration(parsedInt) * time.Millisecond
+// configurationFrom turns the declared options into the configuration a connection works with.
+func configurationFrom(parsed AbEthOptions) Configuration {
+	return Configuration{
+		station:        parsed.Station,
+		requestTimeout: parsed.RequestTimeout,
 	}
-
-	return configuration, nil
 }
 
 func (c Configuration) String() string {

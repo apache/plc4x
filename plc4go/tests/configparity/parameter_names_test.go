@@ -551,6 +551,11 @@ type specifiedDriver struct {
 // specifiedDrivers are the drivers migrated to an options specification. The key is the driver's
 // directory under plc4j/drivers.
 var specifiedDrivers = map[string]specifiedDriver{
+	"ab-eth": {
+		parse:        wrap(abeth.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{abeth.AbEthOptionsDeclarations},
+		goDir:        "../../internal/abeth",
+	},
 	"ads": {
 		parse: adsParse,
 		declarations: [][]spiOptions.Declaration{

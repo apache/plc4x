@@ -23,7 +23,6 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
@@ -37,13 +36,9 @@ import (
 )
 
 const (
-	// defaultTransportCode is the transport a connection string without a scheme gets, mirroring
-	// plc4j AbEthDriver.getDefaultTransportCode.
-	defaultTransportCode = "tcp"
-	// AbEthPort is the TCP port an Allen-Bradley ETH interface listens on, mirroring plc4j's
-	// AbEthDriver.AB_ETH_PORT. Despite the protocol's name this is plain TCP - no raw ethernet
-	// access is needed anywhere.
-	AbEthPort = 2222
+	// defaultTransportCode is the transport a connection string without a scheme gets, as declared
+	// in ab-eth.options.
+	defaultTransportCode = AbEthDefaultTransport
 	// maxConcurrentRequests is what plc4j's AbEthConnection.getMaxConcurrentRequests returns: the
 	// PLC answers one request at a time.
 	maxConcurrentRequests = 1
@@ -113,7 +108,11 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	}
 	// Provide a default-port to the transport, which is used if the user doesn't provide one in the
 	// connection string.
-	driverOptions["defaultTcpPort"] = []string{strconv.Itoa(AbEthPort)}
+	// The port (2222, plc4j's AbEthDriver.AB_ETH_PORT) is declared in ab-eth.options. Despite the
+	// protocol's name this is plain TCP - no raw ethernet access is needed anywhere.
+	for key, value := range AbEthDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
 		driverOptions,

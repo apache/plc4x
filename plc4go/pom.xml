@@ -768,6 +768,20 @@
                   <outputDir>${project.basedir}/internal/umas</outputDir>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/ab-eth/.../ab-eth.options -->
+              <execution>
+                <id>generate-driver-ab-eth-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>ab-eth</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/abeth</outputDir>
+                </configuration>
+              </execution>
               <!-- The connection options, from protocols/eip/.../eip.options -->
               <execution>
                 <id>generate-driver-eip-options</id>
