@@ -902,6 +902,13 @@ Bug Fixes
   the cache replaced a connection reported lost (or closed the
   container). The cache now closes such a connection after
   releasing its lock.
+- plc4j connection cache: when a lease was given back while
+  others waited and connecting for them failed (for example after
+  a reconnect following a reported connection loss failed too),
+  the waiters got the error but the connection stayed marked as
+  leased: every later getConnection() for it waited and timed
+  out until the connection was evicted or the cache closed. It is
+  free again now, and the next getConnection() connects.
 
 ==============================================================
 Apache PLC4X 1.0.0

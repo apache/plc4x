@@ -336,6 +336,12 @@ class ConnectionContainer {
                             queueEntry.future.completeExceptionally(e);
                         }
                     } while(!queue.isEmpty());
+                    // Nobody holds a lease now: without this the container stayed leased to the lease just given
+                    // back, every later lease() queued and timed out, and only an eviction freed it. The idle timeout
+                    // covers a connection a reconnect after a reported loss may still make.
+                    leasedConnection = null;
+                    scheduleIdleTimeout();
+                    forceValidationOnNextLease = forceValidation;
                     return;
                 }
             }

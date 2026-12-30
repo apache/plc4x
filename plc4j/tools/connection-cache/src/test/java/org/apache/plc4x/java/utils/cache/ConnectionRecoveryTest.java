@@ -434,6 +434,35 @@ class ConnectionRecoveryTest {
     }
 
     @Test
+    void aReturnThatCannotConnectForAWaiterLeavesTheContainerFree() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection fourth = new FakeConnection();
+        connects.add(first);
+        connects.add(new PlcConnectionException("device unreachable")); // the reconnect after the loss
+        connects.add(new PlcConnectionException("device unreachable")); // the return, for the waiter
+        connects.add(fourth);
+
+        LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        subscribe(lease);
+        java.util.concurrent.Future<PlcConnection> waiter = container.lease();
+        first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+        drainScheduler();
+        assertTrue(container.isClosed(), "the reconnect failed");
+
+        // The lease comes back while a caller waits; connecting for it fails as well.
+        lease.close();
+        java.util.concurrent.ExecutionException failed =
+            assertThrows(java.util.concurrent.ExecutionException.class, () -> waiter.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(PlcConnectionException.class, failed.getCause());
+        assertFalse(container.isLeased(), "nobody holds a lease, the container must not stay leased");
+
+        LeasedPlcConnection next = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+        assertSame(fourth.connection, next.getDelegate().get());
+        assertEquals(1, fourth.subscriptions.get());
+        next.close();
+    }
+
+    @Test
     void aConnectionWithoutEventsIsNotWatched() throws Exception {
         PlcConnection plain = mock(PlcConnection.class);
         when(plain.isConnected()).thenReturn(true);
