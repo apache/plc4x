@@ -59,6 +59,16 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: the data dictionary download followed the pages
+  of the datatype dictionary and symbol table for as long as the
+  device named a next one, and requested and kept every type
+  definition. It now stops at a page requested before or past
+  16 MiB per table, requests at most 8192 definitions and keeps
+  at most 16 MiB of them with 262144 members, as plc4j does;
+  past that the types are listed without members. Requests at
+  the same time download the dictionary once, and a failed
+  download is tried again.
+
 - plc4j UMAS: the data dictionary download requested and kept
   every type definition the device declared. It now requests
   at most 8192 and keeps at most 16 MiB of definitions with

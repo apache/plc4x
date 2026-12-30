@@ -287,11 +287,13 @@ class UmasVariableBuilder:
             for data_type_reference in self.data_type_references:
                 if data_type_reference.data_type == data_type:
                     if data_type_reference.class_identifier == 2:
+                        # A struct whose definition the download left unresolved
+                        # (see DictionaryLimits) is listed without its members.
                         custom_children: Dict[str, UmasUDTDefinition] = {
                             definition.value: definition
-                            for definition in self.udt_definitions[
-                                data_type_reference.value
-                            ]
+                            for definition in self.udt_definitions.get(
+                                data_type_reference.value, []
+                            )
                         }
                         children: Dict[str, UmasVariable] = {}
                         for kea, child in custom_children.items():
