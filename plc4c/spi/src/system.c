@@ -413,10 +413,11 @@ plc4c_return_code plc4c_system_connect(plc4c_system *system,
   driver->configure_function(NULL, &configuration);
   plc4c_connection_set_configuration(new_connection, configuration);
 
-  // TODO: Somehow let the driver inject default values which the transport can then pickup ...
-
-  // Prepare a configuration data structure for the current transport.
-  result = new_connection->transport->configure(new_connection->transport_connect_information, NULL, &new_connection->transport_configuration);
+  // Prepare a configuration data structure for the current transport, with the driver's default
+  // port for a connection string that names none.
+  result = new_connection->transport->configure(new_connection->transport_connect_information,
+                                                driver->default_port, NULL,
+                                                &new_connection->transport_configuration);
   if (result != OK) {
     return -1;
   }

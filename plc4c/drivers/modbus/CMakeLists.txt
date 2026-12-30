@@ -46,6 +46,7 @@ if (BUILD_PHASE STREQUAL test-compile)
 
     target_link_libraries(plc4c-driver-modbus-test
             plc4c-driver-modbus
+            plc4c-transport-tcp
             unity
             )
     add_test(NAME plc4c-driver-modbus-test COMMAND plc4c-driver-modbus-test)

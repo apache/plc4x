@@ -50,6 +50,8 @@ plc4c_driver* plc4c_driver_s7_create() {
   driver->protocol_code = "s7";
   driver->protocol_name = "Siemens S7 (Basic)";
   driver->default_transport_code = "tcp";
+  // ISO on TCP (RFC 1006)
+  driver->default_port = 102;
   driver->parse_address_function = &plc4c_driver_s7_encode_address;
   driver->configure_function = &plc4c_driver_s7_configure_function;
   driver->connect_function = &plc4c_driver_s7_connect_function;

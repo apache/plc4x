@@ -20,6 +20,10 @@
 #include <unity.h>
 
 #include "plc4c/driver_plc4x_packets.h"
+#include <plc4c/spi/types_private.h>
+#include <plc4c/system.h>
+#include <plc4c/transport_tcp.h>
+#include "plc4c/driver_plc4x.h"
 
 void parser_serializer_test_plc4x_read_write();
 
@@ -65,12 +69,31 @@ void test_plc4x_response_code_mapping(void) {
           (plc4c_plc4x_read_write_plc4x_response_code) 0xFF));
 }
 
+// Connecting only configures the transport and queues the connect task: nothing is opened
+// before the system loop runs, so the configured port can be read right after.
+static uint16_t connect_and_get_tcp_port(char* connection_string) {
+  plc4c_system* system = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_create(&system));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_add_driver(system, plc4c_driver_plc4x_create()));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_add_transport(system, plc4c_transport_tcp_create()));
+  plc4c_connection* connection = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_connect(system, connection_string, &connection));
+  return ((plc4c_transport_tcp_config*) connection->transport_configuration)->port;
+}
+
+void connect_without_a_port_uses_the_plc4x_default_port(void) {
+  TEST_ASSERT_EQUAL_UINT16(59837, connect_and_get_tcp_port("plc4c://127.0.0.1"));
+  TEST_ASSERT_EQUAL_UINT16(59837, connect_and_get_tcp_port("plc4c:tcp://127.0.0.1"));
+  TEST_ASSERT_EQUAL_UINT16(1234, connect_and_get_tcp_port("plc4c://127.0.0.1:1234"));
+}
+
 int main(void) {
   UNITY_BEGIN();
 
   // Execute the auto-generated serializer/parser tests.
   parser_serializer_test_plc4x_read_write();
   RUN_TEST(test_plc4x_response_code_mapping);
+  RUN_TEST(connect_without_a_port_uses_the_plc4x_default_port);
 
   return UNITY_END();
 }

@@ -21,6 +21,7 @@
 
 #include "plc4c/driver_plc4x_encode_decode.h"
 #include "plc4c/driver_plc4x_sm.h"
+#include "constants.h"
 
 plc4c_return_code plc4c_driver_plc4x_configure_function(plc4c_list* parameters,
                                                      void** configuration) {
@@ -44,6 +45,7 @@ plc4c_driver* plc4c_driver_plc4x_create() {
   driver->protocol_code = "plc4c";
   driver->protocol_name = "PLC4X (Proxy-Protocol)";
   driver->default_transport_code = "tcp";
+  driver->default_port = PLC4C_PLC4X_READ_WRITE_CONSTANTS_PLC4X_TCP_DEFAULT_PORT();
   driver->parse_address_function = &plc4c_driver_plc4x_encode_address;
   driver->configure_function = &plc4c_driver_plc4x_configure_function;
   driver->connect_function = &plc4c_driver_plc4x_connect_function;

@@ -23,6 +23,10 @@
 #include "stdio.h"
 #include <stdlib.h>
 #include <string.h>
+#include <plc4c/spi/types_private.h>
+#include <plc4c/system.h>
+#include <plc4c/transport_tcp.h>
+#include "plc4c/driver_s7.h"
 
 void parser_serializer_test_s7_read_write();
 
@@ -305,6 +309,24 @@ void parse_s7_write_response() {
   internal_parse_serialize_test(payload, sizeof(payload));
 }
 
+// Connecting only configures the transport and queues the connect task: nothing is opened
+// before the system loop runs, so the configured port can be read right after.
+static uint16_t connect_and_get_tcp_port(char* connection_string) {
+  plc4c_system* system = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_create(&system));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_add_driver(system, plc4c_driver_s7_create()));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_add_transport(system, plc4c_transport_tcp_create()));
+  plc4c_connection* connection = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_connect(system, connection_string, &connection));
+  return ((plc4c_transport_tcp_config*) connection->transport_configuration)->port;
+}
+
+void connect_without_a_port_uses_the_iso_on_tcp_port(void) {
+  TEST_ASSERT_EQUAL_UINT16(102, connect_and_get_tcp_port("s7://127.0.0.1"));
+  TEST_ASSERT_EQUAL_UINT16(102, connect_and_get_tcp_port("s7:tcp://127.0.0.1"));
+  TEST_ASSERT_EQUAL_UINT16(1234, connect_and_get_tcp_port("s7://127.0.0.1:1234"));
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -326,6 +348,7 @@ int main(void) {
   RUN_TEST(parse_s7_read_error_response);
   RUN_TEST(parse_s7_write_request);
   RUN_TEST(parse_s7_write_response);
+  RUN_TEST(connect_without_a_port_uses_the_iso_on_tcp_port);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/

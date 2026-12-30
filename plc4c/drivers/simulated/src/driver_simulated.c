@@ -413,6 +413,7 @@ plc4c_driver *plc4c_driver_simulated_create() {
   driver->protocol_code = "simulated";
   driver->protocol_name = "Simulated PLC4X Datasource";
   driver->default_transport_code = "dummy";
+  driver->default_port = 0;
   driver->parse_address_function = &plc4c_driver_simulated_encode_address;
   driver->connect_function = &plc4c_driver_simulated_connect_function;
   driver->disconnect_function = &plc4c_driver_simulated_disconnect_function;

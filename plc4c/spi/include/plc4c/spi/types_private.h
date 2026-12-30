@@ -92,8 +92,11 @@ typedef void (*plc4c_connect_free_subscription_response_function)(
 typedef void (*plc4c_connect_free_unsubscription_response_function)(
     plc4c_unsubscription_response *response);
 
+// default_port is the driver's default port (plc4c_driver.default_port): a transport uses it when
+// transport_connect_information names no port.
 typedef plc4c_return_code (*plc4c_transport_configure_function)(
-    char* transport_connect_information, plc4c_list* parameters, void** configuration);
+    char* transport_connect_information, uint16_t default_port, plc4c_list* parameters,
+    void** configuration);
 
 // TODO: Implement the argument.
 typedef plc4c_return_code (*plc4c_transport_open_function)(void* config);
@@ -150,6 +153,9 @@ struct plc4c_driver_t {
   char *protocol_code;
   char *protocol_name;
   char *default_transport_code;
+  // Port the protocol uses when the connection string names none (502 for Modbus/TCP, 102 for
+  // S7); 0 if the protocol has no default port.
+  uint16_t default_port;
   plc4c_connection_configure_function configure_function;
   plc4c_connection_parse_address_item parse_address_function;
   plc4c_connection_connect_function connect_function;

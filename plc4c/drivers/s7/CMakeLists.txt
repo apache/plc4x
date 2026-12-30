@@ -52,12 +52,14 @@ if (BUILD_PHASE STREQUAL test-compile)
     IF (NOT WIN32)
         target_link_libraries(plc4c-driver-s7-test
                 plc4c-driver-s7
+                plc4c-transport-tcp
                 unity
                 m
                 )
     ELSE()
         target_link_libraries(plc4c-driver-s7-test
                 plc4c-driver-s7
+                plc4c-transport-tcp
                 unity
                 )
     ENDIF()

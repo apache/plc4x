@@ -37,19 +37,32 @@
 extern int errno;
 
 plc4c_return_code plc4c_transport_tcp_configure_function(
-    char* transport_connect_information, plc4c_list* parameters, void** configuration) {
+    char* transport_connect_information, uint16_t default_port, plc4c_list* parameters,
+    void** configuration) {
   plc4c_transport_tcp_config* tcp_configuration = malloc(sizeof(plc4c_transport_tcp_config));
   if (tcp_configuration == NULL) {
     return NO_MEMORY;
   }
 
+  // strtok_r skips a leading ':', so ":502" would make "502" the host
+  if (transport_connect_information == NULL || transport_connect_information[0] == ':') {
+    free(tcp_configuration);
+    return INVALID_CONNECTION_STRING;
+  }
   char *port;
   char *host = strtok_r(transport_connect_information, ":", &port);
+  if (host == NULL) {
+    free(tcp_configuration);
+    return INVALID_CONNECTION_STRING;
+  }
   tcp_configuration->address = host;
-  // If no port was specified, generally use the default port for this driver
-  if (strlen(port) == 0) {
-    // TODO: Currently return an error.
-    return INTERNAL_ERROR;
+  // If no port was specified, use the default port of the driver
+  if (port == NULL || strlen(port) == 0) {
+    if (default_port == 0) {
+      free(tcp_configuration);
+      return INVALID_CONNECTION_STRING;
+    }
+    tcp_configuration->port = default_port;
   } else {
     tcp_configuration->port = atoi(port);
   }

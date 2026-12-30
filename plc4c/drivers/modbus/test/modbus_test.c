@@ -23,6 +23,10 @@
 #include "plc4c/spi/read_buffer.h"
 #include "modbus_pdu_read_file_record_response_item.h"
 #include "modbus_pdu_write_file_record_request_item.h"
+#include <plc4c/spi/types_private.h>
+#include <plc4c/system.h>
+#include <plc4c/transport_tcp.h>
+#include "plc4c/driver_modbus.h"
 
 static plc4c_return_code parse_write_file_record_request_item(
     uint8_t* data, uint32_t length,
@@ -83,6 +87,48 @@ void parse_an_empty_count_array(void) {
   TEST_ASSERT_EQUAL_size_t(0, plc4c_utils_list_size(item->data));
 }
 
+// Connecting only configures the transport and queues the connect task: nothing is opened
+// before the system loop runs, so the configured port can be read right after.
+static uint16_t connect_and_get_tcp_port(char* connection_string) {
+  plc4c_system* system = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_create(&system));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_add_driver(system, plc4c_driver_modbus_create()));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_add_transport(system, plc4c_transport_tcp_create()));
+  plc4c_connection* connection = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_system_connect(system, connection_string, &connection));
+  return ((plc4c_transport_tcp_config*) connection->transport_configuration)->port;
+}
+
+void connect_without_a_port_uses_the_modbus_tcp_default_port(void) {
+  TEST_ASSERT_EQUAL_UINT16(502, connect_and_get_tcp_port("modbus-tcp://127.0.0.1"));
+  TEST_ASSERT_EQUAL_UINT16(502, connect_and_get_tcp_port("modbus-tcp:tcp://127.0.0.1"));
+  TEST_ASSERT_EQUAL_UINT16(1234, connect_and_get_tcp_port("modbus-tcp://127.0.0.1:1234"));
+}
+
+void tcp_transport_without_a_port_and_without_a_default_port_is_refused(void) {
+  plc4c_transport* transport = plc4c_transport_tcp_create();
+  char connect_information[] = "127.0.0.1";
+  void* configuration = NULL;
+  TEST_ASSERT_EQUAL_INT(INVALID_CONNECTION_STRING,
+                        transport->configure(connect_information, 0, NULL, &configuration));
+  TEST_ASSERT_NULL(configuration);
+  free(transport);
+}
+
+void tcp_transport_without_a_host_is_refused(void) {
+  plc4c_transport* transport = plc4c_transport_tcp_create();
+  // Both name a port but no host: strtok_r skips the leading ':' and took "502" for the host.
+  char only_a_colon[] = ":";
+  char only_a_port[] = ":502";
+  void* configuration = NULL;
+  TEST_ASSERT_EQUAL_INT(INVALID_CONNECTION_STRING,
+                        transport->configure(only_a_colon, 502, NULL, &configuration));
+  TEST_ASSERT_EQUAL_INT(INVALID_CONNECTION_STRING,
+                        transport->configure(only_a_port, 502, NULL, &configuration));
+  TEST_ASSERT_NULL(configuration);
+  free(transport);
+}
+
 void setUp(void) {}
 
 void tearDown(void) {}
@@ -95,6 +141,9 @@ int main(void) {
   RUN_TEST(parse_refuses_a_count_larger_than_the_buffer);
   RUN_TEST(parse_refuses_a_negative_count);
   RUN_TEST(parse_an_empty_count_array);
+  RUN_TEST(connect_without_a_port_uses_the_modbus_tcp_default_port);
+  RUN_TEST(tcp_transport_without_a_port_and_without_a_default_port_is_refused);
+  RUN_TEST(tcp_transport_without_a_host_is_refused);
 
   return UNITY_END();
 }
