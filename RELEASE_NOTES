@@ -288,9 +288,12 @@ Incompatible changes
     request-timeout-ms below 1, big-endian and
     force-unconnected-operation other than true/false.
   - S7: pdu-size, max-amq-caller, max-amq-callee outside 0..65535,
-    read-timeout-ms below 1. A controller-type,
-    cotp.local-device-group or cotp.remote-device-group that is not
-    one of its values was refused before too, with an unchecked
+    read-timeout-ms below 1, ha-heartbeat-interval-ms and
+    ha-failover-timeout-ms below 1 (s7.options gives them the range
+    now; 0 failed only when the S7H connection was opened). A
+    controller-type, cotp.local-device-group or
+    cotp.remote-device-group that is not one of its values was
+    refused before too, with an unchecked
     IllegalArgumentException; it is a PlcConnectionException now.
   - ADS: target-ams-port and source-ams-port outside 0..65535,
     max-data-type-table-depth outside 1..65535,

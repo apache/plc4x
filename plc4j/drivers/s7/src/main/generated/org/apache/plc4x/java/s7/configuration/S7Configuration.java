@@ -85,7 +85,9 @@ public class S7Configuration implements Configuration {
   private int readTimeout = 10000;
 
   @ConfigurationParameter("ha-heartbeat-interval-ms")
-  @Specified
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(4000)
   @Description("S7H dual-path only: interval between heartbeat ticks (in milliseconds). Each tick pings each inner connection so a standby disruption is detected within interval + ha-failover-timeout-ms. Lower values detect faster but generate more background traffic. Default 4000 (4s).\n"
           + "Not available in plc4go: plc4go has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace\n"
@@ -94,7 +96,9 @@ public class S7Configuration implements Configuration {
   private int haHeartbeatInterval = 4000;
 
   @ConfigurationParameter("ha-failover-timeout-ms")
-  @Specified
+  @Specified(
+      min = 1
+  )
   @IntDefaultValue(2000)
   @Description("S7H dual-path only: maximum time (in milliseconds) the wrapper waits for an operation on the active inner before swapping to the alternate. The same value is used as the per-tick ping timeout in the heartbeat. Lower values fail over faster but risk swapping on transient slow responses. Default 2000 (2s).\n"
           + "Not available in plc4go: plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to\n"

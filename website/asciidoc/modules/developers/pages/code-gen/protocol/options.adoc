@@ -672,7 +672,7 @@ change-of-state subscription every 1000 ms without an option, PLC4Go has no Modb
 | |other default |`security-policy`: Java `Basic256Sha256`, Go `None`; `discovery`: Java `true`, Go `false`
 | |name matching |Go matches option names regardless of case
 
-|S7 |only Java |`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (no S7-H in Go, .NET or C; declared `not-in`).
+|S7 |only Java |`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (from 1; no S7-H in Go, .NET or C; declared `not-in`).
 Go read neither device group nor `read-timeout-ms` before `s7.options`; it reads all three now
 | |only .NET |`subscription-polling-interval-ms` (PLC4Net polls a change-of-state subscription; Java and Go use the
 cyclic services), `ping-address` (Java and Go ping `%M0:BYTE` without an option): declared `only plc4net`

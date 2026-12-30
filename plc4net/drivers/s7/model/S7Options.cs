@@ -30,7 +30,7 @@ namespace org.apache.plc4net.drivers.s7
     public static class S7OptionsSpecification
     {
         /// <summary>The SHA-256 of s7.options (UTF-8, LF line breaks) this code was generated from.</summary>
-        public const string Sha256 = "265c4718573260737dde0c1ab309c81b867d0a055d5de821acedf183582dc612";
+        public const string Sha256 = "a77f8fd50439ee38e2c2af21afee5f93552a0f92be4ff2785f034c22b2c99608";
 
         /// <summary>The drivers of the specification plc4net does not have, with the reason.</summary>
         public static readonly IReadOnlyDictionary<string, string> DriversNotHere = new Dictionary<string, string>

@@ -53,13 +53,13 @@
         doc 'Maximum waiting time (in milliseconds) for a single S7 request/response exchange.'
         [not-in plc4c reason 'plc4c passes no connection-string options to its drivers yet, and its S7 driver does not time out a request']
     ]
-    [option 'ha-heartbeat-interval-ms' duration default '4000'
+    [option 'ha-heartbeat-interval-ms' duration default '4000' range '1..'
         doc 'S7H dual-path only: interval between heartbeat ticks (in milliseconds). Each tick pings each inner connection so a standby disruption is detected within interval + ha-failover-timeout-ms. Lower values detect faster but generate more background traffic. Default 4000 (4s).'
         [not-in plc4go reason 'plc4go has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace']
         [not-in plc4net reason 'plc4net has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace']
         [not-in plc4c reason 'plc4c has no S7H dual-path connection (s7://primary/secondary), so there is no heartbeat to pace']
     ]
-    [option 'ha-failover-timeout-ms' duration default '2000'
+    [option 'ha-failover-timeout-ms' duration default '2000' range '1..'
         doc 'S7H dual-path only: maximum time (in milliseconds) the wrapper waits for an operation on the active inner before swapping to the alternate. The same value is used as the per-tick ping timeout in the heartbeat. Lower values fail over faster but risk swapping on transient slow responses. Default 2000 (2s).'
         [not-in plc4go reason 'plc4go has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to']
         [not-in plc4net reason 'plc4net has no S7H dual-path connection (s7://primary/secondary), so there is nothing to fail over to']

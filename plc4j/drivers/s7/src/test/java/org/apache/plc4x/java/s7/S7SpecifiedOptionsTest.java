@@ -57,4 +57,14 @@ class S7SpecifiedOptionsTest {
         assertEquals("Option 'controller-type' must be one of ANY, S7_200, S7_300, S7_400, S7_1200, S7_1500, LOGO, but was 's7_1500'",
             assertThrows(PlcConnectionException.class, () -> new S7Driver().getConnection("s7://127.0.0.1:1/127.0.0.2:1?controller-type=s7_1500")).getMessage());
     }
+
+    // The S7H heartbeat and failover times start at 1 ms: 0 failed in scheduleAtFixedRate only when the dual-path
+    // connection was opened.
+    @Test
+    void anS7hTimeOfZeroFailsBeforeTheConnectionIsOpened() {
+        assertEquals("Option 'ha-heartbeat-interval-ms' must be a whole number from 1 to 2147483647, but was '0'",
+            assertThrows(PlcConnectionException.class, () -> new S7Driver().getConnection("s7://127.0.0.1:1/127.0.0.2:1?ha-heartbeat-interval-ms=0")).getMessage());
+        assertEquals("Option 'ha-failover-timeout-ms' must be a whole number from 1 to 2147483647, but was '-5'",
+            assertThrows(PlcConnectionException.class, () -> new S7Driver().getConnection("s7://127.0.0.1:1/127.0.0.2:1?ha-failover-timeout-ms=-5")).getMessage());
+    }
 }
