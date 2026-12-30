@@ -18,7 +18,13 @@
  */
 package org.apache.plc4x.java.umas.configuration;
 
+import org.apache.plc4x.java.spi.config.ConfigurationFactory;
+import org.apache.plc4x.java.umas.UmasDriver;
+import org.apache.plc4x.java.umas.readwrite.Constants;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,5 +49,42 @@ class UmasConfigurationTest {
     void tcpTransportDefaultPort() {
         // Just exercise the override; the exact value is implementation detail.
         assertThat(new UmasTcpTransportConfiguration().getDefaultPort()).isPositive();
+    }
+
+    @Test
+    void defaultsAreApplied() {
+        UmasConfiguration cfg = new ConfigurationFactory().createConfiguration(UmasConfiguration.class, "");
+        assertThat(cfg.getUnitIdentifier()).isZero();
+        assertThat(cfg.getRequestTimeout()).isEqualTo(4_000);
+        assertThat(cfg.getMaxFrameSize()).isEqualTo(65_535);
+        assertThat(cfg.isBrowserGenerateArrayNodes()).isTrue();
+    }
+
+    @Test
+    void newConfigurationStartsWithTheDeclaredDefaults() {
+        assertThat(new UmasConfiguration().toString()).isEqualTo("UmasConfiguration{unitIdentifier=0, "
+            + "requestTimeout=4000, maxFrameSize=65535, browserGenerateArrayNodes=true}");
+    }
+
+    @Test
+    void overridesAreParsed() {
+        UmasConfiguration cfg = new ConfigurationFactory().createConfiguration(UmasConfiguration.class,
+            "unit-identifier=3&request-timeout-ms=1500&max-frame-size=260&browser-generate-array-nodes=false");
+        assertThat(cfg.getUnitIdentifier()).isEqualTo(3);
+        assertThat(cfg.getRequestTimeout()).isEqualTo(1_500);
+        assertThat(cfg.getMaxFrameSize()).isEqualTo(260);
+        assertThat(cfg.isBrowserGenerateArrayNodes()).isFalse();
+    }
+
+    @Test
+    void transportsAreTheDeclaredOnes() {
+        UmasDriver driver = new UmasDriver();
+        assertThat(driver.getDefaultTransportCode()).contains("tcp");
+        assertThat(driver.getSupportedTransportCodes()).isEqualTo(List.of("tcp", "test"));
+        assertThat(driver.defaultPorts("tcp")).isEqualTo(Set.of(Constants.UMASTCPDEFAULTPORT));
+        assertThat(driver.defaultPorts("udp")).isEmpty();
+        assertThat(new UmasTcpTransportConfiguration().getDefaultPort()).isEqualTo(Constants.UMASTCPDEFAULTPORT);
+        assertThat(UmasTransports.configurationClass("tcp")).isEqualTo(UmasTcpTransportConfiguration.class);
+        assertThat(UmasTransports.configurationClass("udp")).isNull();
     }
 }

@@ -25,13 +25,11 @@ import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.umas.configuration.UmasConfiguration;
-import org.apache.plc4x.java.umas.configuration.UmasTcpTransportConfiguration;
-import org.apache.plc4x.java.umas.readwrite.Constants;
+import org.apache.plc4x.java.umas.configuration.UmasTransports;
 import org.apache.plc4x.java.umas.tag.SymbolicUmasTag;
 import org.apache.plc4x.java.umas.tag.UmasTag;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -60,28 +58,24 @@ public class UmasDriver extends DriverBase {
 
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return UmasTcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            UmasTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return UmasTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "test");
+        return UmasTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.UMASTCPDEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return UmasTransports.defaultPorts(transportCode);
     }
 
     @Override

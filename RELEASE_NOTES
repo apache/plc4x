@@ -76,6 +76,14 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4j UMAS: the configuration classes are generated from
+  umas.options. A UmasConfiguration created with new has the
+  declared defaults (request-timeout-ms 4000, max-frame-size
+  65535, browser-generate-array-nodes true) instead of 0, 0 and
+  false. The description of browser-generate-array-nodes says
+  that neither plc4j nor plc4go reads it yet. Option names,
+  defaults and parsing are otherwise unchanged.
+
 - plc4go SLMP: the connection options are read by code generated
   from slmp.options, as in plc4j. request-timeout-ms ends at
   2147483647 ms, as plc4j's int does; it took up to 4294967295
