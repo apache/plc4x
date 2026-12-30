@@ -20,12 +20,18 @@
 package bacnetip
 
 import (
+	"bytes"
+	"context"
+	"net/url"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/plc4x/plc4go/spi/testutils"
+	"github.com/apache/plc4x/plc4go/spi/transports"
+	"github.com/apache/plc4x/plc4go/spi/transports/udp"
 )
 
 func TestParseFromOptions_Defaults(t *testing.T) {
@@ -93,6 +99,43 @@ func TestParseFromOptions_InvalidUint(t *testing.T) {
 		"ApduRetries": {"1000"},
 	})
 	assert.Error(t, err)
+}
+
+// A value an option does not take used to be logged by the connection, which then ran with every option
+// at its default. The driver refuses it before it opens anything.
+func TestDriver_GetConnection_refusesABadOption(t *testing.T) {
+	for name, options := range map[string]map[string][]string{
+		"not a number":                   {"ApduRetries": {"many"}},
+		"too large":                      {"ApduRetries": {"1000"}},
+		"remote network without address": {"RemoteNetwork": {"3001"}},
+		"remote address not an address":  {"RemoteNetwork": {"3001"}, "RemoteAddress": {"router"}},
+		"local-port not a port":          {"local-port": {"x"}},
+		"local-port too large":           {"local-port": {"65536"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			driver := NewDriver()
+			t.Cleanup(func() { _ = driver.Close() })
+			connection, err := driver.GetConnection(context.Background(),
+				url.URL{Scheme: "udp", Host: "127.0.0.1:47808"},
+				map[string]transports.Transport{"udp": udp.NewTransport()}, options)
+			if connection != nil {
+				_ = connection.Close()
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid connection options")
+		})
+	}
+}
+
+// local-port is read by the driver and traceEnabled by the connection: neither is an unknown option.
+func TestParseFromOptions_doesNotReportTheOptionsReadElsewhere(t *testing.T) {
+	var logged bytes.Buffer
+	_, err := ParseFromOptions(zerolog.New(&logged), map[string][]string{
+		"local-port":   {"0"},
+		"traceEnabled": {"true"},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, logged.String())
 }
 
 func TestCreateDefaultConfiguration(t *testing.T) {

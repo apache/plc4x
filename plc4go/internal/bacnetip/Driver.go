@@ -85,6 +85,16 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 			Msg("We couldn't find a transport for scheme")
 		return nil, errors.Errorf("couldn't find transport for given transport url %v", transportUrl)
 	}
+	// The options are parsed before anything is opened: a value an option does not take fails the
+	// connection, instead of the connection running with the defaults. The connection parses them
+	// again and reports the ones nothing read, so this parse is quiet.
+	configuration, err := ParseFromOptionsQuietly(connectionLog, driverOptions)
+	if err != nil {
+		return nil, errors.Wrap(err, "invalid connection options")
+	}
+	if _, err := routedDestinationFromConfiguration(configuration); err != nil {
+		return nil, errors.Wrap(err, "invalid connection options")
+	}
 	// Provide a default-port to the transport, used if the user doesn't provide one in the connection string.
 	driverOptions["defaultUdpPort"] = []string{strconv.FormatUint(uint64(model.Constant_BACNETUDPDEFAULTPORT), 10)}
 	// BACnet/IP uses port 47808 on both sides of a conversation; spec-conformant
@@ -100,12 +110,12 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	// process can override via the "local-port" driver option (uint), or 0
 	// for explicit ephemeral.
 	localPort := int(model.Constant_BACNETUDPDEFAULTPORT)
-	if val, ok := driverOptions["local-port"]; ok && len(val) > 0 {
-		if parsed, parseErr := strconv.Atoi(val[0]); parseErr != nil {
-			connectionLog.Warn().Err(parseErr).Str("local-port", val[0]).Msg("ignoring invalid local-port option")
-		} else {
-			localPort = parsed
+	if val, ok := driverOptions["local-port"]; ok && len(val) > 0 && val[0] != "" {
+		parsed, parseErr := strconv.ParseUint(val[0], 10, 16)
+		if parseErr != nil {
+			return nil, errors.Errorf("invalid connection options: local-port must be a port number from 0 to 65535. Was %s", val[0])
 		}
+		localPort = int(parsed)
 	}
 	localAddress := &net.UDPAddr{IP: net.IPv4zero, Port: localPort}
 	connectionLog.Info().Stringer("localAddress", localAddress).Msg("BACnet driver binding local UDP")
@@ -129,12 +139,9 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Wrapf(err, "couldn't initialize transport configuration for given transport url %s", transportUrl.String())
 	}
 
-	// Parse Configuration early so we can propagate the discovery timeout to
-	// the Discoverer for the lifetime of this Driver instance. (Discovery is a
-	// driver-level call, but the timeout is naturally part of Configuration.)
-	if cfg, cfgErr := ParseFromOptionsQuietly(connectionLog, driverOptions); cfgErr == nil {
-		d.discoverer.SetDiscoveryTimeout(time.Duration(cfg.DiscoveryTimeoutSeconds) * time.Second)
-	}
+	// Propagate the discovery timeout to the Discoverer for the lifetime of this Driver instance.
+	// (Discovery is a driver-level call, but the timeout is naturally part of Configuration.)
+	d.discoverer.SetDiscoveryTimeout(time.Duration(configuration.DiscoveryTimeoutSeconds) * time.Second)
 
 	codec := NewMessageCodec(
 		transportInstance,

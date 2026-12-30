@@ -144,6 +144,8 @@ func parseFromOptions(log zerolog.Logger, optionsMap map[string][]string, report
 	// Every option this driver reads goes through the reader, so the ones nothing read can be
 	// reported rather than silently discarded. Deferred, so no return path can skip it.
 	reader := spiOptions.NewOptionReader(log, optionsMap).CaseInsensitive()
+	// The driver reads local-port itself, to bind the transport, and the connection traceEnabled.
+	reader.Ignore("local-port", "traceEnabled")
 	if report {
 		defer reader.ReportUnknown("bacnet-ip")
 	}

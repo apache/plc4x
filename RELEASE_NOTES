@@ -427,6 +427,17 @@ Bug Fixes
   port of its tcp transport (defaultPorts), the port it connects
   to when the connection string names none, as plc4go does. It
   advertised none.
+- plc4go BACnet/IP: a connection option with a value it does not
+  take fails the connection before anything is opened, as in the
+  other plc4go drivers: a number that is not one or does not fit
+  (ApduRetries=1000), RemoteNetwork without RemoteAddress or the
+  other way round, a RemoteAddress that is neither <ip>:<port> nor
+  0x hex, and a local-port that is not a port number. Before, the
+  connection logged a warning and ran with every option at its
+  default (a bad local-port: with 47808), or addressed the local
+  segment instead of the routed device. local-port and traceEnabled
+  are no longer reported as unknown options.
+
 - plc4j C-Bus: the srchk connection option was accepted and then
   ignored; the driver always read the PCI's messages without a
   checksum. With srchk=true it now reads them with one, as a PCI
