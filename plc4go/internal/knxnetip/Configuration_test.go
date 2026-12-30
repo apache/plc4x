@@ -73,6 +73,8 @@ func TestParseFromOptions_refusesWhatAnOptionDoesNotTake(t *testing.T) {
 		"request-timeout-ms not a number":       {"request-timeout-ms": {"soon"}},
 		"request-timeout-ms 0":                  {"request-timeout-ms": {"0"}},
 		"nat-mode not a boolean":                {"nat-mode": {"maybe"}},
+		"nat-mode 1":                            {"nat-mode": {"1"}},
+		"nat-mode t":                            {"nat-mode": {"t"}},
 		"buildingKey not hex":                   {"buildingKey": {"secret"}},
 	} {
 		t.Run(name, func(t *testing.T) {

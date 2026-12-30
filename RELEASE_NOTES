@@ -1284,6 +1284,13 @@ Bug Fixes
   the connection ran with a setting nobody asked for. An option the
   driver does not know is now reported with a warning.
 
+- plc4go KNXnet/IP: nat-mode takes true or false, in any case,
+  as the options specification requires; 1, t, 0, f and values
+  with spaces around them were accepted before and are refused
+  now (plc4j reads a 1 as false). When the option is given more
+  than once, the first value counts, with a warning, as for every
+  other option; it was the last.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

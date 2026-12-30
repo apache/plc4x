@@ -273,14 +273,13 @@ func Test_Connection_getNatMode(t *testing.T) {
 		{"empty option", map[string][]string{"nat-mode": {}}, false},
 		{"true", map[string][]string{"nat-mode": {"true"}}, true},
 		{"uppercase true", map[string][]string{"nat-mode": {"TRUE"}}, true},
-		{"numeric 1", map[string][]string{"nat-mode": {"1"}}, true},
-		{"trimmed true", map[string][]string{"nat-mode": {" true "}}, true},
+		{"numeric 1 is not a boolean", map[string][]string{"nat-mode": {"1"}}, false},
+		{"padded true is not a boolean", map[string][]string{"nat-mode": {" true "}}, false},
 		{"false", map[string][]string{"nat-mode": {"false"}}, false},
-		{"numeric 0", map[string][]string{"nat-mode": {"0"}}, false},
 		{"empty string falls back", map[string][]string{"nat-mode": {""}}, false},
 		{"garbage falls back", map[string][]string{"nat-mode": {"maybe"}}, false},
-		{"repeated last false wins", map[string][]string{"nat-mode": {"true", "false"}}, false},
-		{"repeated last true wins", map[string][]string{"nat-mode": {"false", "true"}}, true},
+		{"repeated first true wins", map[string][]string{"nat-mode": {"true", "false"}}, true},
+		{"repeated first false wins", map[string][]string{"nat-mode": {"false", "true"}}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -21,7 +21,6 @@ package knxnetip
 
 import (
 	"encoding/hex"
-	"strconv"
 	"strings"
 	"time"
 
@@ -108,13 +107,10 @@ func parseConfiguration(reader *spiOptions.OptionReader, options map[string][]st
 		}
 		configuration.requestTimeout = time.Duration(parsed) * time.Millisecond
 	}
-	// nat-mode: when given several times, the last value wins.
-	reader.Ignore("nat-mode")
-	if values := options["nat-mode"]; len(values) > 0 {
-		raw := values[len(values)-1]
-		parsed, err := strconv.ParseBool(strings.TrimSpace(raw))
+	if value := reader.Get("nat-mode"); value != "" {
+		parsed, err := spiOptions.ParseBoolean("nat-mode", value)
 		if err != nil {
-			return Configuration{}, errors.Errorf("nat-mode must be true or false. Was %s", raw)
+			return Configuration{}, err
 		}
 		configuration.natMode = parsed
 	}
