@@ -317,6 +317,14 @@ Bug Fixes
   the same time download the dictionary once, and a failed
   download is tried again.
 
+- plc4py UMAS: every TCP segment received was parsed as exactly
+  one answer, so an answer split across segments failed with an
+  error that closed the connection, and the second of two answers
+  in one segment was dropped and its request timed out. The
+  received bytes are now split into Modbus/TCP frames by the MBAP
+  length field; an answer that does not parse fails its own
+  request and the next frame is still read.
+
 - plc4j UMAS: the data dictionary download requested and kept
   every type definition the device declared. It now requests
   at most 8192 and keeps at most 16 MiB of definitions with
