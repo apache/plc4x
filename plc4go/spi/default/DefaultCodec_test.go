@@ -973,6 +973,8 @@ func Test_defaultCodec_HandleMessages(t *testing.T) {
 				log:                           testutils.ProduceTestingLogger(t),
 			}
 			assert.Equalf(t, tt.want, m.HandleMessages(tt.args.message), "HandleMessages(%v)", tt.args.message)
+			// HandleMessages hands errors to a goroutine that logs through t: wait for it before t ends.
+			m.wg.Wait()
 		})
 	}
 }
