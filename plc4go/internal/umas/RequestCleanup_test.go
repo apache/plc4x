@@ -44,7 +44,6 @@ import (
 // process talks to any device. The same pattern is in slmp/Requests.go, abeth/Requests.go, eip/Requests.go,
 // bacnetip/Reader.go and Writer.go, cbus/Reader.go and Writer.go.
 func TestSendTransactedRequestAndWait_leavesNothingRegisteredOnTheTransactionContext(t *testing.T) {
-	t.Skip("fails until the fix lands: every request leaves a callback registered on the transaction manager's context")
 	transactionContext := newCountingContext()
 	executor := &contextReplacingExecutor{Executor: pool.NewFixedSizeExecutor(1, 10), ctx: transactionContext}
 	executor.Start()

@@ -112,6 +112,23 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 	return m
 }
 
+func (m *MessageCodec) isFatalTransportError(err error) bool {
+	if err == nil || transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) {
+		return false
+	}
+	if transport := m.GetTransportInstance(); transport != nil {
+		return transport.ClassifyError(err) == transports.TransportErrorFatal
+	}
+	return false
+}
+
+func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
+	if err == nil {
+		return nil
+	}
+	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
+}
+
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
 	m.log.Trace().Str("interactionInfo", interactionInfo).Msg("Sending message")
 	apdu, ok := message.(readWriteModel.APDU)
@@ -186,8 +203,8 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	if err := ti.FillBuffer(ctx, func(_ uint, _ byte, _ transports.ExtendedReader) bool {
 		return m.needsMoreBytes(ctx, ti)
 	}); err != nil {
-		if transportError, ok := transports.AsTransportError(err); ok && transportError.Kind() == transports.TransportErrorFatal {
-			return nil, err
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error filling buffer")
 		}
 		// Fall through on non-fatal errors, we might have enough data buffered already.
 		m.log.Trace().Err(err).Msg("Error filling buffer, continuing with what's available")
@@ -199,6 +216,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	for {
 		numBytesAvailable, err := ti.GetNumBytesAvailableInBuffer()
 		if err != nil {
+			if m.isFatalTransportError(err) {
+				m.log.Debug().Err(err).Msg("error getting available bytes")
+				return nil, m.wrapFatalTransportError(err, "error getting available bytes")
+			}
 			m.log.Warn().Err(err).Msg("error getting available bytes")
 			return nil, nil
 		}
@@ -209,6 +230,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		peekSize := min(numBytesAvailable, lengthFieldEnd)
 		header, err := ti.PeekReadableBytes(ctx, peekSize)
 		if err != nil {
+			if m.isFatalTransportError(err) {
+				m.log.Debug().Err(err).Msg("error peeking the length field")
+				return nil, m.wrapFatalTransportError(err, "error peeking the length field")
+			}
 			m.log.Warn().Err(err).Msg("error peeking the length field")
 			return nil, nil
 		}
@@ -235,6 +260,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 
 		frame, err := ti.PeekReadableBytes(ctx, frameSize)
 		if err != nil {
+			if m.isFatalTransportError(err) {
+				m.log.Debug().Err(err).Msg("error peeking the frame")
+				return nil, m.wrapFatalTransportError(err, "error peeking the frame")
+			}
 			m.log.Warn().Err(err).Msg("error peeking the frame")
 			return nil, nil
 		}
@@ -249,12 +278,18 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 			// costing the frames behind it.
 			if _, readErr := ti.Read(ctx, frameSize); readErr != nil {
 				m.log.Debug().Err(readErr).Msg("error discarding an unparseable frame")
+				if m.isFatalTransportError(readErr) {
+					return nil, m.wrapFatalTransportError(readErr, "error discarding an unparseable frame")
+				}
 			}
 			return nil, nil
 		}
 
 		if _, err := ti.Read(ctx, frameSize); err != nil {
 			m.log.Debug().Err(err).Msg("error consuming the parsed frame")
+			if m.isFatalTransportError(err) {
+				return nil, m.wrapFatalTransportError(err, "error consuming the parsed frame")
+			}
 			return nil, nil
 		}
 		m.noteResyncComplete()
@@ -274,8 +309,8 @@ func (m *MessageCodec) skipOneByte(ctx context.Context, reason string, args ...a
 	}
 	if _, err := m.GetTransportInstance().Read(ctx, 1); err != nil {
 		m.log.Debug().Err(err).Msg("error discarding an octet during resync")
-		if transportError, ok := transports.AsTransportError(err); ok && transportError.Kind() == transports.TransportErrorFatal {
-			return false, err
+		if m.isFatalTransportError(err) {
+			return false, m.wrapFatalTransportError(err, "error discarding an octet during resync")
 		}
 		return false, nil
 	}

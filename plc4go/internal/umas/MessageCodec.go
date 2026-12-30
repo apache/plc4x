@@ -96,6 +96,23 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 	return m
 }
 
+func (m *MessageCodec) isFatalTransportError(err error) bool {
+	if err == nil || transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) {
+		return false
+	}
+	if transport := m.GetTransportInstance(); transport != nil {
+		return transport.ClassifyError(err) == transports.TransportErrorFatal
+	}
+	return false
+}
+
+func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
+	if err == nil {
+		return nil
+	}
+	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
+}
+
 // Send serializes one ADU and remembers its UMAS function key on the way out, so Receive can hand
 // the parser what it needs to tell the response types apart.
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
@@ -126,8 +143,8 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	if err := transportInstance.FillBuffer(ctx, func(_ uint, _ byte, _ transports.ExtendedReader) bool {
 		return m.needsMoreBytes(ctx, transportInstance)
 	}); err != nil {
-		if transportError, ok := transports.AsTransportError(err); ok && transportError.Kind() == transports.TransportErrorFatal {
-			return nil, err
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error filling buffer")
 		}
 		// Fall through on non-fatal errors, we might have enough data buffered already.
 		m.log.Trace().Err(err).Msg("Error filling buffer, continuing with what's available")
@@ -135,6 +152,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 
 	numBytesAvailable, err := transportInstance.GetNumBytesAvailableInBuffer()
 	if err != nil {
+		if m.isFatalTransportError(err) {
+			m.log.Debug().Err(err).Msg("Got error reading")
+			return nil, m.wrapFatalTransportError(err, "error getting available bytes")
+		}
 		m.log.Warn().Err(err).Msg("Got error reading")
 		return nil, nil
 	}
@@ -143,6 +164,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	}
 	header, err := transportInstance.PeekReadableBytes(ctx, mbapHeaderSize)
 	if err != nil {
+		if m.isFatalTransportError(err) {
+			m.log.Debug().Err(err).Msg("error peeking the MBAP header")
+			return nil, m.wrapFatalTransportError(err, "error peeking the MBAP header")
+		}
 		m.log.Warn().Err(err).Msg("error peeking the MBAP header")
 		return nil, nil
 	}
@@ -155,6 +180,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 			Msg("The stream head is not a Modbus/TCP header, discarding one byte")
 		if _, discardErr := transportInstance.Read(ctx, 1); discardErr != nil {
 			m.log.Debug().Err(discardErr).Msg("error discarding a byte")
+			if m.isFatalTransportError(discardErr) {
+				return nil, m.wrapFatalTransportError(discardErr, "error discarding a byte")
+			}
 		}
 		return nil, nil
 	}
@@ -169,6 +197,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	data, err := transportInstance.Read(ctx, packetSize)
 	if err != nil {
 		m.log.Debug().Err(err).Msg("Error reading")
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error reading")
+		}
 		return nil, nil
 	}
 	// The transaction identifier is the first field of the header, big endian, and it is what ties

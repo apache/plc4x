@@ -79,20 +79,31 @@ func sendTransactedRequestAndWait(
 	name string,
 	request readWriteModel.SlmpRequestFrame3E,
 ) (readWriteModel.SlmpResponseFrame3E, error) {
-	messageChan := make(chan spi.Message, 1)
-	errChan := make(chan error, 1)
+	type outcome struct {
+		message spi.Message
+		err     error
+	}
+	result := make(chan outcome, 1)
 	transaction := tm.StartTransaction(name)
 	transaction.Submit(name+"Operation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
-		ctx, cancel := context.WithCancel(ctx)
-		context.AfterFunc(transactionContext, cancel)
-		if err := codec.SendRequest(ctx, name, request, acceptsAnyResponseFrame, func(message spi.Message) error {
-			messageChan <- message
+		reqCtx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(transactionContext, cancel)
+		deliver := func(o outcome) {
+			stop()
+			cancel()
+			select {
+			case result <- o:
+			default:
+			}
+		}
+		if err := codec.SendRequest(reqCtx, name, request, acceptsAnyResponseFrame, func(message spi.Message) error {
+			deliver(outcome{message: message})
 			return transaction.EndRequest()
 		}, func(err error) error {
-			errChan <- err
+			deliver(outcome{err: err})
 			return transaction.EndRequest()
 		}); err != nil {
-			errChan <- errors.Wrapf(err, "error sending %s request", name)
+			deliver(outcome{err: errors.Wrapf(err, "error sending %s request", name)})
 			if failErr := transaction.FailRequest(err); failErr != nil {
 				log.Debug().Err(failErr).Msg("error failing request")
 			}
@@ -101,14 +112,15 @@ func sendTransactedRequestAndWait(
 	select {
 	case <-ctx.Done():
 		return nil, errors.Wrapf(ctx.Err(), "%s aborted", name)
-	case err := <-errChan:
-		return nil, errors.Wrapf(err, "error waiting for %s response", name)
-	case message := <-messageChan:
-		response, ok := message.(readWriteModel.SlmpResponseFrame3E)
+	case r := <-result:
+		if r.err != nil {
+			return nil, errors.Wrapf(r.err, "error waiting for %s response", name)
+		}
+		response, ok := r.message.(readWriteModel.SlmpResponseFrame3E)
 		if !ok {
 			// Unreachable while acceptsAnyResponseFrame is the accepts predicate, but a wrong type
 			// here has to be an error rather than a nil the caller dereferences.
-			return nil, errors.Errorf("expected an SlmpResponseFrame3E, got %T", message)
+			return nil, errors.Errorf("expected an SlmpResponseFrame3E, got %T", r.message)
 		}
 		return response, nil
 	}

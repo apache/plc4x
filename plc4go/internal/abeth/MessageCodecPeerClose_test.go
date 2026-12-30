@@ -38,7 +38,6 @@ import (
 // connected. Receive takes the end of the stream for "not enough data yet" instead (MessageCodec.go Receive: FillBuffer's wrapped io.EOF is no TransportError, the availability, peek and read errors end in nil, nil) and the codec keeps
 // polling the closed socket every 10 ms while the waiting request runs into its full timeout.
 func TestMessageCodec_peerClosingTheConnectionFailsTheWaitingRequest(t *testing.T) {
-	t.Skip("fails until the fix lands: the end of the stream from the plc is taken for not enough data yet")
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })

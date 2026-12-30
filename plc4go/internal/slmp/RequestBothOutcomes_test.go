@@ -55,7 +55,6 @@ func (c expiredWhileWritingCodec) SendRequest(ctx context.Context, _ string, _ s
 // The shared executor has NumCPU workers for every connection of the process; here one worker is enough to see
 // the next request never run. umas/Requests.go and abeth/Requests.go have the same two unguarded sends.
 func TestSendTransactedRequestAndWait_aRequestWithTwoOutcomesFreesTheWorker(t *testing.T) {
-	t.Skip("fails until the fix lands: the second outcome of a request blocks on its full errChan and holds the executor's worker")
 	executor := pool.NewFixedSizeExecutor(1, 10)
 	executor.Start()
 	t.Cleanup(func() { go executor.Stop() })

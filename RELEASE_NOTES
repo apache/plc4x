@@ -632,6 +632,22 @@ Bug Fixes
 - plc4go API: PlcConnectionCache.String now takes the cache read
   lock and redacts connection-string keys, instead of reading the
   map without locking and printing raw credentials.
+- plc4go UMAS, SLMP, IEC 60870-5-104, AB-ETH, Firmata: when the
+  remote peer closes the connection, the message codec now stops
+  and fails waiting requests immediately; before, end-of-stream
+  was treated as incomplete data and requests waited for their
+  full timeout while the codec kept polling the closed socket.
+
+- plc4go UMAS, SLMP, AB-ETH: per-request cancellation callbacks
+  registered on the transaction context are now unregistered when
+  each request finishes; before, every request left a callback
+  registered on the shared executor context.
+
+- plc4go UMAS, SLMP, AB-ETH: request outcome delivery now uses a
+  non-blocking single-outcome send; before, a request whose
+  expectation timed out while sending also failed sent both errors
+  into a capacity-1 channel and blocked an executor worker
+  indefinitely once the caller stopped waiting.
 
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this

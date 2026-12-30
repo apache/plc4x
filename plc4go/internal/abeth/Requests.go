@@ -39,13 +39,22 @@ func sendRequestAndWait(
 	request spi.Message,
 	accepts func(spi.Message) bool,
 ) (spi.Message, error) {
-	messageChan := make(chan spi.Message, 1)
-	errChan := make(chan error, 1)
+	type outcome struct {
+		message spi.Message
+		err     error
+	}
+	result := make(chan outcome, 1)
+	deliver := func(o outcome) {
+		select {
+		case result <- o:
+		default:
+		}
+	}
 	if err := codec.SendRequest(ctx, name, request, accepts, func(message spi.Message) error {
-		messageChan <- message
+		deliver(outcome{message: message})
 		return nil
 	}, func(err error) error {
-		errChan <- err
+		deliver(outcome{err: err})
 		return nil
 	}); err != nil {
 		return nil, errors.Wrapf(err, "error sending %s request", name)
@@ -53,10 +62,11 @@ func sendRequestAndWait(
 	select {
 	case <-ctx.Done():
 		return nil, errors.Wrapf(ctx.Err(), "%s aborted", name)
-	case err := <-errChan:
-		return nil, errors.Wrapf(err, "error waiting for %s response", name)
-	case message := <-messageChan:
-		return message, nil
+	case r := <-result:
+		if r.err != nil {
+			return nil, errors.Wrapf(r.err, "error waiting for %s response", name)
+		}
+		return r.message, nil
 	}
 }
 
@@ -72,20 +82,31 @@ func sendTransactedRequestAndWait(
 	request spi.Message,
 	accepts func(spi.Message) bool,
 ) (spi.Message, error) {
-	messageChan := make(chan spi.Message, 1)
-	errChan := make(chan error, 1)
+	type outcome struct {
+		message spi.Message
+		err     error
+	}
+	result := make(chan outcome, 1)
 	transaction := tm.StartTransaction(name)
 	transaction.Submit(name+"Operation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
-		ctx, cancel := context.WithCancel(ctx)
-		context.AfterFunc(transactionContext, cancel)
-		if err := codec.SendRequest(ctx, name, request, accepts, func(message spi.Message) error {
-			messageChan <- message
+		reqCtx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(transactionContext, cancel)
+		deliver := func(o outcome) {
+			stop()
+			cancel()
+			select {
+			case result <- o:
+			default:
+			}
+		}
+		if err := codec.SendRequest(reqCtx, name, request, accepts, func(message spi.Message) error {
+			deliver(outcome{message: message})
 			return transaction.EndRequest()
 		}, func(err error) error {
-			errChan <- err
+			deliver(outcome{err: err})
 			return transaction.EndRequest()
 		}); err != nil {
-			errChan <- errors.Wrapf(err, "error sending %s request", name)
+			deliver(outcome{err: errors.Wrapf(err, "error sending %s request", name)})
 			if failErr := transaction.FailRequest(err); failErr != nil {
 				log.Debug().Err(failErr).Msg("error failing request")
 			}
@@ -94,9 +115,10 @@ func sendTransactedRequestAndWait(
 	select {
 	case <-ctx.Done():
 		return nil, errors.Wrapf(ctx.Err(), "%s aborted", name)
-	case err := <-errChan:
-		return nil, errors.Wrapf(err, "error waiting for %s response", name)
-	case message := <-messageChan:
-		return message, nil
+	case r := <-result:
+		if r.err != nil {
+			return nil, errors.Wrapf(r.err, "error waiting for %s response", name)
+		}
+		return r.message, nil
 	}
 }
