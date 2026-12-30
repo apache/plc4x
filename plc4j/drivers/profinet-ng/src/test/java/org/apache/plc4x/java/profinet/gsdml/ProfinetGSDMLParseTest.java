@@ -119,4 +119,32 @@ public class ProfinetGSDMLParseTest {
         assertEquals(physicalSlots, process.getDeviceAccessPointList().get(0).getPhysicalSlots());
     }
 
+    /**
+     * Most WAGO modules declare their submodules through UseableSubmodules, which the driver does not map:
+     * they are reported as such, and the modules with a VirtualSubmoduleList keep working.
+     */
+    @Test
+    public void wagoModulesWithUseableSubmodulesAreReportedAsUnsupported() throws IOException {
+        ProfinetISO15745Profile profile;
+        try (InputStream in = Objects.requireNonNull(
+            getClass().getClassLoader().getResourceAsStream("GSDML-V2.33-wago-series750_753-20230115.xml"))) {
+            profile = ProfinetISO15745Profile.parse(in);
+        }
+        int unsupported = 0;
+        int supported = 0;
+        for (ProfinetModuleItem module : profile.getProfileBody().getApplicationProcess().getModuleList()) {
+            try {
+                module.getInputDataLength();
+                module.getOutputDataLength();
+                supported++;
+            } catch (UnsupportedOperationException e) {
+                assertTrue(e.getMessage().contains("'" + module.getId() + "' declares its submodules through UseableSubmodules"),
+                    e.getMessage());
+                unsupported++;
+            }
+        }
+        assertEquals(442, unsupported);
+        assertEquals(6, supported);
+    }
+
 }

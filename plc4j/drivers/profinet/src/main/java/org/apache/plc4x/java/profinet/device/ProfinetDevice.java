@@ -73,6 +73,9 @@ public class ProfinetDevice implements PlcSubscriber {
     private int offset = 0;
     private boolean firstMessage = true;
     private boolean setIpAddress = false;
+    // Set when the device description cannot be used. The discovery response that finds it is handled on
+    // the capture thread, which only logs what it throws, so the connect reads it from here.
+    private volatile PlcException configurationError;
 
     public ProfinetDevice(MessageWrapper messageWrapper, String deviceName, String deviceAccess, String subModules, BiFunction<String, String, ProfinetISO15745Profile> gsdHandler) {
         this.messageWrapper = messageWrapper;
@@ -122,8 +125,16 @@ public class ProfinetDevice implements PlcSubscriber {
                 deviceContext.setGsdFile(gsdHandler.apply(vendorId, deviceId));
             }
         } catch (PlcException e) {
+            configurationError = e;
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * The error that made the device description (GSDML) of this device unusable, or {@code null}.
+     */
+    public PlcException getConfigurationError() {
+        return configurationError;
     }
 
     private void send(ProfinetCallable<DceRpc_Packet> callable, int sourcePort, int destPort) {

@@ -61,6 +61,15 @@ Bug Fixes
   without a message, so its device was not found. Such content
   is now skipped, and an XML file in the GSD directory that
   cannot be read is logged as a warning.
+- plc4j PROFINET (profinet and profinet-ng): a GSDML module that
+  declares its submodules through UseableSubmodules (real
+  submodules, e.g. most WAGO 750/753 modules) failed with a
+  NullPointerException when it was configured or found on the
+  device. It now fails with an error that names the module and
+  says that UseableSubmodules are not supported yet. In the
+  profinet driver, the connect now fails with such a GSDML
+  configuration error, which before was only logged as a
+  warning while the connect waited for discovery to time out.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is

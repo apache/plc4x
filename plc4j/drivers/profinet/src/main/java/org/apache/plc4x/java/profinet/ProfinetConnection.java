@@ -64,6 +64,7 @@ import java.net.InetAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -206,6 +207,19 @@ public class ProfinetConnection extends ConnectionBase<ProfinetConfiguration> {
     }
 
     /**
+     * A device whose description (GSDML) cannot be used, e.g. because a configured module is not
+     * supported, fails the connect with that error instead of waiting for discovery to time out.
+     */
+    static void failOnConfigurationError(Collection<ProfinetDevice> devices) throws PlcConnectionException {
+        for (ProfinetDevice device : devices) {
+            PlcException error = device.getConfigurationError();
+            if (error != null) {
+                throw new PlcConnectionException(error.getMessage(), error);
+            }
+        }
+    }
+
+    /**
      * Block until every configured device has been seen on the bus (DCP plus
      * optionally LLDP). Mirrors the original implementation including its 5-cycle
      * give-up threshold and per-cycle 3-second sleep.
@@ -214,6 +228,7 @@ public class ProfinetConnection extends ConnectionBase<ProfinetConfiguration> {
         boolean discovered = false;
         int count = 0;
         while (!discovered) {
+            failOnConfigurationError(devices.values());
             List<ProfinetDevice> missing = new ArrayList<>();
             discovered = true;
             for (ProfinetDevice device : devices.values()) {

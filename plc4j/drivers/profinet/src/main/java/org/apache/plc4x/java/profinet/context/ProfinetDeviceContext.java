@@ -494,7 +494,12 @@ public class ProfinetDeviceContext {
                             throw new PlcConnectionException("Couldn't find reference module " + subModule + " in GSD file.");
                         }
 
-                        this.modules[currentSlot] = new ProfinetModuleImpl(foundReferencedModule, inputOffset, outputOffset, currentSlot);
+                        try {
+                            this.modules[currentSlot] = new ProfinetModuleImpl(foundReferencedModule, inputOffset, outputOffset, currentSlot);
+                        } catch (UnsupportedOperationException e) {
+                            // A module the driver cannot map yet, e.g. one with UseableSubmodules
+                            throw new PlcConnectionException(e.getMessage(), e);
+                        }
 
                         inputOffset += this.modules[currentSlot].getInputIoPsSize();
                         outputOffset += this.modules[currentSlot].getOutputIoCsSize();

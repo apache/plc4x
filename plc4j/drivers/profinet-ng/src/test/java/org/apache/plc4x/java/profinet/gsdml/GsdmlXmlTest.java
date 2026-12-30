@@ -19,6 +19,7 @@
 package org.apache.plc4x.java.profinet.gsdml;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -177,6 +178,48 @@ class GsdmlXmlTest {
 
         assertEquals(1, profile.getProfileBody().getApplicationProcess().getDeviceAccessPointList().get(0)
             .getSystemDefinedSubmoduleList().getInterfaceSubmodules().size());
+    }
+
+    private static ProfinetModuleItem module(String content) throws IOException {
+        return parse("<ApplicationProcess><ModuleList><ModuleItem ID=\"M1\" ModuleIdentNumber=\"0x1\">" + content
+            + "</ModuleItem></ModuleList></ApplicationProcess>")
+            .getProfileBody().getApplicationProcess().getModuleList().get(0);
+    }
+
+    /**
+     * A module that declares its submodules through {@code UseableSubmodules} (real submodules) has no
+     * {@code VirtualSubmoduleList}. The driver does not map those submodules yet, so every access to them
+     * says so instead of failing with a NullPointerException or pretending the module has none.
+     */
+    @Test
+    void submodulesDeclaredThroughUseableSubmodulesAreReportedAsUnsupported() throws IOException {
+        ProfinetModuleItem module = module("<UseableSubmodules><SubmoduleItemRef SubmoduleItemTarget=\"S1\""
+            + " AllowedInSubslots=\"1\"/></UseableSubmodules>");
+
+        for (Executable access : List.<Executable>of(module::getVirtualSubmoduleList, module::getInputDataLength,
+            module::getOutputDataLength)) {
+            UnsupportedOperationException thrown = assertThrows(UnsupportedOperationException.class, access);
+            assertEquals("GSDML module 'M1' declares its submodules through UseableSubmodules, which is not supported yet",
+                thrown.getMessage());
+        }
+    }
+
+    @Test
+    void aModuleWithoutAnySubmodulesSaysSo() throws IOException {
+        ProfinetModuleItem module = module("");
+
+        UnsupportedOperationException thrown = assertThrows(UnsupportedOperationException.class,
+            module::getInputDataLength);
+        assertEquals("GSDML module 'M1' declares no VirtualSubmoduleList", thrown.getMessage());
+    }
+
+    @Test
+    void anEmptyVirtualSubmoduleListIsNoSubmodules() throws IOException {
+        ProfinetModuleItem module = module("<VirtualSubmoduleList/><UseableSubmodules/>");
+
+        assertTrue(module.getVirtualSubmoduleList().isEmpty());
+        assertEquals(0, module.getInputDataLength());
+        assertEquals(0, module.getOutputDataLength());
     }
 
     @ParameterizedTest
