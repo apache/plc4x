@@ -15,6 +15,7 @@ properties, and known non-findings before reporting issues. Apache PLC4X is a
 client library for industrial protocols (most of which are unauthenticated /
 unencrypted by design); the threat model is about which threats the library
 takes on versus which are left to the operator and the OT network.
+Privately reported issues are handled with the `security-triage` skill.
 
 ## Where everything lives
 
@@ -54,6 +55,7 @@ The Maven plugin that runs the generators (`plc4x-maven-plugin`) lives in `apach
 - building or testing one language or module → `build-and-test`
 - before opening or updating a pull request → `prepare-pr` (it runs `adversarial-review`)
 - adding or changing agent rules or skills → `agent-knowledge`
+- triaging a privately reported security issue → `security-triage`
 
 ## CRITICAL GUARDRAILS
 
