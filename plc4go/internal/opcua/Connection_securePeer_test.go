@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -582,6 +583,73 @@ func TestConnection_secured_closeDuringARenewal(t *testing.T) {
 	saw := peer.saw()
 	assert.Equal(t, []string{"CloseSession", "CloseSecureChannel"}, saw[len(saw)-2:])
 	assert.Empty(t, peer.refusals())
+}
+
+// A read or a write runs on a goroutine of the connection, which the close waits for: the answer
+// can arrive while that goroutine is still on its way out of the send, so the caller may go on
+// and close while it runs. A read or a write after the close is refused at once.
+func TestConnection_secured_closeWaitsForRequests(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer := newSecurePeer(t, supportedSecurityPolicies[0], modeSignAndEncrypt)
+	connection := newSecurePeerConnection(t, peer, map[string][]string{"security-policy": {"Basic256Sha256"}})
+	require.NoError(t, connection.Connect(ctx))
+
+	// The next send is answered by the peer and then held in the transport.
+	var holdNext atomic.Bool
+	held := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(held) }) }
+	defer release()
+	transportInstance := connection.messageCodec.GetTransportInstance().(*test.TransportInstance)
+	transportInstance.SetWriteInterceptor(func(transportInstance *test.TransportInstance, data []byte) {
+		peer.intercept(transportInstance, data)
+		if holdNext.CompareAndSwap(true, false) {
+			<-held
+		}
+	})
+
+	holdNext.Store(true)
+	writeBuilder := connection.WriteRequestBuilder()
+	writeBuilder.AddTagAddress("string", peerTags["string"], "held")
+	writeRequest, err := writeBuilder.Build()
+	require.NoError(t, err)
+	writeResult := <-writeRequest.Execute(ctx)
+	require.NoError(t, writeResult.GetErr())
+	require.Equal(t, "OK", writeResult.GetResponse().GetResponseCode("string").GetName())
+
+	// The answer is in, the goroutine of the write is still in the send.
+	requestsEnded := make(chan struct{})
+	go func() {
+		connection.wg.Wait()
+		close(requestsEnded)
+	}()
+	assert.Never(t, func() bool {
+		select {
+		case <-requestsEnded:
+			return true
+		default:
+			return false
+		}
+	}, 200*time.Millisecond, 5*time.Millisecond, "the goroutine of the write is not waited for")
+	release()
+	select {
+	case <-requestsEnded:
+	case <-ctx.Done():
+		t.Fatal("the goroutine of the write does not end")
+	}
+
+	require.NoError(t, connection.Close())
+	readBuilder := connection.ReadRequestBuilder()
+	readBuilder.AddTagAddress("int32", peerTags["int32"])
+	readRequest, err := readBuilder.Build()
+	require.NoError(t, err)
+	readResult := <-readRequest.Execute(ctx)
+	require.Error(t, readResult.GetErr())
+	assert.Contains(t, readResult.GetErr().Error(), "the connection is closed")
+	writeResult = <-writeRequest.Execute(ctx)
+	require.Error(t, writeResult.GetErr())
+	assert.Contains(t, writeResult.GetErr().Error(), "the connection is closed")
 }
 
 // An answer the server abandons (an Abort chunk) fails the request at once, and the connection

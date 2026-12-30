@@ -54,7 +54,9 @@ func NewWriter(connection *Connection, _options ...options.WithOption) *Writer {
 func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteRequest) <-chan apiModel.PlcWriteRequestResult {
 	m.log.Trace().Msg("Writing")
 	result := make(chan apiModel.PlcWriteRequestResult, 1)
-	go m.WriteSync(ctx, writeRequest, result)
+	if !m.connection.startRequest(func() { m.WriteSync(ctx, writeRequest, result) }) {
+		result <- spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.New("the connection is closed"))
+	}
 	return result
 }
 

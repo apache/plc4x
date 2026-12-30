@@ -59,6 +59,10 @@ type Connection struct {
 	tracer       tracer.Tracer
 
 	wg sync.WaitGroup // use to track spawned go routines
+	// requests guards closing: reads and writes start their goroutines on wg only while the
+	// connection is not closing, so that Close waits for the ones started.
+	requests sync.RWMutex `ignore:"true"`
+	closing  bool         `ignore:"true"`
 
 	log      zerolog.Logger       `ignore:"true"`
 	_options []options.WithOption `ignore:"true"` // Used to pass them downstream
@@ -119,6 +123,9 @@ func (c *Connection) GetMessageCodec() spi.MessageCodec {
 
 func (c *Connection) Connect(ctx context.Context) error {
 	c.log.Trace().Msg("Connecting")
+	c.requests.Lock()
+	c.closing = false
+	c.requests.Unlock()
 	c.log.Trace().Msg("connecting codec")
 	if err := c.messageCodec.Connect(ctx); err != nil {
 		return errors.Wrap(err, "Error connecting codec")
@@ -147,6 +154,9 @@ func (c *Connection) Connect(ctx context.Context) error {
 func (c *Connection) Close() error {
 	ctx, cancelFunc := utils.WithNamedTimeout(context.Background(), "connection close timeout", c.disconnectTimeout)
 	defer cancelFunc()
+	c.requests.Lock()
+	c.closing = true
+	c.requests.Unlock()
 
 	// Close the session and the channel on the server while the codec still runs, then close the
 	// codec and the transport. The server answers CloseSecureChannel by closing the connection, so
@@ -161,6 +171,18 @@ func (c *Connection) Close() error {
 	c.wg.Wait()
 	c.log.Info().Msg("disconnected")
 	return err
+}
+
+// startRequest runs a read or a write on c.wg, so that Close waits for it; it runs nothing and
+// returns false once the connection closes.
+func (c *Connection) startRequest(request func()) bool {
+	c.requests.RLock()
+	defer c.requests.RUnlock()
+	if c.closing {
+		return false
+	}
+	c.wg.Go(request)
+	return true
 }
 
 func (c *Connection) GetMetadata() apiModel.PlcConnectionMetadata {
