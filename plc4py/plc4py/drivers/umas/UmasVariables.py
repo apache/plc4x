@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Pattern, Set, Union
 from plc4py.api.value.PlcValue import PlcValue
 from plc4py.api.exceptions.exceptions import (
     PlcDataTypeNotFoundException,
+    PlcFieldParseException,
     PlcRuntimeException,
 )
 from plc4py.protocols.umas.readwrite.UmasDataType import UmasDataType
@@ -187,20 +188,47 @@ class UmasArrayVariable(UmasVariable):
     start_index: int
     end_index: int
 
-    def get_read_variable_reference(self, address: str) -> VariableReadRequestReference:
+    def _element_index(self, address: str) -> Optional[int]:
+        """The element an address names after the array's name ("A.3"), in the array's
+        own bounds; None for an address naming the whole array ("A")."""
         split_tag_address: List[str] = address.split(".")
-        address_index = None
-        if len(split_tag_address) > 1:
-            address_index = int(split_tag_address[1])
+        if len(split_tag_address) < 2:
+            return None
+        try:
+            index = int(split_tag_address[1])
+        except ValueError:
+            raise PlcFieldParseException(
+                f"{split_tag_address[1]!r} is not an element index of array "
+                f"{self.variable_name}"
+            ) from None
+        if not self.start_index <= index <= self.end_index:
+            raise PlcFieldParseException(
+                f"Element {index} is outside the bounds "
+                f"[{self.start_index}..{self.end_index}] of array {self.variable_name}"
+            )
+        return index
+
+    def get_read_variable_reference(self, address: str) -> VariableReadRequestReference:
+        address_index = self._element_index(address)
         data_type_enum = UmasDataType(self.data_type)
-        if address_index:
+        # A read reference has 8 bits of offset, the rest goes into the base offset as
+        # for an elementary variable.
+        if address_index is not None:
+            byte_offset = (
+                self.offset
+                + (address_index - self.start_index) * data_type_enum.data_type_size
+            )
+        else:
+            byte_offset = self.offset
+        base_offset = self.base_offset + (byte_offset // 0x100)
+        offset = byte_offset % 0x100
+        if address_index is not None:
             return VariableReadRequestReference(
                 is_array=0,
                 data_size_index=data_type_enum.request_size,
                 block=self.block_no,
-                base_offset=self.base_offset,
-                offset=self.offset
-                + (address_index - self.start_index) * data_type_enum.data_type_size,
+                base_offset=base_offset,
+                offset=offset,
                 array_length=None,
             )
         else:
@@ -208,8 +236,8 @@ class UmasArrayVariable(UmasVariable):
                 is_array=1,
                 data_size_index=data_type_enum.request_size,
                 block=self.block_no,
-                base_offset=self.base_offset,
-                offset=self.offset,
+                base_offset=base_offset,
+                offset=offset,
                 array_length=self.end_index - self.start_index + 1,
             )
 
@@ -219,22 +247,18 @@ class UmasArrayVariable(UmasVariable):
         value: PlcValue,
         max_payload_bytes: int = MAX_WRITE_PAYLOAD_BYTES,
     ) -> VariableWriteRequestReference:
-        split_tag_address: List[str] = address.split(".")
-        address_index = None
-        if len(split_tag_address) > 1:
-            address_index = int(split_tag_address[1])
+        address_index = self._element_index(address)
         data_type_enum = UmasDataType(self.data_type)
 
-        if address_index:
+        if address_index is not None:
             write_buffer = WriteBufferByteBased(
-                UmasDataType(self.data_type).data_type_size * address_index,
-                ByteOrder.LITTLE_ENDIAN,
+                data_type_enum.data_type_size, ByteOrder.LITTLE_ENDIAN
             )
             DataItem.static_serialize(
                 write_buffer,
                 value,
-                UmasDataType(self.data_type),
-                address_index,
+                data_type_enum,
+                1,
                 ByteOrder.LITTLE_ENDIAN,
             )
             return VariableWriteRequestReference(
@@ -244,7 +268,7 @@ class UmasArrayVariable(UmasVariable):
                 base_offset=self.base_offset,
                 offset=self.offset
                 + (address_index - self.start_index) * data_type_enum.data_type_size,
-                array_length=address_index,
+                array_length=None,
                 record_data=bytearray(write_buffer.bb),
             )
         else:

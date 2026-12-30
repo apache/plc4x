@@ -71,6 +71,14 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: an array element address ("A.3") was taken as the
+  whole array for element 0, sized a write by the index instead
+  of one element (so writing element 2 or later failed), and was
+  not checked against the array's bounds. An element is now one
+  element at its offset from the declared lower bound, an index
+  outside the bounds fails, and a read past the first 256 bytes
+  of the block carries the rest in the base offset.
+
 - plc4py UMAS: writing a whole array built a buffer as large as
   the array bounds the device declared, whatever the application
   supplied, and filled the elements it did not supply with zeros.

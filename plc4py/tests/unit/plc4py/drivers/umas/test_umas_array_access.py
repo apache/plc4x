@@ -20,7 +20,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from plc4py.api.exceptions.exceptions import PlcRuntimeException
+from plc4py.api.exceptions.exceptions import (
+    PlcFieldParseException,
+    PlcRuntimeException,
+)
 from plc4py.drivers.umas.UmasConfiguration import UmasConfiguration
 from plc4py.drivers.umas.UmasDevice import UmasDevice
 from plc4py.drivers.umas.UmasTag import UmasTagBuilder
@@ -73,3 +76,55 @@ def test_the_device_bounds_a_write_by_its_frame_size():
     )
     with pytest.raises(PlcRuntimeException, match="more than the 100 bytes"):
         device._sort_write_tags_based_on_memory_address(request)
+
+
+@pytest.mark.parametrize(
+    "start, end, index, offset",
+    [
+        (1, 3, 1, ARRAY_OFFSET),
+        (1, 3, 3, ARRAY_OFFSET + 4),
+        (0, 2, 0, ARRAY_OFFSET),
+        (0, 2, 2, ARRAY_OFFSET + 4),
+        (-2, 2, -2, ARRAY_OFFSET),
+        (-2, 2, 0, ARRAY_OFFSET + 4),
+    ],
+)
+def test_an_element_write_sends_one_element_at_its_offset(start, end, index, offset):
+    reference = int_array(start, end).get_write_variable_reference(
+        f"A.{index}", PlcINT(7)
+    )
+    assert reference.is_array == 0
+    assert reference.offset == offset
+    assert bytes(reference.record_data) == bytes([7, 0])
+
+
+@pytest.mark.parametrize(
+    "start, end, index, offset",
+    [
+        (1, 3, 3, ARRAY_OFFSET + 4),
+        (0, 2, 0, ARRAY_OFFSET),
+        (-2, 2, 0, ARRAY_OFFSET + 4),
+    ],
+)
+def test_an_element_read_reads_one_element_at_its_offset(start, end, index, offset):
+    reference = int_array(start, end).get_read_variable_reference(f"A.{index}")
+    assert reference.is_array == 0
+    assert reference.base_offset == 0
+    assert reference.offset == offset
+
+
+def test_an_element_read_past_the_first_256_bytes_moves_into_the_base_offset():
+    # A read reference has 8 bits of offset: the rest goes into the base offset, as for
+    # a variable that is not an array.
+    reference = int_array(0, 199, 0x1F0).get_read_variable_reference("A.20")
+    assert (reference.base_offset, reference.offset) == (0x02, 0x18)
+    whole = int_array(0, 199, 0x1F0).get_read_variable_reference("A")
+    assert (whole.base_offset, whole.offset, whole.array_length) == (0x01, 0xF0, 200)
+
+
+@pytest.mark.parametrize("address", ["A.0", "A.4", "A.-1", "A.", "A.x"])
+def test_an_element_outside_the_bounds_is_refused(address):
+    with pytest.raises(PlcFieldParseException):
+        int_array(1, 3).get_write_variable_reference(address, PlcINT(7))
+    with pytest.raises(PlcFieldParseException):
+        int_array(1, 3).get_read_variable_reference(address)
