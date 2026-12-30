@@ -373,6 +373,11 @@ Bug Fixes
   over TCP or UDP default to port 502, as the drivers already
   advertised.
 
+- plc4j ADS: source-ams-net-id and target-ams-net-id refuse an
+  octet above 255 when the connection is created, as plc4go does.
+  Before, 1.2.3.4.5.300 was accepted and the connection failed
+  when it sent its first request.
+
 - plc4go ADS: load-symbol-and-data-type-tables takes true or
   false, in any case, as in plc4j. 1, t, T, 0, f and F were
   accepted before and are refused now, and mixed case (fAlSe) was

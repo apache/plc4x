@@ -149,6 +149,12 @@ public class AdsConfiguration implements Configuration {
         }
         String[] split = address.split("\\.");
         short[] shorts = ArrayUtils.toPrimitive(Stream.of(split).map(Integer::parseInt).map(Integer::shortValue).toArray(Short[]::new));
+        // Each octet travels as a uint 8: a larger one was accepted here and failed when the first request was sent.
+        for (short octet : shorts) {
+            if (octet > 255) {
+                throw new IllegalArgumentException(address + " is not an AMS net id: each of its six octets must be from 0 to 255");
+            }
+        }
         return new AmsNetId(shorts[0], shorts[1], shorts[2], shorts[3], shorts[4], shorts[5]);
     }
 

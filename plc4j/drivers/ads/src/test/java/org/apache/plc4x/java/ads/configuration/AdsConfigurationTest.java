@@ -89,6 +89,16 @@ class AdsConfigurationTest {
         assertThrows(IllegalArgumentException.class, () -> AdsConfiguration.amsNetIdOf("1.2.3"));
     }
 
+    /** Each octet travels as a uint 8, so one above 255 is refused when the connection string is read, as in plc4go. */
+    @Test
+    void amsNetIdOfRejectsAnOctetAbove255() {
+        assertEquals(255, AdsConfiguration.amsNetIdOf("255.0.0.0.1.1").getOctet1());
+        assertThrows(IllegalArgumentException.class, () -> AdsConfiguration.amsNetIdOf("192.168.0.256.1.1"));
+        assertThrows(IllegalArgumentException.class, () -> AdsConfiguration.amsNetIdOf("999.1.1.1.1.1"));
+        assertThrows(IllegalArgumentException.class, () -> new ConfigurationFactory().createConfiguration(
+            AdsConfiguration.class, REQUIRED_PARAMS.replace("1.2.3.4.5.6", "1.2.3.4.5.300")));
+    }
+
     @Test
     void converter() {
         AdsConfiguration.AmsNetIdConverter converter = new AdsConfiguration.AmsNetIdConverter();
