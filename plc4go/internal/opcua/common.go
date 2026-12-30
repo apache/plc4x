@@ -253,6 +253,9 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 				responseCode = apiModel.PlcResponseCode_UNSUPPORTED
 				localLog.Error().Type("variant", variant).Msg("Data type is not supported ")
 			}
+		} else if results[count].GetStatusCode() == nil {
+			// Neither a value nor a status: the status is Good and the value null (OPC UA Part 6).
+			localLog.Debug().Str("tagName", tagName).Msg("No value and no status in the response")
 		} else {
 			if results[count].GetStatusCode().GetStatusCode() == uint32(readWriteModel.OpcuaStatusCode_BadNodeIdUnknown) {
 				responseCode = apiModel.PlcResponseCode_NOT_FOUND

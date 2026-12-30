@@ -160,7 +160,10 @@ func (p *opcuaPeer) answer(request readWriteModel.ExtensionObjectDefinition) rea
 		var results []readWriteModel.DataValue
 		p.lock.Lock()
 		for _, item := range request.GetNodesToRead() {
-			if value, ok := p.values[peerNodeKey(item.GetNodeId())]; ok {
+			if peerNodeKey(item.GetNodeId()) == "Empty" {
+				// Neither a value nor a status.
+				results = append(results, readWriteModel.NewDataValue(false, false, false, false, false, false, nil, nil, nil, nil, nil, nil))
+			} else if value, ok := p.values[peerNodeKey(item.GetNodeId())]; ok {
 				results = append(results, readWriteModel.NewDataValue(false, false, false, false, false, true, value, nil, nil, nil, nil, nil))
 			} else {
 				results = append(results, readWriteModel.NewDataValue(false, false, false, false, true, false, nil,
@@ -462,6 +465,18 @@ func TestConnection_read_withoutResults(t *testing.T) {
 
 	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
 	assert.Equal(t, "INTERNAL_ERROR", response.GetResponseCode("int32").GetName())
+}
+
+// A result with neither a value nor a status, which OPC UA allows (status Good, value null), reads
+// as a null value; it used to dereference the missing status and the read never returned.
+func TestConnection_read_withoutValueAndStatus(t *testing.T) {
+	connection, _, _ := connectToPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	response := readFromPeer(t, ctx, connection, map[string]string{"empty": "ns=2;s=Empty;DINT"})
+	assert.Equal(t, "OK", response.GetResponseCode("empty").GetName())
+	assert.Nil(t, response.GetValue("empty"))
 }
 
 // A write request is built with the values converted by the value handler of the driver; the
