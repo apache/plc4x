@@ -541,6 +541,11 @@ Bug Fixes
   during processing", after marking it as fetched. It now fills
   and caches only the tags answered OK and throws one
   OPMException naming every rejected tag with its response code.
+- plc4j OPM: an entity field of type char or Character (also as
+  array or list element) failed with a ClassCastException, as a
+  CHAR or WCHAR value comes as a one-character String. Such a
+  field now takes a value of exactly one character; a longer or
+  empty value fails with an OPMException naming the tag.
 
 ==============================================================
 Apache PLC4X 1.0.0

@@ -266,6 +266,11 @@ public class PlcEntityInterceptor {
                     setField(entityClass, proxy, response, clazzFieldName, tagName);
                 } catch (NoSuchFieldException | IllegalAccessException e) {
                     throw new PlcRuntimeException(e);
+                } catch (PlcRuntimeException e) {
+                    // The value does not fit the field, e.g. a string of two characters for a char field
+                    String reason = e.getCause() instanceof ClassCastException ? e.getCause().getMessage() : e.getMessage();
+                    rejected.add(String.format("Unable to assign tag '%s': %s", tagName, reason));
+                    continue;
                 }
                 // Fill into Cache
                 lastFetched.put(tagName, Instant.now());
@@ -432,7 +437,7 @@ public class PlcEntityInterceptor {
             Object value = getTyped(m.getReturnType(), m.getGenericReturnType(), response, fqn);
             setForField(field, proxy, value);
         } catch (ClassCastException e) {
-            throw new OPMException("Unable to return response as suitable type", e);
+            throw new OPMException(String.format("Unable to return response of tag '%s' as suitable type: %s", fqn, e.getMessage()), e);
         } catch (Exception e) {
             throw new OPMException("Problem during processing", e);
         }
@@ -580,6 +585,8 @@ public class PlcEntityInterceptor {
             return response.getAllBigDecimals(sourceFieldName);
         } else if (elementType == String.class) {
             return response.getAllStrings(sourceFieldName);
+        } else if (elementType == char.class || elementType == Character.class) {
+            return response.getAllStrings(sourceFieldName).stream().map(PlcEntityInterceptor::toChar).toList();
         } else if (elementType == LocalTime.class) {
             return response.getAllTimes(sourceFieldName);
         } else if (elementType == LocalDate.class) {
@@ -635,6 +642,8 @@ public class PlcEntityInterceptor {
                 return response.getFloat(sourceFieldName);
             } else if (clazz == double.class) {
                 return response.getDouble(sourceFieldName);
+            } else if (clazz == char.class) {
+                return toChar(response.getString(sourceFieldName));
             }
         }
 
@@ -658,6 +667,8 @@ public class PlcEntityInterceptor {
             return response.getBigDecimal(sourceFieldName);
         } else if (clazz == String.class) {
             return response.getString(sourceFieldName);
+        } else if (clazz == Character.class) {
+            return toChar(response.getString(sourceFieldName));
         } else if (clazz == LocalTime.class) {
             return response.getTime(sourceFieldName);
         } else if (clazz == LocalDate.class) {
@@ -674,6 +685,23 @@ public class PlcEntityInterceptor {
 
         // If nothing matched, throw
         throw new ClassCastException("Unable to return response item " + responseObject + "(" + responseObject.getClass() + ") as instance of " + clazz);
+    }
+
+    /**
+     * A CHAR or WCHAR value comes as a String of one character. A value of any other length does
+     * not fit a char field: it is neither cut nor padded.
+     *
+     * @throws ClassCastException if the value is not exactly one character
+     */
+    private static char toChar(String value) {
+        if (value == null) {
+            throw new ClassCastException("the tag has no value, a char takes exactly one character");
+        }
+        if (value.length() != 1) {
+            throw new ClassCastException(String.format("the value '%s' has %d characters, a char takes exactly one",
+                value, value.length()));
+        }
+        return value.charAt(0);
     }
 
     /**
