@@ -30,7 +30,7 @@ namespace org.apache.plc4net.drivers.s7
     public static class S7OptionsSpecification
     {
         /// <summary>The SHA-256 of s7.options (UTF-8, LF line breaks) this code was generated from.</summary>
-        public const string Sha256 = "188d07098b8e28f02648b09ecb552fe91aa2015b275c5b551c5ef727168e24f6";
+        public const string Sha256 = "265c4718573260737dde0c1ab309c81b867d0a055d5de821acedf183582dc612";
 
         /// <summary>The drivers of the specification plc4net does not have, with the reason.</summary>
         public static readonly IReadOnlyDictionary<string, string> DriversNotHere = new Dictionary<string, string>
@@ -132,6 +132,7 @@ namespace org.apache.plc4net.drivers.s7
         /// <summary>
         /// <c>pdu-size</c>:
         /// Maximum size of an S7 data-packet sent to and received from the remote PLC.
+        /// plc4net: asks for the PDU length plc4j and plc4go ask for (the TPDU size that holds it, 8192 at most, minus 16 bytes), but its cotp transport always asks for a TPDU size of 1024 bytes and splits a larger message into several TPDUs; it has no cotp.tpdu-size
         /// </summary>
         public ushort PduSize { get; init; } = 1024;
 

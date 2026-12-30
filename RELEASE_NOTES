@@ -190,7 +190,8 @@ New Features
 - plc4net S7: the controller-type connection option (ANY, S7_200,
   S7_300, S7_400, S7_1200, S7_1500, LOGO; default ANY) is read, as
   in plc4j and plc4go; it was ignored with a warning. With LOGO the
-  driver asks for a PDU of 480 bytes when pdu-size is 1024, and
+  driver works from a pdu-size of 480 when pdu-size is 1024 (so it
+  asks for a PDU of 496 bytes, see below), and
   with S7_200 or LOGO it refuses the UserData services (block
   list, buffered alarms, alarm and cyclic subscriptions) without
   sending a request, as plc4j and plc4go do. plc4net does not
@@ -418,11 +419,23 @@ Bug Fixes
   outside 0 to 15 was refused.
 
 - plc4net S7: pdu-size, max-amq-caller and max-amq-callee accept
-  0, as in plc4j and plc4go (0 was refused). The values are sent
-  in Setup Communication as they are; with pdu-size=0 the PDU
-  length the CPU grants is taken, as in plc4j. Until the CPU
-  answers, a message of up to 240 bytes is accepted also when
-  pdu-size is smaller.
+  0, as in plc4j and plc4go (0 was refused). The job counts are
+  sent in Setup Communication as they are. Until the CPU answers,
+  a message of up to 240 bytes is accepted also when pdu-size is
+  smaller.
+
+- plc4net S7: Setup Communication asks for the PDU length plc4j
+  and plc4go ask for: the COTP TPDU size of 128 to 8192 bytes that
+  holds pdu-size, less 16 bytes. By default (pdu-size=1024) that is
+  1008 (it asked for 1024); pdu-size=240, 480, 960, 1920 ask for
+  240, 496, 1008, 2032, a LOGO at the default 496 (was 480),
+  pdu-size=0 112 (was 0). The PDU length the CPU grants is taken,
+  also when it is larger than the one asked for (it was refused),
+  unless it is below what every S7 device supports (240 bytes, or
+  the length asked for when that is smaller), as in plc4j. The
+  COTP connection request still asks for a TPDU of 1024 bytes
+  whatever pdu-size is; a larger message is split into several
+  TPDUs.
 
 - plc4net S7: cotp.local-tsap and cotp.remote-tsap are decimal
   numbers from 0 to 65535, as plc4j reads them and the S7 page
@@ -431,8 +444,8 @@ Bug Fixes
   where plc4j takes 300; 0x0200 is refused now.
 
 - plc4c S7: a connection asks the CPU for the PDU length plc4go
-  asks for, the COTP TPDU size less 16 bytes (1008 with the
-  default pdu-size of 1024). It asked for 65530: it subtracted
+  and plc4j ask for, the COTP TPDU size less 16 bytes (1008 with
+  the default pdu-size of 1024). It asked for 65530: it subtracted
   16 from the code of the TPDU size (0x0a), not from its bytes.
 
 - plc4net transports: their options have the names, prefix,

@@ -23,7 +23,7 @@
 #define PLC4C_S7_OPTIONS_H_
 
 /* The SHA-256 of s7.options this header was generated from (its text with LF line breaks). */
-#define PLC4C_S7_OPTIONS_SHA256 "188d07098b8e28f02648b09ecb552fe91aa2015b275c5b551c5ef727168e24f6"
+#define PLC4C_S7_OPTIONS_SHA256 "265c4718573260737dde0c1ab309c81b867d0a055d5de821acedf183582dc612"
 
 /* s7 */
 #define PLC4C_S7_OPTIONS_S7_PROTOCOL_CODE "s7"

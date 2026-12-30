@@ -648,7 +648,8 @@ keeps the UserData services with `ANY` (declared `in plc4net`)
 `s7_options.h`. Its default transport is `tcp`, as in Go
 | |behaves differently |`pdu-size`: both derive the COTP TPDU size from it (the smallest of 128 to 8192 bytes that
 holds it) and ask for that size minus 16 bytes; above 8192 Go finds no TPDU size and Java takes 8192, and an
-explicit `cotp.tpdu-size` (Java only) keeps `pdu-size` as it is (declared `in plc4go`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
+explicit `cotp.tpdu-size` (Java only) keeps `pdu-size` as it is (declared `in plc4go`); .NET asks for the same PDU
+length, but its COTP transport always asks for a TPDU of 1024 bytes (declared `in plc4net`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
 default-transport`); ranges (`pdu-size` and the `max-amq-*` above 65535, `read-timeout-ms=0`) are refused by Go
 only, as for Modbus
 | |scope |`cotp.local-rack` and the other `cotp.*` options: a transport option in Java, a driver option in Go, same
@@ -753,7 +754,9 @@ Later, not part of the pilot:
   nothing today because no case of the mspec switches on it. Rack and slot take any 32-bit number, as in Go and
   Java, whose TSAP encoding lets a rack above 15 spill into the device-group byte: a `range '0..15'` for every
   language would be the follow-up. `cotp.local-tsap` and `cotp.remote-tsap` are read by hand: they belong to a
-  COTP transport specification.
+  COTP transport specification. Its COTP transport asks for a TPDU of 1024 bytes whatever `pdu-size` is (and
+  splits larger messages); asking for the TPDU that holds `pdu-size`, and a `cotp.tpdu-size`, need the transport
+  to take the size from the driver.
 . *PLC4C S7.* Every option is declared `not-in plc4c` (no options through the SPI, see PLC4C Modbus); the driver
   has no request timeout, no S7-H, no subscriptions and no ping. Its controller enum has no `S7_200`; once options
   are passed, `controller-type` needs a mapping by name as the device groups have.

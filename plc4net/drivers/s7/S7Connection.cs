@@ -76,9 +76,13 @@ namespace org.apache.plc4net.drivers.s7
 
         private const int InitialPollIntervalMs = 2;
         private const int MaximumPollIntervalMs = 20;
-        // The PDU length plc4j and plc4go ask a LOGO for when pdu-size is 1024, the default.
+        // The pdu-size plc4go and plc4j take for a LOGO when pdu-size is 1024, the default.
         private const int DefaultPduSize = 1024;
         private const int LogoPduSize = 480;
+
+        // The COTP TPDU sizes, and the bytes of a TPDU that a PDU cannot use (TPKT and COTP headers and more).
+        private static readonly int[] TpduSizes = { 128, 256, 512, 1024, 2048, 4096, 8192 };
+        private const int TpduOverhead = 16;
 
         // The smallest PDU length S7 CPUs negotiate (S7-200, LOGO and the smallest S7-300), plc4j's MIN_PDU_SIZE.
         private const int MinimumPduSize = 240;
@@ -146,22 +150,16 @@ namespace org.apache.plc4net.drivers.s7
             _localDeviceGroup = DeviceGroupValue(options.CotpLocalDeviceGroup);
             _remoteTsap = TsapParameter(connectionString, "cotp.remote-tsap");
             _localTsap = TsapParameter(connectionString, "cotp.local-tsap");
-            _requestedPduSize = options.PduSize;
             _controllerType = options.ControllerType;
-            // A LOGO only works with a small PDU: plc4j and plc4go ask it for 480 bytes when pdu-size is the default
-            // length (also when it was written out).
-            if (_controllerType == ControllerType.Logo && _requestedPduSize == DefaultPduSize)
-            {
-                _requestedPduSize = LogoPduSize;
-            }
+            _requestedPduSize = RequestedPduLength(options.PduSize, _controllerType);
             _maxAmqCaller = options.MaxAmqCaller;
             _maxAmqCallee = options.MaxAmqCallee;
             _readTimeoutMs = checked((int)options.ReadTimeout.TotalMilliseconds);
             _pingTag = S7Tag.Parse(options.PingAddress);
 
             // Until Setup Communication is answered, the codec takes messages up to the requested PDU length, and
-            // at least up to the smallest one a CPU grants: a pdu-size of 0 (or below what the answer to Setup
-            // Communication takes) would drop that answer.
+            // at least up to the smallest one a CPU grants: a small pdu-size (asked as 112, the TPDU of 128 bytes
+            // less 16) would drop that answer.
             _codec = new S7MessageCodec(transport, OnMessage, Math.Max(_requestedPduSize, MinimumPduSize));
             _subscriptions = new PollingSubscriptionManager(this, Parse,
                 options.SubscriptionPollingInterval,
@@ -287,12 +285,14 @@ namespace org.apache.plc4net.drivers.s7
                 throw new PlcConnectionException("The answer to S7 Setup Communication carried no setup parameter.");
             }
 
-            // A pdu-size of 0 asks for no limit of this side, as in plc4j: the CPU's length is taken.
-            if (setup.PduLength == 0 || (_requestedPduSize > 0 && setup.PduLength > _requestedPduSize))
+            // As plc4j: the CPU's length is taken, unless it is below what every S7 device supports (240 bytes, or
+            // the length asked for when that is smaller). plc4go takes any length.
+            var minimumPduLength = Math.Min(MinimumPduSize, _requestedPduSize);
+            if (setup.PduLength < minimumPduLength)
             {
                 throw new PlcConnectionException(
                     $"S7 Setup Communication returned an invalid PDU length {setup.PduLength}; " +
-                    $"the requested maximum was {_requestedPduSize}.");
+                    $"every S7 device supports {minimumPduLength} bytes.");
             }
 
             NegotiatedPduLength = setup.PduLength;
@@ -1092,6 +1092,36 @@ namespace org.apache.plc4net.drivers.s7
         }
 
         private int PduLength => NegotiatedPduLength > 0 ? NegotiatedPduLength : _requestedPduSize;
+
+        /// <summary>
+        /// The COTP TPDU size that holds the given pdu-size: the smallest of 128 to 8192 bytes, 8192 for a larger one
+        /// (plc4j's <c>tpduSizeFor</c>; plc4go finds none above 8192, as s7.options declares).
+        /// </summary>
+        internal static int TpduSizeFor(int pduSize)
+        {
+            foreach (var tpduSize in TpduSizes)
+            {
+                if (tpduSize >= pduSize)
+                {
+                    return tpduSize;
+                }
+            }
+            return TpduSizes[TpduSizes.Length - 1];
+        }
+
+        /// <summary>
+        /// The PDU length Setup Communication asks for, as plc4go and plc4j ask: the largest that fits into the TPDU
+        /// size that holds pdu-size (that size less 16 bytes), so 1008 for the default of 1024. A LOGO left at the
+        /// default works from 480 (a LOGO only works with a small PDU), so it is asked for 496.
+        /// </summary>
+        internal static int RequestedPduLength(int pduSize, ControllerType controllerType)
+        {
+            if (controllerType == ControllerType.Logo && pduSize == DefaultPduSize)
+            {
+                pduSize = LogoPduSize;
+            }
+            return TpduSizeFor(pduSize) - TpduOverhead;
+        }
 
         /// <summary>The S7-ANY address of one tag.</summary>
         internal static S7AddressAny ToAddress(S7Tag tag)

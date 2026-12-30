@@ -120,7 +120,7 @@ namespace org.apache.plc4net.drivers.s7.test
 
             var frames = Frames(transport.GetAllWrittenData());
             Assert.Equal(2, frames.Count); // the Connection Request, then Setup Communication
-            Assert.Equal(S7Frames.SetupRequest(1, 1024), frames[1]);
+            Assert.Equal(S7Frames.SetupRequest(1, 1008), frames[1]);
             Assert.Equal(240, connection.NegotiatedPduLength);
         }
 
@@ -131,30 +131,49 @@ namespace org.apache.plc4net.drivers.s7.test
 
             var connection = Connect(transport, S7Uri + "&pdu-size=480");
 
-            Assert.Equal(S7Frames.SetupRequest(1, 480), Frames(transport.GetAllWrittenData())[1]);
+            // As plc4go and plc4j: the TPDU of 512 bytes holds 480, and 16 bytes of it are not the PDU's.
+            Assert.Equal(S7Frames.SetupRequest(1, 496), Frames(transport.GetAllWrittenData())[1]);
             Assert.Equal(480, connection.NegotiatedPduLength);
         }
 
         [Fact]
-        public void A_PDU_length_and_job_counts_of_0_are_asked_for_and_the_CPU_s_PDU_length_is_taken()
+        public void A_PDU_size_and_job_counts_of_0_are_accepted_and_the_CPU_s_PDU_length_is_taken()
         {
-            // plc4go and plc4j accept 0 for the three (s7.options: range 0..65535); plc4j, which asks for pdu-size
-            // as plc4net does, takes the length the CPU grants.
+            // plc4go and plc4j accept 0 for the three (s7.options: range 0..65535). A pdu-size of 0 is held by the
+            // smallest TPDU, 128 bytes, so 112 is asked for; the CPU's larger length is taken, as in plc4j.
             var transport = Ready(240);
 
             var connection = Connect(transport, S7Uri + "&pdu-size=0&max-amq-caller=0&max-amq-callee=0");
 
-            Assert.Equal(S7Frames.SetupRequest(1, 0, 0, 0), Frames(transport.GetAllWrittenData())[1]);
+            Assert.Equal(S7Frames.SetupRequest(1, 112, 0, 0), Frames(transport.GetAllWrittenData())[1]);
             Assert.Equal(240, connection.NegotiatedPduLength);
         }
 
         [Theory]
-        // plc4j (S7DriverContext) and plc4go (NewDriverContext) ask a LOGO for 480 bytes when pdu-size is 1024.
-        [InlineData("&controller-type=LOGO", 480)]
-        [InlineData("&controller-type=LOGO&pdu-size=1024", 480)]
-        [InlineData("&controller-type=LOGO&pdu-size=960", 960)]
-        [InlineData("&controller-type=S7_200", 1024)]
-        [InlineData("&controller-type=S7_1500", 1024)]
+        // plc4j's DriverContextTest / plc4go's getNearestMatchingTpduSize: the TPDU size that holds pdu-size less 16.
+        [InlineData(0, 112)]
+        [InlineData(128, 112)]
+        [InlineData(129, 240)]
+        [InlineData(240, 240)]
+        [InlineData(480, 496)]
+        [InlineData(960, 1008)]
+        [InlineData(1024, 1008)]
+        [InlineData(1920, 2032)]
+        [InlineData(8192, 8176)]
+        [InlineData(65535, 8176)]
+        public void The_PDU_length_asked_for_is_that_of_the_TPDU_that_holds_pdu_size(int pduSize, int asked)
+        {
+            Assert.Equal(asked, S7Connection.RequestedPduLength(pduSize, ControllerType.Any));
+        }
+
+        [Theory]
+        // plc4j (S7DriverContext) and plc4go (NewDriverContext) take 480 for a LOGO when pdu-size is 1024, and ask
+        // for the TPDU of 512 bytes less 16.
+        [InlineData("&controller-type=LOGO", 496)]
+        [InlineData("&controller-type=LOGO&pdu-size=1024", 496)]
+        [InlineData("&controller-type=LOGO&pdu-size=960", 1008)]
+        [InlineData("&controller-type=S7_200", 1008)]
+        [InlineData("&controller-type=S7_1500", 1008)]
         public void A_LOGO_is_asked_for_a_small_PDU(string options, int pduLength)
         {
             var transport = Ready(240);
@@ -171,17 +190,30 @@ namespace org.apache.plc4net.drivers.s7.test
 
             Connect(transport, S7Uri + "&max-amq-caller=65535&max-amq-callee=3");
 
-            Assert.Equal(S7Frames.SetupRequest(1, 1024, 65535, 3), Frames(transport.GetAllWrittenData())[1]);
+            Assert.Equal(S7Frames.SetupRequest(1, 1008, 65535, 3), Frames(transport.GetAllWrittenData())[1]);
         }
 
         [Fact]
-        public void Connect_rejects_a_PDU_length_larger_than_the_requested_limit()
+        public void A_PDU_length_larger_than_asked_for_is_taken_as_plc4j_and_plc4go_take_it()
         {
             var transport = Ready(1025);
 
-            var exception = Assert.Throws<PlcConnectionException>(() => Connect(transport));
+            var connection = Connect(transport);
 
-            Assert.Contains("invalid PDU length 1025", exception.Message);
+            Assert.Equal(1025, connection.NegotiatedPduLength);
+        }
+
+        [Theory]
+        [InlineData("", 239)]
+        [InlineData("", 0)]
+        [InlineData("&pdu-size=0", 111)]
+        public void Connect_rejects_a_PDU_length_below_what_every_S7_device_supports(string options, int granted)
+        {
+            var transport = Ready((ushort)granted);
+
+            var exception = Assert.Throws<PlcConnectionException>(() => Connect(transport, S7Uri + options));
+
+            Assert.Contains($"invalid PDU length {granted}", exception.Message);
         }
 
         [Fact]
@@ -1624,8 +1656,9 @@ namespace org.apache.plc4net.drivers.s7.test
         [Fact]
         public async Task Large_wstring_array_elements_split_across_multiple_PDUs()
         {
+            // A CPU granting less than 240 bytes is accepted only when less was asked for (pdu-size=128 asks for 112).
             var transport = Ready(128);
-            using var connection = ConnectQuietly(transport);
+            using var connection = ConnectQuietly(transport, S7Uri + "&pdu-size=128");
             var first = new byte[204];
             var second = new byte[204];
             first[1] = second[1] = 100;
