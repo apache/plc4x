@@ -199,7 +199,7 @@ func (s *segmentedRequestSender) segmentApdu(invokeId uint8, seq uint8, moreFoll
 	return readWriteModel.NewAPDUConfirmedRequest(
 		true,
 		moreFollows,
-		true,
+		s.driverContext.acceptsSegmentedResponses(),
 		s.driverContext.maxSegmentsAccepted,
 		s.driverContext.maxApduLengthAccepted,
 		invokeId,

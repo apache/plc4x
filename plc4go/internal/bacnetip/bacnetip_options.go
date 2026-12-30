@@ -35,7 +35,7 @@ type BacnetIpOptions struct {
 	MaxApduLengthAccepted uint16
 
 	// SegmentationSupported is segmentation-supported.
-	// Segmentation this client supports, declared in its confirmed requests.
+	// Segmentation this client supports. Its confirmed requests accept a segmented answer (segmented-response-accepted) with segmented-both and segmented-receive only; a device then answers what does not fit in one APDU with an abort.
 	SegmentationSupported string
 
 	// MaxSegmentsAccepted is max-segments-accepted.
@@ -43,7 +43,7 @@ type BacnetIpOptions struct {
 	MaxSegmentsAccepted uint8
 
 	// ApduTimeout is apdu-timeout-ms.
-	// Time, in milliseconds, to wait for the answer to a confirmed request (a read, a write, a COV subscription) that is not sent in segments. A request sent in segments waits for each segment acknowledgement and for the answer by the segment timeout of 5 seconds.
+	// Time, in milliseconds, to wait for the answer to a confirmed request (a read, a write, a COV subscription) that is not sent in segments. A request is sent once: a device that does not answer in time fails it. A request sent in segments waits up to 5 seconds for each segment acknowledgement, and for the answer as long as the caller allows, at most a minute.
 	ApduTimeout time.Duration
 
 	// ApduRetries is apdu-retries.
@@ -141,7 +141,7 @@ func ParseBacnetIpOptions(reader *spiOptions.OptionReader) (BacnetIpOptions, err
 		result.CovLifetimeSeconds = uint32(parsed)
 	}
 	if value := reader.Get("discovery-timeout-seconds"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("discovery-timeout-seconds", value, 0, 4294967295)
+		parsed, err := spiOptions.ParseUnsigned("discovery-timeout-seconds", value, 1, 4294967295)
 		if err != nil {
 			return BacnetIpOptions{}, err
 		}

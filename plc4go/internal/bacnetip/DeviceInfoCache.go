@@ -21,19 +21,15 @@ package bacnetip
 
 import (
 	"net"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/apache/plc4x/plc4go/protocols/bacnetip/readwrite/model"
-	"github.com/apache/plc4x/plc4go/spi/errors"
 )
 
 // DeviceInfo captures everything we need to know to address a remote BACnet
 // device for routed Read/Write/Subscribe requests. Most fields are populated
-// from IAm responses (during discovery or in response to WhoIs); the seed
-// entries from Configuration.StaticDevices supply Address + SourceNetwork only.
+// from IAm responses (during discovery or in response to WhoIs).
 type DeviceInfo struct {
 	// DeviceId is the BACnet device-instance number (0..4194303).
 	DeviceId uint32
@@ -117,71 +113,4 @@ func (c *DeviceInfoCache) All() []DeviceInfo {
 		out = append(out, *e)
 	}
 	return out
-}
-
-// LoadStatic seeds the cache from a Configuration.StaticDevices string. The
-// format is comma-separated entries of the form "<deviceId>@<network>:<host>:<port>".
-// Whitespace around separators is tolerated.
-//
-//	"1234@0:10.0.0.5:47808,42@1:10.0.0.6:47808"
-//
-// Entries that fail to parse are skipped and counted in the returned error;
-// the cache always contains every entry that did parse cleanly.
-func (c *DeviceInfoCache) LoadStatic(spec string) error {
-	if spec == "" {
-		return nil
-	}
-	var failures []string
-	for raw := range strings.SplitSeq(spec, ",") {
-		entry := strings.TrimSpace(raw)
-		if entry == "" {
-			continue
-		}
-		info, err := parseStaticDevice(entry)
-		if err != nil {
-			failures = append(failures, entry+": "+err.Error())
-			continue
-		}
-		c.Put(info)
-	}
-	if len(failures) > 0 {
-		return errors.Errorf("parsing static devices: %s", strings.Join(failures, "; "))
-	}
-	return nil
-}
-
-// parseStaticDevice parses a single entry of the form
-// "<deviceId>@<network>:<host>:<port>".
-func parseStaticDevice(entry string) (DeviceInfo, error) {
-	atIdx := strings.IndexByte(entry, '@')
-	if atIdx <= 0 || atIdx == len(entry)-1 {
-		return DeviceInfo{}, errors.New(`expected "<deviceId>@<network>:<host>:<port>"`)
-	}
-	deviceIdPart := entry[:atIdx]
-	remainder := entry[atIdx+1:]
-
-	deviceId, err := strconv.ParseUint(deviceIdPart, 10, 32)
-	if err != nil {
-		return DeviceInfo{}, errors.Wrap(err, "deviceId")
-	}
-
-	netSep := strings.IndexByte(remainder, ':')
-	if netSep <= 0 {
-		return DeviceInfo{}, errors.New("missing ':' after network number")
-	}
-	networkPart := remainder[:netSep]
-	hostPort := remainder[netSep+1:]
-	network, err := strconv.ParseUint(networkPart, 10, 16)
-	if err != nil {
-		return DeviceInfo{}, errors.Wrap(err, "network")
-	}
-	addr, err := net.ResolveUDPAddr("udp", hostPort)
-	if err != nil {
-		return DeviceInfo{}, errors.Wrap(err, "host:port")
-	}
-	return DeviceInfo{
-		DeviceId:      uint32(deviceId),
-		SourceNetwork: uint16(network),
-		Address:       addr,
-	}, nil
 }

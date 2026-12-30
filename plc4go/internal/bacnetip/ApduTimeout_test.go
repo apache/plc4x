@@ -93,3 +93,37 @@ func TestGetConnection_bindsTheLocalPortOfTheUdpTransport(t *testing.T) {
 	require.NotNil(t, device.lastSrc)
 	assert.Equal(t, localPort, device.lastSrc.Port)
 }
+
+// segmentation-supported decides whether the confirmed requests accept a segmented answer: a client that
+// does not receive segments must not ask for them.
+func TestRead_declaresWhetherItAcceptsASegmentedAnswer(t *testing.T) {
+	for segmentation, accepts := range map[string]bool{
+		"segmented-both":     true,
+		"segmented-receive":  true,
+		"segmented-transmit": false,
+		"no-segmentation":    false,
+	} {
+		t.Run(segmentation, func(t *testing.T) {
+			log := testutils.ProduceTestingLogger(t)
+			device := startFakeBacnetDevice(t, log)
+			t.Cleanup(device.stop)
+
+			dm := plc4go.NewPlcDriverManager(options.WithCustomLogger(log))
+			dm.RegisterDriver(NewDriver(options.WithCustomLogger(log)))
+			apiTransports.RegisterUdpTransport(dm)
+			connStr := fmt.Sprintf("bacnet-ip:udp://127.0.0.1:%d?udp.local-port=0&apdu-timeout-ms=3000&segmentation-supported=%s",
+				device.port(), segmentation)
+			connectCtx, cancelConnect := context.WithTimeout(t.Context(), 10*time.Second)
+			t.Cleanup(cancelConnect)
+			conn, err := dm.GetConnection(connectCtx, connStr)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
+
+			_, _, ok := readPresentValue(t, conn)
+			require.True(t, ok, "read did not complete")
+			device.mu.Lock()
+			defer device.mu.Unlock()
+			assert.Equal(t, accepts, device.lastAcceptsSegmentedResponse)
+		})
+	}
+}

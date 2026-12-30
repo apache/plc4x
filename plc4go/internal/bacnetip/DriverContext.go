@@ -35,12 +35,13 @@ type DriverContext struct {
 	configuration Configuration
 
 	// maxApduLengthAccepted is the Configuration.MaxApduLengthAccepted byte count
-	// translated to its BACnet enum value (used in IAm responses and confirmed
-	// requests). E.g. 1476 → MaxApduLengthAccepted_NUM_OCTETS_1476.
+	// translated to its BACnet enum value (declared in confirmed requests).
+	// E.g. 1476 → MaxApduLengthAccepted_NUM_OCTETS_1476.
 	maxApduLengthAccepted model.MaxApduLengthAccepted `stringer:"true"`
 
 	// segmentation is Configuration.SegmentationSupported translated to its
-	// BACnet enum. Defaults to SEGMENTED_BOTH for unknown strings.
+	// BACnet enum. Defaults to SEGMENTED_BOTH for unknown strings. It decides
+	// the segmented-response-accepted bit of confirmed requests.
 	segmentation model.BACnetSegmentation `stringer:"true"`
 
 	// maxSegmentsAccepted is Configuration.MaxSegmentsAccepted translated to its
@@ -71,6 +72,13 @@ func NewDriverContext(configuration Configuration) DriverContext {
 		awaitSetupComplete:           true,
 		awaitDisconnectComplete:      true,
 	}
+}
+
+// acceptsSegmentedResponses is the segmented-response-accepted bit of this client's confirmed requests:
+// set when segmentation-supported says it receives segments (segmented-both, segmented-receive).
+func (d DriverContext) acceptsSegmentedResponses() bool {
+	return d.segmentation == model.BACnetSegmentation_SEGMENTED_BOTH ||
+		d.segmentation == model.BACnetSegmentation_SEGMENTED_RECEIVE
 }
 
 // withApduTimeout bounds the wait for the answer to a confirmed request that is not sent in segments by

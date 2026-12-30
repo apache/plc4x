@@ -95,7 +95,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 		apdu := readWriteModel.NewAPDUConfirmedRequest(
 			false,
 			false,
-			true,
+			m.driverContext.acceptsSegmentedResponses(),
 			m.driverContext.maxSegmentsAccepted,
 			m.driverContext.maxApduLengthAccepted,
 			invokeId,

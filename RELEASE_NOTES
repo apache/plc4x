@@ -412,10 +412,9 @@ Incompatible changes
 - plc4j C-Bus: CBusConfiguration and CBusTcpTransportConfiguration
   are generated from c-bus.options, with the same names, option
   and getters; the srchk field is private now (it was public).
-  srchk defaults to true, as in plc4go: the driver reads and
-  writes the PCI's messages with checksums unless the connection
-  string says srchk=false, which a PCI out of reset (no SRCHK)
-  needs. Before, srchk was accepted and then ignored, and the
+  srchk defaults to true, as in plc4go: the driver reads the
+  PCI's messages with checksums unless the connection string says
+  srchk=false, which a PCI out of reset (no SRCHK) needs. Before, srchk was accepted and then ignored, and the
   driver always read the messages without a checksum.
 
 - plc4go C-Bus: the connection options are generated from
@@ -466,7 +465,13 @@ Incompatible changes
 - plc4go BACnet/IP: apdu-timeout-ms (default 3000, from 1) bounds
   the wait for the answer to a read, a write or a COV subscription
   that is not sent in segments; the driver waited up to a minute
-  whatever it said.
+  whatever it said. The request is not sent again: a device that
+  answers more slowly needs a larger apdu-timeout-ms.
+
+- plc4go BACnet/IP: segmentation-supported takes effect: with
+  no-segmentation or segmented-transmit the confirmed requests no
+  longer say that a segmented answer is accepted (they always
+  did). discovery-timeout-seconds starts at 1; 0 stood for 5.
 
 - plc4j and plc4go UMAS: browser-generate-array-nodes is no longer
   an option. Nothing read it: both browsers list an array as one

@@ -50,8 +50,10 @@ type fakeBacnetDevice struct {
 	log     zerolog.Logger
 	gotReqs int
 	lastSrc *net.UDPAddr // source of the last confirmed request
-	ctx     context.Context
-	mu      sync.Mutex
+	// lastAcceptsSegmentedResponse is the segmented-response-accepted bit of the last confirmed request.
+	lastAcceptsSegmentedResponse bool
+	ctx                          context.Context
+	mu                           sync.Mutex
 }
 
 func startFakeBacnetDevice(t *testing.T, log zerolog.Logger) *fakeBacnetDevice {
@@ -125,6 +127,9 @@ func (d *fakeBacnetDevice) extractInvokeId(data []byte) (uint8, bool) {
 		d.log.Warn().Msgf("fake device: not a confirmed request: %T", apdu)
 		return 0, false
 	}
+	d.mu.Lock()
+	d.lastAcceptsSegmentedResponse = cr.GetSegmentedResponseAccepted()
+	d.mu.Unlock()
 	return cr.GetInvokeId(), true
 }
 

@@ -234,7 +234,7 @@ func (m *Subscriber) sendSubscribeCOV(ctx context.Context, handle *SubscriptionH
 	)
 	invokeId := m.connection.invokeIdGenerator.getAndIncrement()
 	apdu := readWriteModel.NewAPDUConfirmedRequest(
-		false, false, true,
+		false, false, m.connection.driverContext.acceptsSegmentedResponses(),
 		m.connection.driverContext.maxSegmentsAccepted,
 		m.connection.driverContext.maxApduLengthAccepted,
 		invokeId, nil, nil,

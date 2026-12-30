@@ -123,7 +123,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 		apdu := readWriteModel.NewAPDUConfirmedRequest(
 			false,
 			false,
-			true,
+			m.driverContext.acceptsSegmentedResponses(),
 			m.driverContext.maxSegmentsAccepted,
 			m.driverContext.maxApduLengthAccepted,
 			invokeId,
