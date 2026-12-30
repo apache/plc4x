@@ -579,7 +579,18 @@ namespace org.apache.plc4net.tools.codegen.output
             c.Line("{");
             c.Indent();
             var read = CSharpTypeMapper.ReadCall(element, af.Name, ElementArgs(element, r, lastItem));
-            c.Line($"{name}.Add({read});");
+            if (af.LoopType == ArrayField.Loop.Length)
+            {
+                // Only the position ends this loop: an element that did not move it forward
+                // (one made only of optional fields can read nothing) would be read forever.
+                c.Line($"var _{name}Before = readBuffer.GetPos();");
+                c.Line($"{name}.Add({read});");
+                c.Line($"readBuffer.EnsureAdvanced(_{name}Before, \"{af.Name}\", {name}.Count - 1);");
+            }
+            else
+            {
+                c.Line($"{name}.Add({read});");
+            }
             c.Outdent();
             c.Line("}");
         }

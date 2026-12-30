@@ -82,6 +82,22 @@ namespace org.apache.plc4net.spi.generation
             return _reader.Position - _startBit;
         }
 
+        /// <summary>
+        /// Fails the read of an array element by element when the element just read did not
+        /// move the position (in bits, see <see cref="GetPos"/>) past <paramref name="positionBefore"/>.
+        /// An array whose end is a position is read until the position gets there, and an element
+        /// made only of optional fields can be read without reading a byte: it would be read again
+        /// and again while the list grows.
+        /// </summary>
+        public void EnsureAdvanced(int positionBefore, string arrayName, int item)
+        {
+            if (GetPos() <= positionBefore)
+            {
+                throw new ParseException(
+                    $"reading item {item} of {arrayName} did not advance the read position");
+            }
+        }
+
         public byte[] GetBytes()
         {
             return _data;

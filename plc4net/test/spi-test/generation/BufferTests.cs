@@ -37,6 +37,34 @@ namespace org.apache.plc4net.spi.test.generation
         }
 
         [Fact]
+        public void An_array_element_that_read_nothing_fails_the_array()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02 });
+            rb.ReadByte("", 8);
+
+            var e = Assert.Throws<ParseException>(() => rb.EnsureAdvanced(8, "items", 3));
+            Assert.Equal("reading item 3 of items did not advance the read position", e.Message);
+        }
+
+        [Fact]
+        public void An_array_element_that_moved_the_position_back_fails_the_array()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01, 0x02 });
+            rb.ReadByte("", 8);
+
+            Assert.Throws<ParseException>(() => rb.EnsureAdvanced(16, "items", 0));
+        }
+
+        [Fact]
+        public void An_array_element_that_read_a_bit_passes()
+        {
+            var rb = new ReadBuffer(new byte[] { 0x01 });
+            rb.ReadBit("");
+
+            rb.EnsureAdvanced(0, "items", 0);
+        }
+
+        [Fact]
         public void Bits_are_written_and_read_most_significant_first()
         {
             var wb = new WriteBuffer();

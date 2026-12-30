@@ -47,7 +47,9 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
             var _parametersEnd = readBuffer.GetPos() + (int) (((headerLength + 1) - ((readBuffer.GetPos() - _startPos) / 8))) * 8;
             while (readBuffer.GetPos() < _parametersEnd)
             {
+                var _parametersBefore = readBuffer.GetPos();
                 parameters.Add(COTPParameter.StaticParse(readBuffer, (byte) (((headerLength + 1) - ((readBuffer.GetPos() - _startPos) / 8)))));
+                readBuffer.EnsureAdvanced(_parametersBefore, "parameters", parameters.Count - 1);
             }
             S7Message? payload = null;
             if ((((readBuffer.GetPos() - _startPos) / 8) < cotpLen))

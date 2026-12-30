@@ -53,6 +53,12 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4net: an array whose end is given by a length in bytes
+  (the Modbus file record items, the S7 COTP parameters) was read
+  until the position reached that end, so an element that read
+  nothing was read again and again. Such an element now ends the
+  parse with an error that names the array.
+
 - plc4py: an array whose end is given by a length in bytes was
   read element by element until its end, so an element that read
   nothing or moved the read position back was read again and

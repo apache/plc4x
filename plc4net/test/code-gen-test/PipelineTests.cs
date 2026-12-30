@@ -319,6 +319,27 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
+        public void A_length_array_fails_on_an_element_that_does_not_advance_the_position()
+        {
+            // An element made only of optional fields can parse without reading a byte; the
+            // length loop would then read it again and again.
+            var model = MspecModelBuilder.Build(@"
+[type E
+    [optional uint 8 value 'false']
+]
+[type T
+    [simple uint 8 len]
+    [array E items length 'len']
+]
+");
+            var code = new CSharpGenerator(model, "demo", "demo.readwrite").Generate()["model/T.cs"];
+
+            Assert.Contains("while (readBuffer.GetPos() < _itemsEnd)", code);
+            Assert.Contains("var _itemsBefore = readBuffer.GetPos();", code);
+            Assert.Contains("readBuffer.EnsureAdvanced(_itemsBefore, \"items\", items.Count - 1);", code);
+        }
+
+        [Fact]
         public void A_vstring_field_uses_its_run_time_length_expression()
         {
             var model = MspecModelBuilder.Build(@"

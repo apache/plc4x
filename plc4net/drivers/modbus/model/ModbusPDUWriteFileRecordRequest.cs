@@ -46,7 +46,9 @@ namespace org.apache.plc4net.drivers.modbus.readwrite.model
             var _itemsEnd = readBuffer.GetPos() + (int) (byteCount) * 8;
             while (readBuffer.GetPos() < _itemsEnd)
             {
+                var _itemsBefore = readBuffer.GetPos();
                 items.Add(ModbusPDUWriteFileRecordRequestItem.StaticParse(readBuffer));
+                readBuffer.EnsureAdvanced(_itemsBefore, "items", items.Count - 1);
             }
             return new ModbusPDUWriteFileRecordRequest(items);
         }
