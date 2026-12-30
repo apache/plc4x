@@ -25,8 +25,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/apache/plc4x/plc4go/pkg/api/model"
+	apiValues "github.com/apache/plc4x/plc4go/pkg/api/values"
 )
 
 func TestNewTagHandler(t *testing.T) {
@@ -198,4 +200,20 @@ func TestTagHandler_handleTagAddress(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The data type at the end of an address is the type of the tag; one that does not exist is refused.
+func TestTagHandler_ParseTag_dataType(t *testing.T) {
+	tag, err := NewTagHandler().ParseTag("ns=2;s=HelloWorld/ScalarTypes/Int32;DINT")
+	require.NoError(t, err)
+	assert.Equal(t, apiValues.DINT, tag.GetValueType())
+	assert.Equal(t, "ns=2;s=HelloWorld/ScalarTypes/Int32;DINT", tag.GetAddressString())
+
+	tag, err = NewTagHandler().ParseTag("ns=2;i=10846")
+	require.NoError(t, err)
+	assert.Equal(t, apiValues.NULL, tag.GetValueType())
+	assert.Equal(t, "ns=2;i=10846", tag.GetAddressString())
+
+	_, err = NewTagHandler().ParseTag("ns=2;i=10846;JIBBERISH")
+	assert.Error(t, err)
 }

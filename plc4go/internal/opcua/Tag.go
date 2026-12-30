@@ -51,8 +51,9 @@ type tag struct {
 }
 
 func (t *tag) GetAddressString() string {
-	address := fmt.Sprintf("ns=%d;%s=%s", t.namespace, t.identifierType, t.identifier)
-	if t.dataType != "" {
+	// The identifier type as it is written in an address ("s"), not its name.
+	address := fmt.Sprintf("ns=%d;%s=%s", t.namespace, string(t.identifierType), t.identifier)
+	if t.dataType != "" && t.dataType != readWriteModel.OpcuaDataType_NULL {
 		address += ";" + t.dataType.PLC4XEnumName()
 	}
 	return address
