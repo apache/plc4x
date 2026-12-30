@@ -638,11 +638,7 @@ func (s *SecureChannel) onConnectCreateSessionRequest(ctx context.Context, conne
 				s.onConnectActivateSessionRequest(ctx, connection, okChan, errChan, responseMessage, responseMessage)
 			})
 		} else {
-			serviceFault := unknownExtensionObject.(readWriteModel.ServiceFault)
-			header := serviceFault.GetResponseHeader().(readWriteModel.ResponseHeader)
-			s.log.Error().
-				Stringer("serviceResult", header.GetServiceResult()).
-				Msg("Subscription ServiceFault returned from server with error code, '%s'")
+			connection.fireConnectionError(errors.Errorf("unexpected answer to CreateSession: %T", unknownExtensionObject), errChan)
 		}
 	}
 
@@ -770,11 +766,7 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 			s.keepAlive()
 			connection.fireConnected(okChan)
 		} else {
-			serviceFault := unknownExtensionObject.(readWriteModel.ServiceFault)
-			header := serviceFault.GetResponseHeader().(readWriteModel.ResponseHeader)
-			s.log.Error().
-				Stringer("serviceResult", header.GetServiceResult()).
-				Msg("Subscription ServiceFault returned from server with error code")
+			connection.fireConnectionError(errors.Errorf("unexpected answer to ActivateSession: %T", unknownExtensionObject), errChan)
 		}
 	}
 

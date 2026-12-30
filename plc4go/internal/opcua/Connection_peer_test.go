@@ -323,6 +323,33 @@ func TestConnection_connect_toAPeer(t *testing.T) {
 	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession"}, peer.saw())
 }
 
+// A server that refuses the session, or answers it with something else, fails the connect at once
+// and stops the codec. The other answer used to panic in the response handler.
+func TestConnection_connect_failsWhenTheSessionIsRefused(t *testing.T) {
+	for _, service := range []string{"CreateSession", "ActivateSession"} {
+		for _, answer := range []string{"fault", "other"} {
+			t.Run(service+"/"+answer, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				peer := newOpcuaPeer(t)
+				if answer == "fault" {
+					peer.faultOn = service
+				} else {
+					peer.otherAnswerOn = service
+				}
+				connection, _, _ := newPeerConnection(t, peer)
+
+				start := time.Now()
+				require.Error(t, connection.Connect(ctx))
+				assert.Less(t, time.Since(start), 3*time.Second, "the connect does not run into its timeout")
+				assert.False(t, connection.IsConnected())
+				assert.Eventually(t, func() bool { return !connection.messageCodec.IsRunning() }, 3*time.Second, 10*time.Millisecond, "the codec is stopped")
+				require.NoError(t, connection.Close())
+			})
+		}
+	}
+}
+
 // A read of scalar nodes of a few types gives each value as a scalar of the type of the tag, a null
 // string as an empty one, and a node the server does not know as an error code of its own.
 func TestConnection_read_withAPeer(t *testing.T) {
