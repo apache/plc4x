@@ -255,6 +255,7 @@ public final class ValueDecoder {
     /** Decodes a single value and charges every byte it was read from. */
     private PlcValue decodeLeaf(Decoding d, ReadBuffer rb, String typeName, PlcValueType plcType,
                                 int stringLength) throws BufferException {
+        AdsTypeResolution.checkStringLength(plcType, stringLength);
         return decodeValue(d, COST_PER_VALUE, typeName, () -> {
             int start = rb.getPositionInBits();
             PlcValue value = DataItem.staticParse(rb, plcType, stringLength);

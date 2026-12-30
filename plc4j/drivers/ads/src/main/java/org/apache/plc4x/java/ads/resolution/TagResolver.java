@@ -417,21 +417,28 @@ public final class TagResolver {
             stringLen, Collections.emptyList());
     }
 
-    /** Extracts the {@code N} from {@code STRING(N)} / {@code WSTRING(N)}, or {@code 0}. */
+    /**
+     * Extracts the {@code N} from {@code STRING(N)} / {@code WSTRING(N)}, or {@code 0} when the name
+     * declares no length. A length longer than a value can hold is {@code -1}, which encoding and
+     * decoding refuse.
+     */
     public static int extractStringLength(String typeName) {
-        if (typeName == null) return 0;
-        if (typeName.startsWith("STRING(") || typeName.startsWith("WSTRING(")) {
-            int open = typeName.indexOf('(');
-            int close = typeName.indexOf(')');
-            if (open > 0 && close > open) {
-                try {
-                    return Integer.parseInt(typeName.substring(open + 1, close));
-                } catch (NumberFormatException ignored) {
-                    return 0;
-                }
-            }
+        if (typeName == null || !(typeName.startsWith("STRING(") || typeName.startsWith("WSTRING("))) {
+            return 0;
         }
-        return 0;
+        int length = AdsTypeResolution.sizedStringLength(typeName);
+        if (length >= 0) {
+            return length;
+        }
+        // Digits, but more of them than the bound allows, are a length too long; anything else
+        // declares none.
+        int open = typeName.indexOf('(') + 1;
+        int close = typeName.length() - 1;
+        boolean digits = close > open && typeName.charAt(close) == ')';
+        for (int i = open; digits && i < close; i++) {
+            digits = Character.isDigit(typeName.charAt(i));
+        }
+        return digits ? -1 : 0;
     }
 
     /** Resolve a primitive type name to its PlcValueType. Returns {@code Struct} for unknowns. */

@@ -128,6 +128,14 @@ Bug Fixes
   a browse query lists members for at most an estimated 512 MiB
   (1 KiB per symbol or member visited plus its address), logs a
   warning when it stops there, and still lists every symbol.
+- plc4j ADS: a write allocated a buffer of the size the symbol or
+  data type table declares, and padded struct members to their
+  declared offsets, unchecked, so a size or offset near 2 GiB
+  allocated that much. A value larger than one AMS/TCP frame
+  (16 MiB), padding beyond the value and a member outside its
+  struct are now errors. STRING(n) and WSTRING(n) take at most
+  8388607 characters; a longer n no longer overflows, and a
+  malformed STRING( type name no longer throws.
 - plc4go ADS: writing a struct padded each member to the offset
   the data type table gives it, unchecked, so an offset near
   4 GiB allocated that much; a STRING(n) with n near 2^31 made

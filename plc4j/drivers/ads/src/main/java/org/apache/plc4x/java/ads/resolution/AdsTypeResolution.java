@@ -22,6 +22,7 @@ import org.apache.plc4x.java.ads.readwrite.AdsDataType;
 import org.apache.plc4x.java.ads.readwrite.AdsDataTypeTableEntry;
 import org.apache.plc4x.java.ads.readwrite.AdsDatatypeId;
 import org.apache.plc4x.java.api.types.PlcValueType;
+import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -60,7 +61,62 @@ final class AdsTypeResolution {
     record Leaf(PlcValueType plcValueType, int stringLength) {
     }
 
+    /**
+     * The most a value may take: one AMS/TCP frame. A value is read and written whole, so a larger
+     * one can be neither; the sizes and offsets that would make one larger come from the device.
+     */
+    static final int MAX_VALUE_SIZE = 16 * 1024 * 1024;
+
+    /**
+     * The longest STRING(n) or WSTRING(n) a type name or a type's size may declare: a WSTRING of
+     * this length fills a frame. Its length in bits, which the generated code computes as an int,
+     * stays far below the overflow.
+     */
+    static final int MAX_STRING_LENGTH = MAX_VALUE_SIZE / 2 - 1;
+
     private AdsTypeResolution() {
+    }
+
+    /**
+     * The {@code n} of a {@code STRING(n)} or {@code WSTRING(n)}, or {@code -1} when the name is
+     * not one or declares more than {@link #MAX_STRING_LENGTH} characters.
+     */
+    static int sizedStringLength(String name) {
+        int open;
+        if (name.startsWith("STRING(")) {
+            open = "STRING(".length();
+        } else if (name.startsWith("WSTRING(")) {
+            open = "WSTRING(".length();
+        } else {
+            return -1;
+        }
+        int close = name.length() - 1;
+        // Eight digits are more than the bound has, and less than a long overflows on.
+        if (close <= open || close - open > 8 || name.charAt(close) != ')') {
+            return -1;
+        }
+        long length = 0;
+        for (int i = open; i < close; i++) {
+            char c = name.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+            length = length * 10 + (c - '0');
+        }
+        return length <= MAX_STRING_LENGTH ? (int) length : -1;
+    }
+
+    /**
+     * Fails for a STRING or WSTRING whose length is negative or longer than
+     * {@link #MAX_STRING_LENGTH}: whatever the length was derived from, a type name or a size the
+     * device declared, a value that long cannot be sent or received.
+     */
+    static void checkStringLength(PlcValueType type, int stringLength) throws BufferException {
+        if ((type == PlcValueType.STRING || type == PlcValueType.WSTRING)
+            && (stringLength < 0 || stringLength > MAX_STRING_LENGTH)) {
+            throw new BufferException("A " + type + " of " + stringLength + " characters is not one a value can hold:"
+                + " the length must be between 0 and " + MAX_STRING_LENGTH);
+        }
     }
 
     /**
@@ -170,10 +226,10 @@ final class AdsTypeResolution {
         if (name == null || name.isEmpty()) {
             return null;
         }
-        if (name.equals("STRING") || isSized(name, "STRING(")) {
+        if (name.equals("STRING") || (name.startsWith("STRING(") && sizedStringLength(name) >= 0)) {
             return PlcValueType.STRING;
         }
-        if (name.equals("WSTRING") || isSized(name, "WSTRING(")) {
+        if (name.equals("WSTRING") || (name.startsWith("WSTRING(") && sizedStringLength(name) >= 0)) {
             return PlcValueType.WSTRING;
         }
         return PRIMITIVES.get(name.toUpperCase(Locale.ROOT));
@@ -197,18 +253,6 @@ final class AdsTypeResolution {
             }
         }
         return primitives;
-    }
-
-    private static boolean isSized(String name, String prefix) {
-        if (!name.startsWith(prefix) || !name.endsWith(")") || name.length() == prefix.length() + 1) {
-            return false;
-        }
-        for (int i = prefix.length(); i < name.length() - 1; i++) {
-            if (!Character.isDigit(name.charAt(i))) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static int stringLength(String name, PlcValueType type, long size) {
@@ -258,9 +302,9 @@ final class AdsTypeResolution {
             case ADST_REAL32 -> new Leaf(PlcValueType.REAL, 0);
             case ADST_REAL64 -> new Leaf(PlcValueType.LREAL, 0);
             // The size holds the terminating zero.
-            case ADST_STRING -> size >= 1 && size - 1 <= Integer.MAX_VALUE
+            case ADST_STRING -> size >= 1 && size - 1 <= MAX_STRING_LENGTH
                 ? new Leaf(PlcValueType.STRING, (int) (size - 1)) : null;
-            case ADST_WSTRING -> size >= 2 && size / 2 - 1 <= Integer.MAX_VALUE
+            case ADST_WSTRING -> size >= 2 && size / 2 - 1 <= MAX_STRING_LENGTH
                 ? new Leaf(PlcValueType.WSTRING, (int) (size / 2 - 1)) : null;
             // A function block or interface without members is stored as a pointer.
             case ADST_BIGTYPE -> {

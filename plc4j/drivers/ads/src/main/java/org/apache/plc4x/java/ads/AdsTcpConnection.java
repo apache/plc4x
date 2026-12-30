@@ -765,7 +765,7 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
             String name = e.getKey();
             ResolvedAdsTag tag = e.getValue();
             try {
-                serialized.put(name, serializeValue(tag, writeRequest.getPlcValue(name)));
+                serialized.put(name, serializeValue(dataTypeTable, tag, writeRequest.getPlcValue(name)));
             } catch (Exception ex) {
                 LOGGER.warn("Error serializing tag {}", name, ex);
                 initialFailures.put(name, PlcResponseCode.INVALID_DATA);
@@ -791,9 +791,16 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         return multiWrite(writeRequest, resolved, serialized, initialFailures);
     }
 
-    private byte[] serializeValue(ResolvedAdsTag tag, PlcValue value) throws BufferException {
+    static byte[] serializeValue(Map<String, AdsDataTypeTableEntry> dataTypeTable, ResolvedAdsTag tag,
+                                 PlcValue value) throws BufferException {
         if (value == null) {
             throw new BufferException("Null PlcValue for tag");
+        }
+        // The size comes from the device's symbol or data type table: it is checked against what
+        // a value can take before the buffer is allocated.
+        if (tag.sizeInBytes() < 0 || tag.sizeInBytes() > ValueEncoder.MAX_VALUE_SIZE) {
+            throw new BufferException("A value of " + tag.sizeInBytes() + " bytes does not fit in one AMS/TCP frame of "
+                + ValueEncoder.MAX_VALUE_SIZE + " bytes");
         }
         WriteBufferByteBased wb = new WriteBufferByteBased(new byte[(int) tag.sizeInBytes()],
             WithOption.WithUnsignedIntegerEncoding("unsigned-binary"),
@@ -1388,15 +1395,26 @@ public class AdsTcpConnection extends ConnectionBase<AdsConfiguration> {
         if (dataTypeTable.containsKey(name)) {
             return Optional.of(dataTypeTable.get(name));
         }
+        return synthesizePrimitiveEntry(name);
+    }
+
+    /**
+     * The entry of a primitive type the data type table does not list, such as a STRING(n) a
+     * symbol is declared with. The name comes from the device: a STRING(n) or WSTRING(n) that is
+     * malformed or longer than a value can hold has no entry.
+     */
+    static Optional<AdsDataTypeTableEntry> synthesizePrimitiveEntry(String name) {
         try {
             AdsDataType adsDataType;
             int numBytes;
-            if (name.startsWith("STRING(")) {
-                adsDataType = AdsDataType.valueOf("CHAR");
-                numBytes = Integer.parseInt(name.substring(7, name.length() - 1)) + 1;
-            } else if (name.startsWith("WSTRING(")) {
-                adsDataType = AdsDataType.valueOf("WCHAR");
-                numBytes = Integer.parseInt(name.substring(8, name.length() - 1)) * 2 + 2;
+            if (name.startsWith("STRING(") || name.startsWith("WSTRING(")) {
+                int length = TagResolver.extractStringLength(name);
+                if (length < 0 || (length == 0 && !name.endsWith("(0)"))) {
+                    return Optional.empty();
+                }
+                boolean wide = name.startsWith("W");
+                adsDataType = wide ? AdsDataType.WCHAR : AdsDataType.CHAR;
+                numBytes = wide ? (length + 1) * 2 : length + 1;
             } else {
                 adsDataType = AdsDataType.valueOf(name);
                 numBytes = adsDataType.getNumBytes();
