@@ -80,6 +80,15 @@ public final class S7ScriptedConnectionHarness {
      * Connects an S7 connection wired to the given transport, scripting the handshake.
      */
     public static S7CotpConnection newConnectedConnection(ScriptedS7Transport transport) throws Exception {
+        return newConnectedConnection(transport, new S7ParameterSetupCommunication(8, 8, 240));
+    }
+
+    /**
+     * Connects an S7 connection wired to the given transport, answering its setup communication
+     * request with the given parameters.
+     */
+    public static S7CotpConnection newConnectedConnection(ScriptedS7Transport transport,
+                                                          S7ParameterSetupCommunication setup) throws Exception {
         S7Configuration configuration = new S7Configuration();
         // Pinning the controller type makes the driver skip the SZL capability probe, so the
         // handshake is just COTP connect + S7 setup communication.
@@ -103,7 +112,7 @@ public final class S7ScriptedConnectionHarness {
             int answered = 0;
             while (!handshakeDone.get()) {
                 if (transport.writeCount() > answered) {
-                    byte[] reply = replyFor(answered, transport.writtenFrames().get(answered));
+                    byte[] reply = replyFor(answered, transport.writtenFrames().get(answered), setup);
                     answered++;
                     if (reply != null) {
                         if (Boolean.getBoolean("s7harness.debug")) {
@@ -145,11 +154,11 @@ public final class S7ScriptedConnectionHarness {
      * frame is the SZL capability probe, which the driver is designed to survive failing - it
      * just marks UserData services unavailable - so it is left unanswered.
      */
-    private static byte[] replyFor(int frameIndex, byte[] request) {
+    private static byte[] replyFor(int frameIndex, byte[] request, S7ParameterSetupCommunication setup) {
         try {
             if (frameIndex == 0) {
                 // Responses are correlated by tpdu reference, so echo the one the driver used.
-                return s7SetupCommunicationResponse(tpduReferenceOf(request));
+                return s7SetupCommunicationResponse(tpduReferenceOf(request), setup);
             }
             return null;
         } catch (Exception e) {
@@ -333,9 +342,9 @@ public final class S7ScriptedConnectionHarness {
             (short) 0x00, (short) lastDataUnit, errorCode);
     }
 
-    private static byte[] s7SetupCommunicationResponse(int tpduReference) throws Exception {
-        S7Message message = new S7MessageResponseData(tpduReference,
-            new S7ParameterSetupCommunication(8, 8, 240), null, (short) 0, (short) 0);
+    private static byte[] s7SetupCommunicationResponse(int tpduReference, S7ParameterSetupCommunication setup)
+        throws Exception {
+        S7Message message = new S7MessageResponseData(tpduReference, setup, null, (short) 0, (short) 0);
         return wireBytes(message);
     }
 

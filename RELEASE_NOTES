@@ -53,6 +53,12 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j S7: a PLC answering setup communication with a PDU
+  length near 0 made every large read one request per byte; a
+  PDU length below 240 bytes (or below the configured one) now
+  fails the connection. A PLC offering 0 parallel jobs failed
+  the connection; it is now sent one request at a time.
+
 - plc4j Firmata: a sysex message from the board without its
   0xF7 terminator held back every later message, so pin
   updates stopped. A sysex now ends at the next status byte,
