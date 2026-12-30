@@ -92,7 +92,7 @@ public class LPollData extends LDataFrame implements Message {
     KnxAddress sourceAddress = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(KnxAddress.class, KnxAddress.staticParse(readBuffer)), readBuffer), WithOption.WithName("sourceAddress"));
 
     // Array Field: targetAddress
-    byte[] targetAddress = readBuffer.readBits(Math.toIntExact((2) * 8), WithOption.WithName("targetAddress"));
+    byte[] targetAddress = FieldReaderFactory.readByteArrayField(readBuffer, 2, WithOption.WithName("targetAddress"));
 
     // Reserved Field
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedByte(readBuffer, 4), (byte) 0x00, WithOption.WithName("LPollData.reserved2"));

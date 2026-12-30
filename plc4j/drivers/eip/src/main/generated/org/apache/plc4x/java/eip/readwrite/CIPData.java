@@ -63,7 +63,7 @@ public class CIPData implements Message {
     CIPDataTypeCode dataType = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(CIPDataTypeCode::enumForValue, DataReaderFactory.readUnsignedInt(readBuffer, 16)), WithOption.WithName("dataType"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((packetLength) - (2)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (packetLength) - (2), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new CIPData(dataType, data);

@@ -88,7 +88,7 @@ public class MultipleServiceResponse extends CipServiceResponse implements Messa
     List<Integer> offsets = FieldReaderFactory.readCountArrayField(DataReaderFactory.readUnsignedInt(readBuffer, 16), serviceNb, WithOption.WithName("offsets"));
 
     // Array Field: servicesData
-    byte[] servicesData = readBuffer.readBits(Math.toIntExact(((((serviceLen) - (6)) - (((2) * (serviceNb)))) - (((2) * (extStatusSize)))) * 8), WithOption.WithName("servicesData"));
+    byte[] servicesData = FieldReaderFactory.readByteArrayField(readBuffer, (((serviceLen) - (6)) - (((2) * (serviceNb)))) - (((2) * (extStatusSize))), WithOption.WithName("servicesData"));
 
     readBuffer.popContext();
     return new CipServiceResponseBuilderImpl(serviceNb, offsets, servicesData);

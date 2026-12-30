@@ -85,7 +85,7 @@ public class NodeIdGuid extends NodeIdTypeDefinition implements Message {
     int namespaceIndex = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("namespaceIndex"));
 
     // Array Field: id
-    byte[] id = readBuffer.readBits(Math.toIntExact((16) * 8), WithOption.WithName("id"));
+    byte[] id = FieldReaderFactory.readByteArrayField(readBuffer, 16, WithOption.WithName("id"));
 
     // Virtual Field: identifier (doesn't parse anything, just makes the value available)
     String identifier = FieldReaderFactory.readVirtualField(String.class, id, WithOption.WithName("identifier"));

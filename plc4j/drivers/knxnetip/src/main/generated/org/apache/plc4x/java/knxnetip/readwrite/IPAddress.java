@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -47,7 +48,7 @@ public class IPAddress implements Message {
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: addr
-    byte[] addr = readBuffer.readBits(Math.toIntExact((4) * 8), WithOption.WithName("addr"));
+    byte[] addr = FieldReaderFactory.readByteArrayField(readBuffer, 4, WithOption.WithName("addr"));
 
     readBuffer.popContext();
     return new IPAddress(addr);

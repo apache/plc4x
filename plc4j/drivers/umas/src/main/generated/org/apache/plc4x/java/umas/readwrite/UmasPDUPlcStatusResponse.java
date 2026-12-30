@@ -122,7 +122,7 @@ public class UmasPDUPlcStatusResponse extends UmasPDUItem implements Message {
     List<Long> blocks = FieldReaderFactory.readCountArrayField(DataReaderFactory.readUnsignedLong(readBuffer, 32), numberOfBlocks, WithOption.WithName("blocks"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
 
     // Array Field: additionalData
-    byte[] additionalData = readBuffer.readBits(Math.toIntExact(((((byteLength) - (2)) - (4)) - (((numberOfBlocks) * (4)))) * 8), WithOption.WithName("additionalData"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
+    byte[] additionalData = FieldReaderFactory.readByteArrayField(readBuffer, (((byteLength) - (2)) - (4)) - (((numberOfBlocks) * (4))), WithOption.WithName("additionalData"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
 
     readBuffer.popContext();
     return new UmasPDUItemBuilderImpl(notUsed1, notUsed2, numberOfBlocks, blocks, additionalData);

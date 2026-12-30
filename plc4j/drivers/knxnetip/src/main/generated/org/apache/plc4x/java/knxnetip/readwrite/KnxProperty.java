@@ -220,7 +220,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((10) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 10, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_POLL_GROUP_SETTINGS)) {
@@ -229,7 +229,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: groupAddress
-        byte[] groupAddress = readBuffer.readBits(Math.toIntExact((2) * 8), WithOption.WithName("groupAddress"));
+        byte[] groupAddress = FieldReaderFactory.readByteArrayField(readBuffer, 2, WithOption.WithName("groupAddress"));
 
         // Simple Field: disable
         boolean disable = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("disable"));
@@ -251,7 +251,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((5) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 5, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_DATE_TIME)) {
@@ -346,7 +346,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((1) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 1, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_02)) {
@@ -355,7 +355,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((2) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 2, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_03)) {
@@ -364,7 +364,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((3) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 3, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_04)) {
@@ -373,7 +373,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((4) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 4, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_05)) {
@@ -382,7 +382,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((5) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 5, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_06)) {
@@ -391,7 +391,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((6) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 6, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_07)) {
@@ -400,7 +400,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((7) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 7, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_08)) {
@@ -409,7 +409,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((8) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 8, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_09)) {
@@ -418,7 +418,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((9) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 9, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_10)) {
@@ -427,7 +427,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((10) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 10, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_11)) {
@@ -436,7 +436,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((11) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 11, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_12)) {
@@ -445,7 +445,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((12) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 12, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_13)) {
@@ -454,7 +454,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((13) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 13, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_14)) {
@@ -463,7 +463,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((14) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 14, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_15)) {
@@ -472,7 +472,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((15) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 15, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_16)) {
@@ -481,7 +481,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((16) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 16, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_17)) {
@@ -490,7 +490,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((17) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 17, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_18)) {
@@ -499,7 +499,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((18) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 18, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_19)) {
@@ -508,7 +508,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((19) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 19, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_GENERIC_20)) {
@@ -517,7 +517,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((20) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, 20, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(propertyType, KnxPropertyDataType.PDT_VERSION)) {
@@ -650,7 +650,7 @@ public class KnxProperty {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((dataLengthInBytes) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, dataLengthInBytes, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       }

@@ -98,7 +98,7 @@ public class SlmpWriteRequest extends SlmpRequestData implements Message {
     int numberOfPoints = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("numberOfPoints"));
 
     // Array Field: writeData
-    byte[] writeData = readBuffer.readBits(Math.toIntExact(((((subCommand) == (1)) ? (((numberOfPoints) + (1))) / (2) : (numberOfPoints) * (2))) * 8), WithOption.WithName("writeData"));
+    byte[] writeData = FieldReaderFactory.readByteArrayField(readBuffer, (((subCommand) == (1)) ? (((numberOfPoints) + (1))) / (2) : (numberOfPoints) * (2)), WithOption.WithName("writeData"));
 
     readBuffer.popContext();
     return new SlmpRequestDataBuilderImpl(headDeviceNumber, deviceCode, numberOfPoints, writeData);

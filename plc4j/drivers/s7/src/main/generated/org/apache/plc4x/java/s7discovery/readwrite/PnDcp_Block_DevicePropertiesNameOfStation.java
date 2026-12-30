@@ -71,7 +71,7 @@ public class PnDcp_Block_DevicePropertiesNameOfStation extends PnDcp_Block imple
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedInt(readBuffer, 16), (int) 0x0000, WithOption.WithName("PnDcp_Block_DevicePropertiesNameOfStation.reserved0"));
 
     // Array Field: nameOfStation
-    byte[] nameOfStation = readBuffer.readBits(Math.toIntExact(((blockLength) - (2)) * 8), WithOption.WithName("nameOfStation"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] nameOfStation = FieldReaderFactory.readByteArrayField(readBuffer, (blockLength) - (2), WithOption.WithName("nameOfStation"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Padding Field: padding2
     FieldReaderFactory.readPaddingField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (int) (StaticHelper.arrayLength(nameOfStation)) % (2));

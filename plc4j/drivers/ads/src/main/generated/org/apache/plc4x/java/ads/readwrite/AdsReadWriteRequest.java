@@ -127,7 +127,7 @@ public class AdsReadWriteRequest extends AmsPacket implements Message {
     List<AdsMultiRequestItem> items = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(AdsMultiRequestItem.class, AdsMultiRequestItem.staticParse(readBuffer, (long) (indexGroup))), readBuffer), (((((((indexGroup) == (61568))) || (((indexGroup) == (61569)))) || (((indexGroup) == (61570))))) ? indexOffset : 0), WithOption.WithName("items"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((writeLength) - (((StaticHelper.COUNT(items)) * (12)))) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (writeLength) - (((StaticHelper.COUNT(items)) * (12))), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new AmsPacketBuilderImpl(indexGroup, indexOffset, readLength, items, data);

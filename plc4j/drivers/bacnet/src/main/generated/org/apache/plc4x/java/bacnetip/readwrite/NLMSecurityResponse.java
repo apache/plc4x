@@ -98,7 +98,7 @@ public class NLMSecurityResponse extends NLM implements Message {
     long originalTimestamp = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedLong(readBuffer, 32), WithOption.WithName("originalTimestamp"));
 
     // Array Field: variableParameters
-    byte[] variableParameters = readBuffer.readBits(Math.toIntExact((apduLength) - (((((1) + (1)) + (4)) + (4)))), WithOption.WithName("variableParameters"));
+    byte[] variableParameters = FieldReaderFactory.readByteArrayField(readBuffer, (apduLength) - (((((1) + (1)) + (4)) + (4))), WithOption.WithName("variableParameters"));
 
     readBuffer.popContext();
     return new NLMBuilderImpl(responseCode, originalMessageId, originalTimestamp, variableParameters);

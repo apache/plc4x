@@ -92,7 +92,7 @@ public class OpenProtocolMessageApplicationGenericDataRequestRev1 extends OpenPr
     int extraDataLength = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("extraDataLength"), WithOption.WithEncoding("ASCII"));
 
     // Array Field: extraData
-    byte[] extraData = readBuffer.readBits(Math.toIntExact((extraDataLength) * 8), WithOption.WithName("extraData"), WithOption.WithEncoding("ASCII"));
+    byte[] extraData = FieldReaderFactory.readByteArrayField(readBuffer, extraDataLength, WithOption.WithName("extraData"), WithOption.WithEncoding("ASCII"));
 
     readBuffer.popContext();
     return new OpenProtocolMessageApplicationGenericDataRequestBuilderImpl(requestMid, wantedRevision, extraData);

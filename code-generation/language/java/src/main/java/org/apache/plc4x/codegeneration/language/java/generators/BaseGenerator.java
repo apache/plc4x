@@ -1228,13 +1228,10 @@ public abstract class BaseGenerator<T> {
             if (!field.isCountArrayField() && !field.isLengthArrayField()) {
                 throw new IllegalArgumentException("Array fields of type byte only support 'count' and 'length' loop-types.");
             }
-            // In the case of a byte-array field, it doesn't matter if it's count or length.
+            // In the case of a byte-array field, it doesn't matter if it's count or length: both are a number of
+            // bytes. The reader rejects a size that is negative or too large with a BufferException.
             CodeBlock loopExpression = toParseExpression(typeDefinition, field, INT_TYPE_REFERENCE, arrayField.getLoopExpression(), parserArguments);
-            if(field.isCountArrayField()) {
-                parseBlockBuilder.addStatement("byte[] $L = readBuffer.readBits($T.toIntExact(($L) * 8), $L)", arrayField.getName(), Math.class, loopExpression, attributesCodeBlock);
-            } else {
-                parseBlockBuilder.addStatement("byte[] $L = readBuffer.readBits($T.toIntExact($L), $L)", arrayField.getName(), Math.class, loopExpression, attributesCodeBlock);
-            }
+            parseBlockBuilder.addStatement("byte[] $L = $T.readByteArrayField(readBuffer, $L, $L)", arrayField.getName(), fieldReaderFactory, loopExpression, attributesCodeBlock);
         } else if (field.isCountArrayField()) {
             CodeBlock loopExpression = toParseExpression(typeDefinition, field, INT_TYPE_REFERENCE, arrayField.getLoopExpression(), parserArguments);
             parseBlockBuilder.addStatement("$T $L = $T.readCountArrayField($L, $L, $L)", fieldTypeClassName, arrayField.getName(), fieldReaderFactory, readBlock, loopExpression, attributesCodeBlock);

@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -75,7 +76,7 @@ public class S7PayloadUserDataItemCpuFunctionListBlocksOfTypeResponse extends S7
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: items
-    byte[] items = readBuffer.readBits(Math.toIntExact((dataLength) * 8), WithOption.WithName("items"));
+    byte[] items = FieldReaderFactory.readByteArrayField(readBuffer, dataLength, WithOption.WithName("items"));
 
     readBuffer.popContext();
     return new S7PayloadUserDataItemBuilderImpl(items);

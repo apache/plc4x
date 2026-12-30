@@ -162,7 +162,7 @@ public class PnDcp_Pdu_AlarmLow extends PnDcp_Pdu implements Message {
     int varPartLen = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("varPartLen"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Array Field: varPart
-    byte[] varPart = readBuffer.readBits(Math.toIntExact(varPartLen), WithOption.WithName("varPart"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] varPart = FieldReaderFactory.readByteArrayField(readBuffer, varPartLen, WithOption.WithName("varPart"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     readBuffer.popContext();
     return new PnDcp_PduBuilderImpl(alarmDstEndpoint, alarmSrcEndpoint, version, errorType, tAck, windowSize, senSeqNum, ackSeqNum, varPart);

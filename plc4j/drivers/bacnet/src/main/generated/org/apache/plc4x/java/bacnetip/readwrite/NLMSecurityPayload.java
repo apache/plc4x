@@ -71,7 +71,7 @@ public class NLMSecurityPayload extends NLM implements Message {
     int payloadLength = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("payloadLength"));
 
     // Array Field: payload
-    byte[] payload = readBuffer.readBits(Math.toIntExact(payloadLength), WithOption.WithName("payload"));
+    byte[] payload = FieldReaderFactory.readByteArrayField(readBuffer, payloadLength, WithOption.WithName("payload"));
 
     readBuffer.popContext();
     return new NLMBuilderImpl(payloadLength, payload);

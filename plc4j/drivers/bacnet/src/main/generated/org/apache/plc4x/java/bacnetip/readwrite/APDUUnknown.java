@@ -71,7 +71,7 @@ public class APDUUnknown extends APDU implements Message {
     byte unknownTypeRest = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 4), WithOption.WithName("unknownTypeRest"));
 
     // Array Field: unknownBytes
-    byte[] unknownBytes = readBuffer.readBits(Math.toIntExact(((((apduLength) > (0))) ? apduLength : 0)), WithOption.WithName("unknownBytes"));
+    byte[] unknownBytes = FieldReaderFactory.readByteArrayField(readBuffer, ((((apduLength) > (0))) ? apduLength : 0), WithOption.WithName("unknownBytes"));
 
     readBuffer.popContext();
     return new APDUBuilderImpl(unknownTypeRest, unknownBytes);

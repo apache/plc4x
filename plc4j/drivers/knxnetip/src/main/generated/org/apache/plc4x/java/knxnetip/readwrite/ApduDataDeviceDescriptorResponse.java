@@ -71,7 +71,7 @@ public class ApduDataDeviceDescriptorResponse extends ApduData implements Messag
     byte descriptorType = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedByte(readBuffer, 6), WithOption.WithName("descriptorType"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((((((dataLength) < (1))) ? 0 : (dataLength) - (1))) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, ((((dataLength) < (1))) ? 0 : (dataLength) - (1)), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new ApduDataBuilderImpl(descriptorType, data);

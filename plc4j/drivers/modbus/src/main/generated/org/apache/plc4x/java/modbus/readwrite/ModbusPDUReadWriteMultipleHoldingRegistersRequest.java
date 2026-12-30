@@ -131,7 +131,7 @@ public class ModbusPDUReadWriteMultipleHoldingRegistersRequest extends ModbusPDU
     short byteCount = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("byteCount"));
 
     // Array Field: value
-    byte[] value = readBuffer.readBits(Math.toIntExact((byteCount) * 8), WithOption.WithName("value"));
+    byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, byteCount, WithOption.WithName("value"));
 
     readBuffer.popContext();
     return new ModbusPDUBuilderImpl(readStartingAddress, readQuantity, writeStartingAddress, writeQuantity, value);

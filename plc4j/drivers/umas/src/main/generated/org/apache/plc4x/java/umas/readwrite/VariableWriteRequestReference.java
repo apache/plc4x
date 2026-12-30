@@ -140,7 +140,7 @@ public class VariableWriteRequestReference implements Message {
     int dataSize = FieldReaderFactory.readVirtualField(int.class, StaticHelper.writeSizeIndexToByteCount(dataSizeIndex), WithOption.WithName("dataSize"));
 
     // Array Field: recordData
-    byte[] recordData = readBuffer.readBits(Math.toIntExact((((isArray) == (1)) ? (dataSize) * (arrayLength) : dataSize)), WithOption.WithName("recordData"));
+    byte[] recordData = FieldReaderFactory.readByteArrayField(readBuffer, (((isArray) == (1)) ? (dataSize) * (arrayLength) : dataSize), WithOption.WithName("recordData"));
 
     readBuffer.popContext();
     return new VariableWriteRequestReference(isArray, dataSizeIndex, block, baseOffset, offset, arrayLength, recordData);

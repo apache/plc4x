@@ -90,7 +90,7 @@ public class NLMInitializeRoutingTablePortMapping implements Message {
     short portInfoLength = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("portInfoLength"));
 
     // Array Field: portInfo
-    byte[] portInfo = readBuffer.readBits(Math.toIntExact((portInfoLength) * 8), WithOption.WithName("portInfo"));
+    byte[] portInfo = FieldReaderFactory.readByteArrayField(readBuffer, portInfoLength, WithOption.WithName("portInfo"));
 
     readBuffer.popContext();
     return new NLMInitializeRoutingTablePortMapping(destinationNetworkAddress, portId, portInfoLength, portInfo);

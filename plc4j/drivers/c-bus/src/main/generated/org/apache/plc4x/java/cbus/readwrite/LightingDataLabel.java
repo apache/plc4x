@@ -91,7 +91,7 @@ public class LightingDataLabel extends LightingData implements Message {
     Language language = FieldReaderFactory.readOptionalField(DataReaderFactory.readEnum(Language::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), (labelOptions.getLabelType()) != (LightingLabelType.LOAD_DYNAMIC_ICON), WithOption.WithName("language"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((((commandTypeContainer.getNumBytes()) - ((((((labelOptions.getLabelType()) != (LightingLabelType.LOAD_DYNAMIC_ICON))) ? (3) : (2)))))) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, ((commandTypeContainer.getNumBytes()) - ((((((labelOptions.getLabelType()) != (LightingLabelType.LOAD_DYNAMIC_ICON))) ? (3) : (2))))), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new LightingDataBuilderImpl(group, labelOptions, language, data);

@@ -86,7 +86,7 @@ public class AdsReadWriteResponse extends AmsPacket implements Message {
     long length = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedLong(readBuffer, 32), WithOption.WithName("length"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((length) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, length, WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new AmsPacketBuilderImpl(result, data);

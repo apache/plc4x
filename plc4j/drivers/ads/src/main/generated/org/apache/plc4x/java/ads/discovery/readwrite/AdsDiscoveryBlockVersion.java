@@ -62,7 +62,7 @@ public class AdsDiscoveryBlockVersion extends AdsDiscoveryBlock implements Messa
     int versionDataLen = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("versionDataLen"));
 
     // Array Field: versionData
-    byte[] versionData = readBuffer.readBits(Math.toIntExact((versionDataLen) * 8), WithOption.WithName("versionData"));
+    byte[] versionData = FieldReaderFactory.readByteArrayField(readBuffer, versionDataLen, WithOption.WithName("versionData"));
 
     readBuffer.popContext();
     return new AdsDiscoveryBlockBuilderImpl(versionData);

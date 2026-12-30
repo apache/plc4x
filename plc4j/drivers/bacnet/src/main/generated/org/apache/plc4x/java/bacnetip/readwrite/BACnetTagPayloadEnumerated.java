@@ -57,7 +57,7 @@ public class BACnetTagPayloadEnumerated implements Message {
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(actualLength), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, actualLength, WithOption.WithName("data"));
 
     // Virtual Field: actualValue (doesn't parse anything, just makes the value available)
     long actualValue = FieldReaderFactory.readVirtualField(long.class, StaticHelper.parseVarUint(data), WithOption.WithName("actualValue"));

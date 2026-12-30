@@ -447,13 +447,13 @@ public class AdsSymbolTableEntry implements Message {
     short commentTerminator = FieldReaderFactory.readConstField(DataReaderFactory.readUnsignedShort(readBuffer, 8), COMMENTTERMINATOR, WithOption.WithName("commentTerminator"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
     // Array Field: guid
-    byte[] guid = readBuffer.readBits(Math.toIntExact(((((flagTypeGuid) == (true)) ? 16 : 0)) * 8), WithOption.WithName("guid"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+    byte[] guid = FieldReaderFactory.readByteArrayField(readBuffer, (((flagTypeGuid) == (true)) ? 16 : 0), WithOption.WithName("guid"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
     // Optional Field (conditional): attributes
     AdsDataTypeAttributes attributes = FieldReaderFactory.readOptionalField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(AdsDataTypeAttributes.class, AdsDataTypeAttributes.staticParse(readBuffer)), readBuffer), flagAttributes, WithOption.WithName("attributes"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
     // Array Field: rest
-    byte[] rest = readBuffer.readBits(Math.toIntExact(((entryLength) - (((readBuffer.getPositionInBits() - startPos) / 8))) * 8), WithOption.WithName("rest"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+    byte[] rest = FieldReaderFactory.readByteArrayField(readBuffer, (entryLength) - (((readBuffer.getPositionInBits() - startPos) / 8)), WithOption.WithName("rest"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
     readBuffer.popContext();
     return new AdsSymbolTableEntry(entryLength, group, offset, size, dataType, flagMethodDeref, flagItfMethodAccess, flagReadOnly, flagTComInterfacePointer, flagReferenceTo, flagBitValue, flagPersistent, flagExtendedFlags, flagInitOnReset, flagStatic, contextMask, flagVariantType, flagOnlineChangePtrRefType, flagRefactorInfo, flagRedundancyIgnore, flagPlcPointerType, name, dataTypeName, comment, guid, attributes, rest);

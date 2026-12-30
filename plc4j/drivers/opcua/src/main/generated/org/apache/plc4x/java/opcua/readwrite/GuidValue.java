@@ -98,10 +98,10 @@ public class GuidValue implements Message {
     int data3 = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("data3"));
 
     // Array Field: data4
-    byte[] data4 = readBuffer.readBits(Math.toIntExact((2) * 8), WithOption.WithName("data4"));
+    byte[] data4 = FieldReaderFactory.readByteArrayField(readBuffer, 2, WithOption.WithName("data4"));
 
     // Array Field: data5
-    byte[] data5 = readBuffer.readBits(Math.toIntExact((6) * 8), WithOption.WithName("data5"));
+    byte[] data5 = FieldReaderFactory.readByteArrayField(readBuffer, 6, WithOption.WithName("data5"));
 
     readBuffer.popContext();
     return new GuidValue(data1, data2, data3, data4, data5);

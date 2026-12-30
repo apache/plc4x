@@ -70,7 +70,7 @@ public class CipConnectedRequest extends CipServiceRequest implements Message {
     short requestPathSize = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("requestPathSize"));
 
     // Array Field: pathSegments
-    byte[] pathSegments = readBuffer.readBits(Math.toIntExact(((requestPathSize) * (2)) * 8), WithOption.WithName("pathSegments"));
+    byte[] pathSegments = FieldReaderFactory.readByteArrayField(readBuffer, (requestPathSize) * (2), WithOption.WithName("pathSegments"));
 
     // Reserved Field
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedInt(readBuffer, 16), (int) 0x0001, WithOption.WithName("CipConnectedRequest.reserved2"));

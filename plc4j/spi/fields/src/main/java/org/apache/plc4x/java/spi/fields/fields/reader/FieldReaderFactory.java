@@ -66,6 +66,24 @@ public class FieldReaderFactory {
         return new FieldReaderArray<T>().readArrayFieldLength(dataReader, length, options);
     }
 
+    /**
+     * Reads an mspec {@code [array byte ...]} field. Its {@code count} and its {@code length} both give
+     * the number of bytes. The size is often a field read from the wire, so a negative size, or one whose
+     * number of bits does not fit an int, fails like any other size beyond the input.
+     *
+     * @param readBuffer the buffer to read from
+     * @param numBytes   the number of bytes to read
+     * @param options    optional read args
+     * @return the bytes read
+     * @throws BufferException if the size is negative or too large, or the input is too short
+     */
+    public static byte[] readByteArrayField(ReadBuffer readBuffer, long numBytes, WithOption... options) throws BufferException {
+        if (numBytes < 0 || numBytes > Integer.MAX_VALUE / 8) {
+            throw new BufferException("Byte array size " + numBytes + " is out of range");
+        }
+        return readBuffer.readBits((int) numBytes * 8, options);
+    }
+
     public static <T> List<T> readTerminatedArrayField(DataReader<T> dataReader, Supplier<Boolean> termination, WithOption... options) throws BufferException {
         return new FieldReaderArray<T>().readArrayFieldTerminated(dataReader, termination, options);
     }

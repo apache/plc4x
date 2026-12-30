@@ -218,7 +218,7 @@ public class AdsMethodInfo implements Message {
     long header5 = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedLong(readBuffer, 32), WithOption.WithName("header5"));
 
     // Array Field: guid
-    byte[] guid = readBuffer.readBits(Math.toIntExact((16) * 8), WithOption.WithName("guid"));
+    byte[] guid = FieldReaderFactory.readByteArrayField(readBuffer, 16, WithOption.WithName("guid"));
 
     // Simple Field: methodId
     long methodId = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedLong(readBuffer, 32), WithOption.WithName("methodId"));
@@ -260,7 +260,7 @@ public class AdsMethodInfo implements Message {
     List<AdsMethodParam> parameters = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(AdsMethodParam.class, AdsMethodParam.staticParse(readBuffer)), readBuffer), parameterCount, WithOption.WithName("parameters"));
 
     // Array Field: rest
-    byte[] rest = readBuffer.readBits(Math.toIntExact(((methodInfoLength) - (((readBuffer.getPositionInBits() - startPos) / 8))) * 8), WithOption.WithName("rest"));
+    byte[] rest = FieldReaderFactory.readByteArrayField(readBuffer, (methodInfoLength) - (((readBuffer.getPositionInBits() - startPos) / 8)), WithOption.WithName("rest"));
 
     readBuffer.popContext();
     return new AdsMethodInfo(header1, header2, header3, header4, header5, guid, methodId, methodFlags, name, typeName, comment, parameters, rest);

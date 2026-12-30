@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -57,7 +58,7 @@ public class BACnetContextTagUnknown extends BACnetContextTag implements Message
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: unknownData
-    byte[] unknownData = readBuffer.readBits(Math.toIntExact(actualLength), WithOption.WithName("unknownData"));
+    byte[] unknownData = FieldReaderFactory.readByteArrayField(readBuffer, actualLength, WithOption.WithName("unknownData"));
 
     readBuffer.popContext();
     return new BACnetContextTagBuilderImpl(unknownData);

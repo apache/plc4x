@@ -150,7 +150,7 @@ public class DIBDeviceInfo implements Message {
     ProjectInstallationIdentifier projectInstallationIdentifier = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(ProjectInstallationIdentifier.class, ProjectInstallationIdentifier.staticParse(readBuffer)), readBuffer), WithOption.WithName("projectInstallationIdentifier"));
 
     // Array Field: knxNetIpDeviceSerialNumber
-    byte[] knxNetIpDeviceSerialNumber = readBuffer.readBits(Math.toIntExact((6) * 8), WithOption.WithName("knxNetIpDeviceSerialNumber"));
+    byte[] knxNetIpDeviceSerialNumber = FieldReaderFactory.readByteArrayField(readBuffer, 6, WithOption.WithName("knxNetIpDeviceSerialNumber"));
 
     // Simple Field: knxNetIpDeviceMulticastAddress
     IPAddress knxNetIpDeviceMulticastAddress = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(IPAddress.class, IPAddress.staticParse(readBuffer)), readBuffer), WithOption.WithName("knxNetIpDeviceMulticastAddress"));
@@ -159,7 +159,7 @@ public class DIBDeviceInfo implements Message {
     MACAddress knxNetIpDeviceMacAddress = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(MACAddress.class, MACAddress.staticParse(readBuffer)), readBuffer), WithOption.WithName("knxNetIpDeviceMacAddress"));
 
     // Array Field: deviceFriendlyName
-    byte[] deviceFriendlyName = readBuffer.readBits(Math.toIntExact((30) * 8), WithOption.WithName("deviceFriendlyName"));
+    byte[] deviceFriendlyName = FieldReaderFactory.readByteArrayField(readBuffer, 30, WithOption.WithName("deviceFriendlyName"));
 
     readBuffer.popContext();
     return new DIBDeviceInfo(descriptionType, knxMedium, deviceStatus, knxAddress, projectInstallationIdentifier, knxNetIpDeviceSerialNumber, knxNetIpDeviceMulticastAddress, knxNetIpDeviceMacAddress, deviceFriendlyName);

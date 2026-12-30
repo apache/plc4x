@@ -118,7 +118,7 @@ public class ModbusPDUGetComEventLogResponse extends ModbusPDU implements Messag
     int messageCount = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("messageCount"));
 
     // Array Field: events
-    byte[] events = readBuffer.readBits(Math.toIntExact(((byteCount) - (6)) * 8), WithOption.WithName("events"));
+    byte[] events = FieldReaderFactory.readByteArrayField(readBuffer, (byteCount) - (6), WithOption.WithName("events"));
 
     readBuffer.popContext();
     return new ModbusPDUBuilderImpl(status, eventCount, messageCount, events);

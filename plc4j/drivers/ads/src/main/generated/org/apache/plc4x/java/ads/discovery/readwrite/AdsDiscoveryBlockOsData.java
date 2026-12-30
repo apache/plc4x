@@ -62,7 +62,7 @@ public class AdsDiscoveryBlockOsData extends AdsDiscoveryBlock implements Messag
     int osDataLen = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("osDataLen"));
 
     // Array Field: osData
-    byte[] osData = readBuffer.readBits(Math.toIntExact((osDataLen) * 8), WithOption.WithName("osData"));
+    byte[] osData = FieldReaderFactory.readByteArrayField(readBuffer, osDataLen, WithOption.WithName("osData"));
 
     readBuffer.popContext();
     return new AdsDiscoveryBlockBuilderImpl(osData);

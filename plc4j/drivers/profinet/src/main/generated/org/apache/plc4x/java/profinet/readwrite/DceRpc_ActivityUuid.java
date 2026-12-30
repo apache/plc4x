@@ -88,7 +88,7 @@ public class DceRpc_ActivityUuid implements Message {
     int data3 = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("data3"));
 
     // Array Field: data4
-    byte[] data4 = readBuffer.readBits(Math.toIntExact((8) * 8), WithOption.WithName("data4"));
+    byte[] data4 = FieldReaderFactory.readByteArrayField(readBuffer, 8, WithOption.WithName("data4"));
 
     readBuffer.popContext();
     return new DceRpc_ActivityUuid(data1, data2, data3, data4);

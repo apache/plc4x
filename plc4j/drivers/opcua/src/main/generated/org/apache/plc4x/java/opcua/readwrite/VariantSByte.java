@@ -75,7 +75,7 @@ public class VariantSByte extends Variant implements Message {
     Integer arrayLength = FieldReaderFactory.readOptionalField(DataReaderFactory.readSignedInt(readBuffer, 32), arrayLengthSpecified, WithOption.WithName("arrayLength"));
 
     // Array Field: value
-    byte[] value = readBuffer.readBits(Math.toIntExact(((((arrayLength) == (null)) ? 1 : arrayLength)) * 8), WithOption.WithName("value"));
+    byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, (((arrayLength) == (null)) ? 1 : arrayLength), WithOption.WithName("value"));
 
     readBuffer.popContext();
     return new VariantBuilderImpl(arrayLength, value);

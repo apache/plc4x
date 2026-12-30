@@ -64,7 +64,7 @@ public class RawBinaryExtensionObjectWithMask extends ExtensionObjectWithMask im
     int bodyLength = FieldReaderFactory.readImplicitField(DataReaderFactory.readSignedInt(readBuffer, 32), WithOption.WithName("bodyLength"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithStringEncoding("UTF8"));
 
     // Array Field: rawBody
-    byte[] rawBody = readBuffer.readBits(Math.toIntExact((bodyLength) * 8), WithOption.WithName("rawBody"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithStringEncoding("UTF8"));
+    byte[] rawBody = FieldReaderFactory.readByteArrayField(readBuffer, bodyLength, WithOption.WithName("rawBody"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithStringEncoding("UTF8"));
 
     // Virtual Field: body (doesn't parse anything, just makes the value available)
     ExtensionObjectDefinition body = FieldReaderFactory.readVirtualField(ExtensionObjectDefinition.class, null, WithOption.WithName("body"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithOption.WithStringEncoding("UTF8"));

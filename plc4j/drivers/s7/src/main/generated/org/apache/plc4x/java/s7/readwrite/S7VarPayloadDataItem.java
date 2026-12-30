@@ -80,7 +80,7 @@ public class S7VarPayloadDataItem implements Message {
     int dataLength = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("dataLength"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((((transportSize.getSizeInBits()) ? StaticHelper.CEIL((dataLength) / (8.0)) : dataLength)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, ((transportSize.getSizeInBits()) ? StaticHelper.CEIL((dataLength) / (8.0)) : dataLength), WithOption.WithName("data"));
 
     // Padding Field: padding4
     FieldReaderFactory.readPaddingField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (int) (((!(_lastItem))) ? ((StaticHelper.COUNT(data)) % (2)) : 0));

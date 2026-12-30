@@ -61,7 +61,7 @@ public class PnIoCm_DataUnitDataObject implements Message {
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: dataState
-    byte[] dataState = readBuffer.readBits(Math.toIntExact((dataObjectLength) * 8), WithOption.WithName("dataState"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] dataState = FieldReaderFactory.readByteArrayField(readBuffer, dataObjectLength, WithOption.WithName("dataState"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Simple Field: iops
     PnIoCm_DataUnitIoCs iops = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(PnIoCm_DataUnitIoCs.class, PnIoCm_DataUnitIoCs.staticParse(readBuffer)), readBuffer), WithOption.WithName("iops"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));

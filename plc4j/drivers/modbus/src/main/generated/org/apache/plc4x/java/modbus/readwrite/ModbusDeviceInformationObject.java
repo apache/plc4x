@@ -67,7 +67,7 @@ public class ModbusDeviceInformationObject implements Message {
     short objectLength = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("objectLength"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((objectLength) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, objectLength, WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new ModbusDeviceInformationObject(objectId, data);

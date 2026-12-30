@@ -75,7 +75,7 @@ public class AdsNotificationSample implements Message {
     long sampleSize = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedLong(readBuffer, 32), WithOption.WithName("sampleSize"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((sampleSize) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, sampleSize, WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new AdsNotificationSample(notificationHandle, sampleSize, data);

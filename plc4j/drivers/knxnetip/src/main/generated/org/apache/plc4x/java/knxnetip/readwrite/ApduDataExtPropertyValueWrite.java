@@ -111,7 +111,7 @@ public class ApduDataExtPropertyValueWrite extends ApduDataExt implements Messag
     short index = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 12), WithOption.WithName("index"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((length) - (5)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (length) - (5), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new ApduDataExtBuilderImpl(objectIndex, propertyId, count, index, data);

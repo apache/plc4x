@@ -95,7 +95,7 @@ public class UmasPDUReadMemoryBlockResponse extends UmasPDUItem implements Messa
     int numberOfBytes = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("numberOfBytes"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
 
     // Array Field: block
-    byte[] block = readBuffer.readBits(Math.toIntExact((numberOfBytes) * 8), WithOption.WithName("block"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
+    byte[] block = FieldReaderFactory.readByteArrayField(readBuffer, numberOfBytes, WithOption.WithName("block"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"));
 
     readBuffer.popContext();
     return new UmasPDUItemBuilderImpl(range, numberOfBytes, block);

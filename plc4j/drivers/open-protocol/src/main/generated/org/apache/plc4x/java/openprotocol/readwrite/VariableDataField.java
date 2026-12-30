@@ -106,7 +106,7 @@ public class VariableDataField implements Message {
     int stepNumber = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 24), WithOption.WithName("stepNumber"));
 
     // Array Field: dataValue
-    byte[] dataValue = readBuffer.readBits(Math.toIntExact(length), WithOption.WithName("dataValue"));
+    byte[] dataValue = FieldReaderFactory.readByteArrayField(readBuffer, length, WithOption.WithName("dataValue"));
 
     readBuffer.popContext();
     return new VariableDataField(parameterId, dataType, unit, stepNumber, dataValue);

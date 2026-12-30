@@ -71,7 +71,7 @@ public class PnDcp_Block_DevicePropertiesDeviceVendor extends PnDcp_Block implem
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedInt(readBuffer, 16), (int) 0x0000, WithOption.WithName("PnDcp_Block_DevicePropertiesDeviceVendor.reserved0"));
 
     // Array Field: deviceVendorValue
-    byte[] deviceVendorValue = readBuffer.readBits(Math.toIntExact(((blockLength) - (2)) * 8), WithOption.WithName("deviceVendorValue"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] deviceVendorValue = FieldReaderFactory.readByteArrayField(readBuffer, (blockLength) - (2), WithOption.WithName("deviceVendorValue"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Padding Field: padding2
     FieldReaderFactory.readPaddingField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (int) (StaticHelper.arrayLength(deviceVendorValue)) % (2));

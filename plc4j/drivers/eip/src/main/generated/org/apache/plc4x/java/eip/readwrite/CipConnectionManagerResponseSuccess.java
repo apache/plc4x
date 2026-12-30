@@ -151,7 +151,7 @@ public class CipConnectionManagerResponseSuccess extends CipConnectionManagerRes
     short replySize = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("replySize"));
 
     // Array Field: reply
-    byte[] reply = readBuffer.readBits(Math.toIntExact(((replySize) * (2)) * 8), WithOption.WithName("reply"));
+    byte[] reply = FieldReaderFactory.readByteArrayField(readBuffer, (replySize) * (2), WithOption.WithName("reply"));
 
     // Reserved Field
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (short) 0x00, WithOption.WithName("CipConnectionManagerResponseSuccess.reserved9"));

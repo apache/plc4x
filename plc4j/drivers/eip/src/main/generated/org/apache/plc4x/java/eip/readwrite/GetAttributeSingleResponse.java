@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -59,7 +60,7 @@ public class GetAttributeSingleResponse extends CipServiceResponse implements Me
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: servicesData
-    byte[] servicesData = readBuffer.readBits(Math.toIntExact((((serviceLen) - (4)) - (((2) * (extStatusSize)))) * 8), WithOption.WithName("servicesData"));
+    byte[] servicesData = FieldReaderFactory.readByteArrayField(readBuffer, ((serviceLen) - (4)) - (((2) * (extStatusSize))), WithOption.WithName("servicesData"));
 
     readBuffer.popContext();
     return new CipServiceResponseBuilderImpl(servicesData);

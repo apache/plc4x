@@ -95,7 +95,7 @@ public class CIPAttributes implements Message {
     Integer numberActive = FieldReaderFactory.readOptionalField(DataReaderFactory.readUnsignedInt(readBuffer, 16), (packetLength) >= (((((numberOfClasses) * (2))) + (6))), WithOption.WithName("numberActive"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((((((packetLength) > (((((numberOfClasses) * (2))) + (6))))) ? (packetLength) - (((((numberOfClasses) * (2))) + (6))) : 0)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, ((((packetLength) > (((((numberOfClasses) * (2))) + (6))))) ? (packetLength) - (((((numberOfClasses) * (2))) + (6))) : 0), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new CIPAttributes(classId, numberAvailable, numberActive, data);

@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -48,7 +49,7 @@ public class BACnetTagPayloadOctetString implements Message {
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: octets
-    byte[] octets = readBuffer.readBits(Math.toIntExact(actualLength), WithOption.WithName("octets"));
+    byte[] octets = FieldReaderFactory.readByteArrayField(readBuffer, actualLength, WithOption.WithName("octets"));
 
     readBuffer.popContext();
     return new BACnetTagPayloadOctetString(octets);

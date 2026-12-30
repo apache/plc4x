@@ -223,7 +223,7 @@ public class APDUConfirmedRequest extends APDU implements Message {
     int segmentReduction = FieldReaderFactory.readVirtualField(int.class, ((((segmentServiceChoice) != (null))) ? ((apduHeaderReduction) + (1)) : apduHeaderReduction), WithOption.WithName("segmentReduction"));
 
     // Array Field: segment
-    byte[] segment = readBuffer.readBits(Math.toIntExact(((segmentedMessage) ? (((((apduLength) > (0))) ? ((apduLength) - (segmentReduction)) : 0)) : 0)), WithOption.WithName("segment"));
+    byte[] segment = FieldReaderFactory.readByteArrayField(readBuffer, ((segmentedMessage) ? (((((apduLength) > (0))) ? ((apduLength) - (segmentReduction)) : 0)) : 0), WithOption.WithName("segment"));
 
     readBuffer.popContext();
     return new APDUBuilderImpl(segmentedMessage, moreFollows, segmentedResponseAccepted, maxSegmentsAccepted, maxApduLengthAccepted, invokeId, sequenceNumber, proposedWindowSize, serviceRequest, segmentServiceChoice, segment);

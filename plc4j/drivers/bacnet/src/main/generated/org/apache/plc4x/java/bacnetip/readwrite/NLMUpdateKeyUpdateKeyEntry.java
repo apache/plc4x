@@ -76,7 +76,7 @@ public class NLMUpdateKeyUpdateKeyEntry implements Message {
     short keySize = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("keySize"));
 
     // Array Field: key
-    byte[] key = readBuffer.readBits(Math.toIntExact(keySize), WithOption.WithName("key"));
+    byte[] key = FieldReaderFactory.readByteArrayField(readBuffer, keySize, WithOption.WithName("key"));
 
     readBuffer.popContext();
     return new NLMUpdateKeyUpdateKeyEntry(keyIdentifier, keySize, key);

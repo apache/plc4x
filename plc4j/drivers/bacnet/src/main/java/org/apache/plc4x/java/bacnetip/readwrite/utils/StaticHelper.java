@@ -710,7 +710,8 @@ public class StaticHelper {
         if (data.length == 0) {
             return 0;
         }
-        return new BigInteger(data).longValue();
+        // The data octets are an unsigned number, so 0xC8 is 200 and not -56.
+        return new BigInteger(1, data).longValue();
     }
 
     public static byte[] writeVarUint(long value) {

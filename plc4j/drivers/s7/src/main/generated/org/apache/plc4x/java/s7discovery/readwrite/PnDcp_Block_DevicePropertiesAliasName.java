@@ -71,7 +71,7 @@ public class PnDcp_Block_DevicePropertiesAliasName extends PnDcp_Block implement
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedInt(readBuffer, 16), (int) 0x0000, WithOption.WithName("PnDcp_Block_DevicePropertiesAliasName.reserved0"));
 
     // Array Field: aliasNameValue
-    byte[] aliasNameValue = readBuffer.readBits(Math.toIntExact(((blockLength) - (2)) * 8), WithOption.WithName("aliasNameValue"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] aliasNameValue = FieldReaderFactory.readByteArrayField(readBuffer, (blockLength) - (2), WithOption.WithName("aliasNameValue"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Padding Field: padding2
     FieldReaderFactory.readPaddingField(DataReaderFactory.readUnsignedShort(readBuffer, 8), (int) (StaticHelper.arrayLength(aliasNameValue)) % (2));

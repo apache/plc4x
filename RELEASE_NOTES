@@ -53,6 +53,16 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j: a byte array whose size is given as a length in the
+  protocol definition read that many bits instead of bytes
+  (BACnet enumerated, octet string and unknown payloads, among
+  others in BACnet, PROFINET, UMAS and Open Protocol). It now
+  reads that many bytes, as plc4go does, so these values parse
+  differently than before; a BACnet enumerated value is read as
+  an unsigned number. A byte array size from the message that is
+  too large to address now fails with a parse error instead of
+  an ArithmeticException.
+
 - plc4j, plc4go: an array whose element count or byte length is
   read from the message and exceeds what is left of the message
   now fails with an error before its first element is read

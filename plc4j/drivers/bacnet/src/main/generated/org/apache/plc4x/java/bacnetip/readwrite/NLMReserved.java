@@ -22,6 +22,7 @@ import org.apache.plc4x.java.spi.buffers.api.WithOption;
 import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
 
@@ -56,7 +57,7 @@ public class NLMReserved extends NLM implements Message {
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Array Field: unknownBytes
-    byte[] unknownBytes = readBuffer.readBits(Math.toIntExact(((((apduLength) > (0))) ? ((apduLength) - (1)) : 0)), WithOption.WithName("unknownBytes"));
+    byte[] unknownBytes = FieldReaderFactory.readByteArrayField(readBuffer, ((((apduLength) > (0))) ? ((apduLength) - (1)) : 0), WithOption.WithName("unknownBytes"));
 
     readBuffer.popContext();
     return new NLMBuilderImpl(unknownBytes);

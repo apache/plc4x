@@ -131,7 +131,7 @@ public class LDataExtended extends LDataFrame implements Message {
     KnxAddress sourceAddress = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(KnxAddress.class, KnxAddress.staticParse(readBuffer)), readBuffer), WithOption.WithName("sourceAddress"));
 
     // Array Field: destinationAddress
-    byte[] destinationAddress = readBuffer.readBits(Math.toIntExact((2) * 8), WithOption.WithName("destinationAddress"));
+    byte[] destinationAddress = FieldReaderFactory.readByteArrayField(readBuffer, 2, WithOption.WithName("destinationAddress"));
 
     // Implicit Field: dataLength
     short dataLength = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("dataLength"));

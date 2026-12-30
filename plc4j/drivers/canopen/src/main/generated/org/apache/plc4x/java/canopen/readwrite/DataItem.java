@@ -231,7 +231,7 @@ public class DataItem {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((size) * 8), WithOption.WithName("value"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, size, WithOption.WithName("value"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("LITTLE_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
         return new PlcRawByteArray(value);
       } else if (EvaluationHelper.equals(dataType, CANOpenDataType.OCTET_STRING)) {

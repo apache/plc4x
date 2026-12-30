@@ -176,7 +176,7 @@ public class AdsMethodParam implements Message {
     long header5 = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedLong(readBuffer, 32), WithOption.WithName("header5"));
 
     // Array Field: guid
-    byte[] guid = readBuffer.readBits(Math.toIntExact((16) * 8), WithOption.WithName("guid"));
+    byte[] guid = FieldReaderFactory.readByteArrayField(readBuffer, 16, WithOption.WithName("guid"));
 
     // Reserved Field
     FieldReaderFactory.readReservedField(DataReaderFactory.readUnsignedInt(readBuffer, 16), (int) 0x0000, WithOption.WithName("AdsMethodParam.reserved7"));

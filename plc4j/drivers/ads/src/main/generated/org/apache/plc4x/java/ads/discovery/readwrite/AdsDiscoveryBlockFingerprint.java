@@ -62,7 +62,7 @@ public class AdsDiscoveryBlockFingerprint extends AdsDiscoveryBlock implements M
     int dataLen = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("dataLen"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((dataLen) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, dataLen, WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new AdsDiscoveryBlockBuilderImpl(data);

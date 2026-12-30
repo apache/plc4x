@@ -89,7 +89,7 @@ public class SlmpDeviceWriteBlock implements Message {
     int numberOfPoints = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("numberOfPoints"));
 
     // Array Field: writeData
-    byte[] writeData = readBuffer.readBits(Math.toIntExact(((numberOfPoints) * (2)) * 8), WithOption.WithName("writeData"));
+    byte[] writeData = FieldReaderFactory.readByteArrayField(readBuffer, (numberOfPoints) * (2), WithOption.WithName("writeData"));
 
     readBuffer.popContext();
     return new SlmpDeviceWriteBlock(headDeviceNumber, deviceCode, numberOfPoints, writeData);

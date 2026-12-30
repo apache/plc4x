@@ -121,7 +121,7 @@ public class AdsReadDeviceInfoResponse extends AmsPacket implements Message {
     int version = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("version"));
 
     // Array Field: device
-    byte[] device = readBuffer.readBits(Math.toIntExact((16) * 8), WithOption.WithName("device"));
+    byte[] device = FieldReaderFactory.readByteArrayField(readBuffer, 16, WithOption.WithName("device"));
 
     readBuffer.popContext();
     return new AmsPacketBuilderImpl(result, majorVersion, minorVersion, version, device);

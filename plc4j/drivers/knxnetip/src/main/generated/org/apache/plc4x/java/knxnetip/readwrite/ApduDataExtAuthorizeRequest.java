@@ -71,7 +71,7 @@ public class ApduDataExtAuthorizeRequest extends ApduDataExt implements Message 
     short level = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("level"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((4) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, 4, WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new ApduDataExtBuilderImpl(level, data);

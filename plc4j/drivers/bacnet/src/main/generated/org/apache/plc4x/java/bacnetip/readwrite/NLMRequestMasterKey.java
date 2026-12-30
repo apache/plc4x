@@ -72,7 +72,7 @@ public class NLMRequestMasterKey extends NLM implements Message {
     short numberOfSupportedKeyAlgorithms = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("numberOfSupportedKeyAlgorithms"));
 
     // Array Field: encryptionAndSignatureAlgorithms
-    byte[] encryptionAndSignatureAlgorithms = readBuffer.readBits(Math.toIntExact((apduLength) - (2)), WithOption.WithName("encryptionAndSignatureAlgorithms"));
+    byte[] encryptionAndSignatureAlgorithms = FieldReaderFactory.readByteArrayField(readBuffer, (apduLength) - (2), WithOption.WithName("encryptionAndSignatureAlgorithms"));
 
     readBuffer.popContext();
     return new NLMBuilderImpl(numberOfSupportedKeyAlgorithms, encryptionAndSignatureAlgorithms);

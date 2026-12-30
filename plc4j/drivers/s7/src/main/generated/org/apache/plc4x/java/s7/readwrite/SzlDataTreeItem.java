@@ -93,7 +93,7 @@ public class SzlDataTreeItem implements Message {
     int itemIndex = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("itemIndex"));
 
     // Array Field: mlfb
-    byte[] mlfb = readBuffer.readBits(Math.toIntExact((20) * 8), WithOption.WithName("mlfb"));
+    byte[] mlfb = FieldReaderFactory.readByteArrayField(readBuffer, 20, WithOption.WithName("mlfb"));
 
     // Simple Field: moduleTypeId
     int moduleTypeId = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("moduleTypeId"));

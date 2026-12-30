@@ -71,7 +71,7 @@ public class NLMVendorProprietaryMessage extends NLM implements Message {
     BACnetVendorId vendorId = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(BACnetVendorId::enumForValue, DataReaderFactory.readUnsignedInt(readBuffer, 16)), WithOption.WithName("vendorId"));
 
     // Array Field: proprietaryMessage
-    byte[] proprietaryMessage = readBuffer.readBits(Math.toIntExact(((((apduLength) > (0))) ? ((apduLength) - (3)) : 0)), WithOption.WithName("proprietaryMessage"));
+    byte[] proprietaryMessage = FieldReaderFactory.readByteArrayField(readBuffer, ((((apduLength) > (0))) ? ((apduLength) - (3)) : 0), WithOption.WithName("proprietaryMessage"));
 
     readBuffer.popContext();
     return new NLMBuilderImpl(vendorId, proprietaryMessage);

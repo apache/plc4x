@@ -75,7 +75,7 @@ public class ApduDataMemoryResponse extends ApduData implements Message {
     int address = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("address"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact((numBytes) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, numBytes, WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new ApduDataBuilderImpl(address, data);

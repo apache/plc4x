@@ -62,7 +62,7 @@ public class PascalByteString implements Message {
     int stringLength = FieldReaderFactory.readSimpleField(DataReaderFactory.readSignedInt(readBuffer, 32), WithOption.WithName("stringLength"));
 
     // Array Field: stringValue
-    byte[] stringValue = readBuffer.readBits(Math.toIntExact(((((stringLength) == (-(1))) ? 0 : stringLength)) * 8), WithOption.WithName("stringValue"));
+    byte[] stringValue = FieldReaderFactory.readByteArrayField(readBuffer, (((stringLength) == (-(1))) ? 0 : stringLength), WithOption.WithName("stringValue"));
 
     readBuffer.popContext();
     return new PascalByteString(stringLength, stringValue);

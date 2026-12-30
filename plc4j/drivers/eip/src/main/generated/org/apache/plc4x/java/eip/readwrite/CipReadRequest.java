@@ -80,7 +80,7 @@ public class CipReadRequest extends CipServiceRequest implements Message {
     short requestPathSize = FieldReaderFactory.readImplicitField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("requestPathSize"));
 
     // Array Field: tag
-    byte[] tag = readBuffer.readBits(Math.toIntExact((((requestPathSize) * (2))) * 8), WithOption.WithName("tag"));
+    byte[] tag = FieldReaderFactory.readByteArrayField(readBuffer, ((requestPathSize) * (2)), WithOption.WithName("tag"));
 
     // Simple Field: elementNb
     int elementNb = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("elementNb"));

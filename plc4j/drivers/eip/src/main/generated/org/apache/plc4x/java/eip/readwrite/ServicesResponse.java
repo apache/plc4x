@@ -107,7 +107,7 @@ public class ServicesResponse extends TypeId implements Message {
     boolean supportsUDP = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("supportsUDP"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((serviceLen) - (4)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (serviceLen) - (4), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new TypeIdBuilderImpl(encapsulationProtocol, supportsCIPEncapsulation, supportsUDP, data);

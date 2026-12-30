@@ -66,7 +66,7 @@ public class AccessControlDataInvalidAccessRequest extends AccessControlData imp
     AccessControlDirection accessControlDirection = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(AccessControlDirection::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), WithOption.WithName("accessControlDirection"));
 
     // Array Field: data
-    byte[] data = readBuffer.readBits(Math.toIntExact(((commandTypeContainer.getNumBytes()) - (3)) * 8), WithOption.WithName("data"));
+    byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, (commandTypeContainer.getNumBytes()) - (3), WithOption.WithName("data"));
 
     readBuffer.popContext();
     return new AccessControlDataBuilderImpl(accessControlDirection, data);

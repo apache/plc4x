@@ -239,7 +239,7 @@ public class DataItem {
         //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
         // Array Field: value
-        byte[] value = readBuffer.readBits(Math.toIntExact((size) * 8), WithOption.WithName("value"));
+        byte[] value = FieldReaderFactory.readByteArrayField(readBuffer, size, WithOption.WithName("value"));
 
         return new PlcRawByteArray(value);
       }

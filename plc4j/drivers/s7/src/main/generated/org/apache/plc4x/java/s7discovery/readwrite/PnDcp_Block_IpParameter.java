@@ -133,13 +133,13 @@ public class PnDcp_Block_IpParameter extends PnDcp_Block implements Message {
     boolean setManually = FieldReaderFactory.readSimpleField(DataReaderFactory.readBoolean(readBuffer), WithOption.WithName("setManually"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Array Field: ipAddress
-    byte[] ipAddress = readBuffer.readBits(Math.toIntExact((4) * 8), WithOption.WithName("ipAddress"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] ipAddress = FieldReaderFactory.readByteArrayField(readBuffer, 4, WithOption.WithName("ipAddress"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Array Field: subnetMask
-    byte[] subnetMask = readBuffer.readBits(Math.toIntExact((4) * 8), WithOption.WithName("subnetMask"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] subnetMask = FieldReaderFactory.readByteArrayField(readBuffer, 4, WithOption.WithName("subnetMask"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     // Array Field: standardGateway
-    byte[] standardGateway = readBuffer.readBits(Math.toIntExact((4) * 8), WithOption.WithName("standardGateway"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
+    byte[] standardGateway = FieldReaderFactory.readByteArrayField(readBuffer, 4, WithOption.WithName("standardGateway"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"));
 
     readBuffer.popContext();
     return new PnDcp_BlockBuilderImpl(ipConflictDetected, setViaDhcp, setManually, ipAddress, subnetMask, standardGateway);
