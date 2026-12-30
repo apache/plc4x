@@ -81,6 +81,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j OPC UA: a subscription sends its next publish request
+  when the last one is answered, not once per publishing
+  interval regardless. A subscription without changes is
+  answered only once per keep-alive interval, so the requests
+  piled up on the server, which answered them in bursts with
+  BadTimeout, each logged as a warning with a stack trace.
+
 - plc4j Modbus: a connection over UDP uses the Modbus UDP
   transport configuration (default port 502); before, it fell
   back to the generic UDP configuration. Modbus RTU and ASCII

@@ -54,6 +54,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -85,6 +86,16 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
     /** Sequence numbers to acknowledge with the next publish request, in the order listed. */
     private final Set<Long> pendingAcknowledgements = new LinkedHashSet<>();
     private ScheduledFuture<?> publishTask;
+    /** Whether the publish loop runs: set when it is scheduled, cleared when it is cancelled. */
+    private volatile boolean publishing;
+    /**
+     * Whether a publish request is waiting for its answer. The server holds a publish request until
+     * it has notifications or the keep-alive interval (five publishing intervals) is up, and answers
+     * one that waited longer than its timeout hint with BadTimeout. Sent once per publishing
+     * interval regardless, the requests of a subscription without changes piled up on the server
+     * and timed out in bursts (GH-2753), so only one is out at a time.
+     */
+    private final AtomicBoolean publishInFlight = new AtomicBoolean();
 
     /** Most recent value per tag, used to re-report CYCLIC tags on their own schedule. */
     private final Map<String, PlcResponseItem<PlcValue>> lastValues = new ConcurrentHashMap<>();
@@ -239,6 +250,7 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
                 }
 
                 logger.trace("Scheduling publish event for subscription {}", subscriptionId);
+                publishing = true;
                 publishTask = EXECUTOR.scheduleAtFixedRate(this::sendPublishRequest, revisedCycleTime / 2, revisedCycleTime, TimeUnit.MILLISECONDS);
                 startCyclicEmitters();
                 return this;
@@ -246,21 +258,38 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
     }
 
     /**
-     * Main subscriber loop. For subscription, we still need to send a request the server on every cycle.
-     * Which includes a request for an update of the previously agreed upon list of tags.
-     * The server will respond at most once every cycle.
+     * Main subscriber loop. The server answers a publish request when it has notifications for the
+     * subscription, at most once per publishing interval, or with a keep-alive when it has had none
+     * for the keep-alive interval. Called once per publishing interval, this sends a request when
+     * none is waiting for its answer; an answer with notifications is followed by the next request
+     * at once, so that notifications the server queued meanwhile are fetched without waiting for
+     * the next interval. After an error the next request waits for the next interval.
      */
     void sendPublishRequest() {
-        RequestHeader requestHeader = conversation.createRequestHeader(this.revisedCycleTime * 10);
+        if (!publishInFlight.compareAndSet(false, true)) {
+            logger.trace("Publish request of subscription {} still waiting for its answer", subscriptionId);
+            return;
+        }
+        CompletableFuture<PublishResponse> answer;
+        try {
+            RequestHeader requestHeader = conversation.createRequestHeader(this.revisedCycleTime * 10);
 
-        // do not send -1 when requesting publish, the -1 value indicates NULL value
-        // which might result in corruption of subscription for some servers
-        List<SubscriptionAcknowledgement> acks = takeAcknowledgements();
+            // do not send -1 when requesting publish, the -1 value indicates NULL value
+            // which might result in corruption of subscription for some servers
+            List<SubscriptionAcknowledgement> acks = takeAcknowledgements();
 
-        PublishRequest publishRequest = new PublishRequest(requestHeader, acks);
-        logger.trace("Sent publish request with {} acks", acks.size());
-        //  Create Consumer for the response message, error and timeout to be sent to the Secure Channel
-        conversation.submit(publishRequest, PublishResponse.class).thenAccept(responseMessage -> {
+            PublishRequest publishRequest = new PublishRequest(requestHeader, acks);
+            logger.trace("Sent publish request with {} acks", acks.size());
+            //  Create Consumer for the response message, error and timeout to be sent to the Secure Channel
+            answer = conversation.submit(publishRequest, PublishResponse.class);
+        } catch (RuntimeException e) {
+            publishInFlight.set(false);
+            // Not rethrown: an exception escaping the scheduled task would end the publish loop
+            // for good, without a word. The next interval tries again.
+            logger.warn("Publish request of subscription {} could not be sent", subscriptionId, e);
+            return;
+        }
+        answer.thenApply(responseMessage -> {
             rememberAcknowledgements(responseMessage.getAvailableSequenceNumbers());
 
             NotificationMessage message = responseMessage.getNotificationMessage();
@@ -282,11 +311,25 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
                     }
                 }
             }
-        }).whenComplete((result, error) -> {
+            // A keep-alive carries no notification data; the next request then waits for the next
+            // interval, so that a server answering at once cannot make this loop spin.
+            return (message.getNotificationData() != null && !message.getNotificationData().isEmpty())
+                || responseMessage.getMoreNotifications();
+        }).whenComplete((hadNotifications, error) -> {
+            publishInFlight.set(false);
             if (error != null) {
                 logger.warn("Publish request of subscription {} resulted in error reported by server", subscriptionId, error);
             } else {
                 logger.trace("Completed publish request for subscription {}", subscriptionId);
+                if (hadNotifications && publishing) {
+                    // On the scheduler thread, not the one that received the answer. The loop may
+                    // be stopped before it runs, so that is checked again there.
+                    EXECUTOR.execute(() -> {
+                        if (publishing) {
+                            sendPublishRequest();
+                        }
+                    });
+                }
             }
         });
     }
@@ -350,6 +393,7 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
     }
 
     private void cancelScheduledTasks() {
+        publishing = false;
         if (publishTask != null) {
             publishTask.cancel(true);
             publishTask = null;
