@@ -21,14 +21,15 @@ What the options code generated from a protocol's options specification
 (protocols/<protocol>/src/main/resources/protocols/<protocol>/<protocol>.options) needs at runtime:
 the reader of the connection-string options, the value parsers and the declarations.
 
-The parsers accept what plc4go's spi/options accepts, with the same messages, so a connection
-string means the same in both languages.
+The value parsers accept what plc4go's spi/options accepts, with the same messages. How the
+connection string itself is split into options (duplicate names, URL decoding) is up to
+PlcConfiguration and is not aligned by this module.
 """
 
 import logging
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Sequence, Set
 
 logger = logging.getLogger(__name__)
 
@@ -102,17 +103,35 @@ class OptionReader:
         """
         return sorted(name for name in self._parameters if name not in self._consumed)
 
-    def report_unknown(self, protocol_code: str) -> None:
+    def report_unknown(
+        self,
+        protocol_code: str,
+        declarations: Sequence[OptionDeclaration] = (),
+    ) -> None:
         """
         Logs one warning per supplied option nothing read. A warning and never an error: a stray
-        option must not break a connection that would otherwise work.
+        option must not break a connection that would otherwise work. An option the specification
+        declares but plc4py does not read is reported with the reason.
         """
+        not_here = {
+            declaration.name: declaration.not_here
+            for declaration in declarations
+            if declaration.not_here is not None
+        }
         for name in self.unknown():
-            logger.warning(
-                "Connection string option '%s' is not known to the %s driver and is ignored",
-                name,
-                protocol_code,
-            )
+            if name in not_here:
+                logger.warning(
+                    "Connection string option '%s' is ignored by the plc4py %s driver: %s",
+                    name,
+                    protocol_code,
+                    not_here[name],
+                )
+            else:
+                logger.warning(
+                    "Connection string option '%s' is not known to the %s driver and is ignored",
+                    name,
+                    protocol_code,
+                )
 
 
 _UNSIGNED = re.compile(r"[0-9]+")

@@ -22,6 +22,7 @@ from typing import Dict
 from plc4py.protocols.modbus.ModbusOptions import (
     MODBUS_TCP_DEFAULT_PORTS,
     MODBUS_TCP_DEFAULT_TRANSPORT,
+    MODBUS_TCP_OPTION_DECLARATIONS,
     ModbusByteOrder,
     ModbusTcpOptions,
 )
@@ -72,7 +73,7 @@ class ModbusConfiguration(PlcConfiguration):
         reader = OptionReader(self.parameters)
         self.options: ModbusTcpOptions = ModbusTcpOptions.parse(reader)
         self._apply_legacy_options(reader)
-        reader.report_unknown("modbus-tcp")
+        reader.report_unknown("modbus-tcp", MODBUS_TCP_OPTION_DECLARATIONS)
 
         # The unit identifier (slave id) of the device
         self.unit_identifier: int = self.options.default_unit_identifier

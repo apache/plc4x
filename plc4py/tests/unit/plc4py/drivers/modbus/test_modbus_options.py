@@ -27,6 +27,7 @@ import logging
 import pytest
 
 from plc4py.api.messages.PlcRequest import PlcWriteRequest
+from plc4py.api.value.PlcValue import PlcResponseCode
 from plc4py.drivers.modbus.ModbusConfiguration import (
     BYTE_ORDERS,
     ModbusConfiguration,
@@ -37,6 +38,9 @@ from plc4py.drivers.modbus.ModbusProtocol import ModbusProtocol
 from plc4py.drivers.modbus.ModbusTag import ModbusTagCoil
 from plc4py.protocols.modbus.ModbusOptions import ModbusByteOrder
 from plc4py.protocols.modbus.readwrite.ModbusDataType import ModbusDataType
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleCoilResponse import (
+    ModbusPDUWriteSingleCoilResponse,
+)
 from plc4py.protocols.modbus.readwrite.ModbusTcpADU import ModbusTcpADU
 from plc4py.protocols.modbus.readwrite.DriverType import DriverType
 from plc4py.spi.generation.ReadBuffer import ReadBufferByteBased
@@ -124,6 +128,16 @@ def test_an_unknown_option_is_reported_and_ignored(caplog):
     assert "'unit-id' is not known to the modbus-tcp driver" in caplog.text
 
 
+def test_an_option_plc4py_does_not_read_yet_is_reported_with_the_reason(caplog):
+    with caplog.at_level(logging.WARNING):
+        ModbusConfiguration("modbus://127.0.0.1?ping-address=4x00001:BOOL")
+
+    assert (
+        "'ping-address' is ignored by the plc4py modbus-tcp driver: "
+        "plc4py connections have no ping yet" in caplog.text
+    )
+
+
 def test_every_byte_order_of_the_option_is_mapped_and_nothing_else():
     assert set(BYTE_ORDERS) == set(ModbusByteOrder)
     assert {value.name for value in ModbusByteOrder} == {
@@ -144,25 +158,31 @@ def test_the_request_timeout_bounds_reads_and_writes():
 class _RecordingProtocol:
     """Answers every request at once and keeps what was sent."""
 
-    def __init__(self):
+    def __init__(self, answer=None):
         self.sent = []
+        self.answer = answer
 
     def write_wait_for_response(self, data, transport, transaction_id, message_future):
         self.sent.append(bytes(data))
-        message_future.set_result(None)
+        message_future.set_result(self.answer)
 
 
 class _Transport:
-    def __init__(self):
-        self.protocol = _RecordingProtocol()
+    def __init__(self, answer=None):
+        self.protocol = _RecordingProtocol(answer)
 
 
-async def _write_coils(url, quantity, value):
+async def _write(url, quantity, value, answer=None):
     device = ModbusDevice(ModbusConfiguration(url))
     tag = ModbusTagCoil(0, quantity, ModbusDataType.BOOL)
     request = PlcWriteRequest(tags={"coil": tag}, values={"coil": value})
-    transport = _Transport()
-    await device.write(request, transport)
+    transport = _Transport(answer)
+    response = await device.write(request, transport)
+    return transport, response
+
+
+async def _write_coils(url, quantity, value):
+    transport, _ = await _write(url, quantity, value)
     adu = ModbusTcpADU.static_parse_builder(
         ReadBufferByteBased(
             bytearray(transport.protocol.sent[0]), ByteOrder.BIG_ENDIAN
@@ -200,6 +220,23 @@ async def test_without_single_coil_write_one_coil_goes_out_with_function_code_15
     pdu = await _write_coils("modbus://127.0.0.1", 1, PlcBOOL(True))
 
     assert pdu.function_flag == 0x0F
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer, code",
+    [
+        (ModbusPDUWriteSingleCoilResponse(0, 0xFF00), PlcResponseCode.OK),
+        (ModbusPDUWriteSingleCoilResponse(1, 0xFF00), PlcResponseCode.REMOTE_ERROR),
+        (ModbusPDUWriteSingleCoilResponse(0, 0x0000), PlcResponseCode.REMOTE_ERROR),
+    ],
+)
+async def test_a_single_coil_write_is_ok_only_when_the_device_echoes_it(answer, code):
+    _, response = await _write(
+        "modbus://127.0.0.1?single-coil-write=true", 1, PlcBOOL(True), answer
+    )
+
+    assert response.tags["coil"].response_code == code
 
 
 @pytest.mark.asyncio

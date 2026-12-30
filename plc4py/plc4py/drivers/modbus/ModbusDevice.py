@@ -65,6 +65,9 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleCoilsRequest import
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleCoilRequest import (
     ModbusPDUWriteSingleCoilRequest,
 )
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleCoilResponse import (
+    ModbusPDUWriteSingleCoilResponse,
+)
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleHoldingRegistersRequest import (
     ModbusPDUWriteMultipleHoldingRegistersRequestBuilder,
 )
@@ -265,6 +268,14 @@ class ModbusDevice:
         result = message_future.result()
         if isinstance(result, ModbusPDUError):
             response_item = ResponseItem(PlcResponseCode.INVALID_ADDRESS, None)
+        elif isinstance(pdu, ModbusPDUWriteSingleCoilRequest) and (
+            not isinstance(result, ModbusPDUWriteSingleCoilResponse)
+            or result.address != pdu.address
+            or result.value != pdu.value
+        ):
+            # Write single coil echoes address and value; anything else means the device did
+            # something other than what was asked for, as plc4j and plc4go report it.
+            response_item = ResponseItem(PlcResponseCode.REMOTE_ERROR, None)
         else:
             response_item = ResponseItem(PlcResponseCode.OK, None)
         write_response = PlcWriteResponse(
