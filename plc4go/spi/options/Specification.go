@@ -20,6 +20,7 @@
 package options
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -33,7 +34,7 @@ import (
 type Declaration struct {
 	// Name is the option as it is written in a connection string.
 	Name string
-	// Type is the type keyword of the specification: boolean, int, long, duration, string or enum.
+	// Type is the type keyword of the specification: boolean, int, long, double, duration, string, file or enum.
 	Type string
 	// Default is the default value as the specification writes it, empty when there is none.
 	Default string
@@ -78,6 +79,34 @@ func ParseBoolean(name, value string) (bool, error) {
 	default:
 		return false, errors.Errorf("%s must be true or false. Was %s", name, value)
 	}
+}
+
+// decimal is how the specification writes a double: digits, optionally a fraction, optionally a sign.
+// strconv.ParseFloat alone would also take "1e5", "0x1p-2", "Inf" and "NaN", which plc4j's
+// Double.parseDouble reads differently or not at all.
+var decimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
+// ParseDouble parses a decimal number with an optional fraction.
+func ParseDouble(name, value string) (float64, error) {
+	if !decimal.MatchString(value) {
+		return 0, errors.Errorf("%s must be a decimal number. Was %s", name, value)
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return 0, errors.Errorf("%s must be a decimal number. Was %s", name, value)
+	}
+	return parsed, nil
+}
+
+// ParseChoice accepts one of the given values in any case, and returns it as the specification
+// writes it: a string option with values compares them without regard to case.
+func ParseChoice(name, value string, values ...string) (string, error) {
+	for _, candidate := range values {
+		if strings.EqualFold(candidate, value) {
+			return candidate, nil
+		}
+	}
+	return "", errors.Errorf("%s must be one of %s. Was %s", name, strings.Join(values, ", "), value)
 }
 
 // ParseEnum accepts exactly one of the given values, in the same case, as plc4j's Enum.valueOf does.

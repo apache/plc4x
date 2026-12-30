@@ -32,8 +32,6 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Driver;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Option;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Transport;
-import org.apache.plc4x.plugins.codegenerator.types.definitions.EnumTypeDefinition;
-import org.apache.plc4x.plugins.codegenerator.types.definitions.TypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,22 +85,19 @@ public class ConfigurationGenerator {
 
     private final File outputRootDir;
     private final String protocolName;
-    private final Map<String, TypeDefinition> types;
     private final Map<String, String> externalTypes;
     private final Map<String, String> packages;
 
     /**
      * @param outputRootDir the source root to write to
      * @param protocolName  the protocol's name
-     * @param types         the protocol's mspec types, to find the enums the options use
-     * @param externalTypes hand-written types by name, for enums the mspec does not declare
+     * @param externalTypes the Java class of each enum the options use, by enum name
      * @param packages      the package of each driver's classes, by driver code
      */
-    public ConfigurationGenerator(File outputRootDir, String protocolName, Map<String, TypeDefinition> types,
+    public ConfigurationGenerator(File outputRootDir, String protocolName,
                                   Map<String, String> externalTypes, Map<String, String> packages) {
         this.outputRootDir = outputRootDir;
         this.protocolName = protocolName;
-        this.types = types;
         this.externalTypes = externalTypes == null ? Map.of() : externalTypes;
         this.packages = packages == null ? Map.of() : packages;
     }
@@ -143,11 +138,6 @@ public class ConfigurationGenerator {
             if (!option.isIn(LANGUAGE)) {
                 continue;
             }
-            Optional<OptionsSpec.Deviation> deviation = option.deviationIn(LANGUAGE);
-            if (deviation.isPresent() && deviation.get().changesValues()) {
-                throw new GenerationException(spec.sourceName() + ": option '" + option.name() + "' has other "
-                    + "values, another default or an alias in " + LANGUAGE + ", which this generator does not support yet");
-            }
             TypeName type = javaType(option);
             FieldSpec.Builder field = FieldSpec.builder(type, option.identifier(), Modifier.PRIVATE)
                 .addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "ConfigurationParameter"))
@@ -158,7 +148,7 @@ public class ConfigurationGenerator {
             if (option.secret()) {
                 field.addAnnotation(ClassName.get(ANNOTATIONS, "Secret"));
             }
-            if (option.defaultValue() != null) {
+            if (option.defaultValueIn(LANGUAGE) != null) {
                 field.addAnnotation(defaultValue(option));
             }
             field.addAnnotation(AnnotationSpec.builder(ClassName.get(ANNOTATIONS, "Description"))
@@ -176,7 +166,7 @@ public class ConfigurationGenerator {
                         Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                     .addJavadoc("The values {@code $L} allows, as the specification lists them.\n", option.name())
                     .initializer("$T.of($L)", List.class, CodeBlock.join(
-                        option.values().stream().map(value -> CodeBlock.of("$S", value)).toList(), ", "))
+                        option.valuesIn(LANGUAGE).stream().map(value -> CodeBlock.of("$S", value)).toList(), ", "))
                     .build());
             }
 
@@ -308,20 +298,18 @@ public class ConfigurationGenerator {
     }
 
     private TypeName enumType(Option option) throws GenerationException {
-        TypeDefinition mspecType = types.get(option.enumName());
-        if (mspecType instanceof EnumTypeDefinition) {
-            return ClassName.get("org.apache.plc4x.java." + protocolName.replace("-", "") + ".readwrite", option.enumName());
-        }
+        // The Java enum is hand-written, or generated from the mspec; either way the generator is told which
+        // class it is, and a test of the driver compares its constants with the generated list of values.
         String external = externalTypes.get(option.enumName());
         if (external != null) {
             return ClassName.bestGuess(external);
         }
         throw new GenerationException("Option '" + option.name() + "' uses the enum " + option.enumName()
-            + ", which the mspec does not declare; name the Java enum in the externalTypes option of the generator");
+            + ": name its Java class in the externalTypes option of the generator");
     }
 
     private AnnotationSpec defaultValue(Option option) {
-        String value = option.defaultValue();
+        String value = option.defaultValueIn(LANGUAGE);
         return switch (option.type()) {
             case BOOLEAN -> AnnotationSpec.builder(ClassName.get(DEFAULTS, "BooleanDefaultValue"))
                 .addMember("value", "$L", value.toLowerCase(Locale.ROOT)).build();

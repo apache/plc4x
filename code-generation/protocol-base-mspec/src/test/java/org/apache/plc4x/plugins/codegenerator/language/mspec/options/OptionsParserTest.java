@@ -191,6 +191,9 @@ class OptionsParserTest {
         an enum value that is no name      | [option 'a' enum E values 'big-endian' doc 'A.']                         | enum value 'big-endian' is not a name
         two options with one identifier    | [option 'a-b' int doc 'A.'] [option 'a.b' int doc 'B.']                  | would get the same name 'aB'
         a declared test transport          | [transport test]                                                         | the 'test' transport is supported by every driver
+        other values for an option without | [option 'a' int doc 'A.' [in plc4go values '1' reason 'x']]              | only an option with values
+        other values without the default   | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go values 'Y' reason 'x']] | give that language its own 'default'
+        another default outside the values | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go default 'Z' reason 'x']] | is not one of
         """)
     void refusesAContradictoryDeclaration(String description, String declaration, String expectedMessage) {
         String spec = "[languages plc4j plc4go]\n[options demo\n    " + declaration + "\n]\n";
@@ -223,12 +226,40 @@ class OptionsParserTest {
         assertThat(exception.getMessage()).contains("bad.options:1:2: the file starts with a 'languages' block");
     }
 
-    @Test
-    void refusesWhatIsNotSupportedYet() {
-        String spec = "[languages plc4j]\n[options demo [group encoding [option 'a' int doc 'A.']]]\n";
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+        a group                       | [group encoding [option 'a' int doc 'A.']]                                | 3:6: expected 'option', 'override' or 'transport', found 'group'
+        an option under a transport   | [transport tcp [option 'a' int doc 'A.']]                                 | 3:21: expected 'not-in', 'only' or 'in', found 'option'
+        an alias                      | [option 'a' int doc 'A.' [in plc4go alias 'b' reason 'x']]                | 3:41: expected 'values', 'default' or 'reason', found 'alias'
+        """)
+    void refusesWhatIsNotPartOfTheFormat(String description, String declaration, String expectedMessage) {
+        String spec = "[languages plc4j plc4go]\n[options demo\n    " + declaration + "\n]\n";
         OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(spec, "bad.options"));
 
-        assertThat(exception.getMessage()).contains("bad.options:2:16: 'group' is part of the format but not supported yet");
+        assertThat(exception.getMessage()).contains("bad.options:" + expectedMessage);
+    }
+
+    @Test
+    void readsTheValuesAndTheDefaultOfALanguage() {
+        String spec = """
+            [languages plc4j plc4go]
+            [options demo
+                [option 'mode' enum Mode values 'FAST' 'SAFE' default 'SAFE' doc 'A.'
+                    [in plc4go values 'FAST' 'SAFE' 'DEBUG' default 'FAST' reason 'plc4go can debug']]
+                [option 'retries' int default '3' doc 'B.' [in plc4j default '5' reason 'Java retries more']]
+            ]
+            """;
+        Driver demo = SUT.parse(spec, "demo.options").driver("demo").orElseThrow();
+
+        Option mode = demo.options().get(0);
+        assertThat(mode.valuesIn("plc4j")).containsExactly("FAST", "SAFE");
+        assertThat(mode.valuesIn("plc4go")).containsExactly("FAST", "SAFE", "DEBUG");
+        assertThat(mode.defaultValueIn("plc4j")).isEqualTo("SAFE");
+        assertThat(mode.defaultValueIn("plc4go")).isEqualTo("FAST");
+        Option retries = demo.options().get(1);
+        assertThat(retries.defaultValueIn("plc4j")).isEqualTo("5");
+        assertThat(retries.defaultValueIn("plc4go")).isEqualTo("3");
+        assertThat(retries.valuesIn("plc4go")).isEmpty();
     }
 
     @Test

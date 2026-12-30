@@ -137,6 +137,20 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
         }
 
         /**
+         * The default in a language: the one of its {@code in} deviation, else the shared one.
+         */
+        public String defaultValueIn(String language) {
+            return deviationIn(language).map(Deviation::defaultValue).orElse(defaultValue);
+        }
+
+        /**
+         * The allowed values in a language: the ones of its {@code in} deviation, else the shared ones.
+         */
+        public List<String> valuesIn(String language) {
+            return deviationIn(language).map(Deviation::values).filter(values -> !values.isEmpty()).orElse(values);
+        }
+
+        /**
          * The {@code in} deviation for a language, if there is one.
          */
         public Optional<Deviation> deviationIn(String language) {
@@ -226,11 +240,10 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
      * @param languages    the languages it is about
      * @param values       other allowed values ({@code in} only)
      * @param defaultValue another default ({@code in} only), or {@code null}
-     * @param aliases      other accepted names ({@code in} only)
      * @param reason       why, written for users
      */
     public record Deviation(Kind kind, List<String> languages, List<String> values, String defaultValue,
-                            List<String> aliases, String reason) {
+                            String reason) {
 
         public enum Kind {
             NOT_IN, ONLY, IN;
@@ -245,7 +258,7 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
          * behaviour.
          */
         public boolean changesValues() {
-            return !values.isEmpty() || defaultValue != null || !aliases.isEmpty();
+            return !values.isEmpty() || defaultValue != null;
         }
 
         static boolean isIn(List<Deviation> deviations, String language) {

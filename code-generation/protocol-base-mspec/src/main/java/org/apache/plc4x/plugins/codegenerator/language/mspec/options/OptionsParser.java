@@ -254,7 +254,7 @@ public class OptionsParser {
     }
 
     private record RawDeviation(Token kind, List<Token> languages, List<Token> values, Token defaultValue,
-                                List<Token> aliases, Token reason) {
+                                Token reason) {
     }
 
     private static class Parser {
@@ -327,7 +327,6 @@ public class OptionsParser {
                     case "option" -> options.add(parseOption());
                     case "override" -> overrides.add(parseOverride());
                     case "transport" -> transports.add(parseTransport());
-                    case "group" -> throw new SyntaxError(keyword, "'group' is part of the format but not supported yet");
                     default -> throw new SyntaxError(keyword, "expected 'option', 'override' or 'transport', found " + keyword.describe());
                 }
             }
@@ -401,9 +400,6 @@ public class OptionsParser {
             List<RawDeviation> deviations = new ArrayList<>();
             while (peek().kind() == TokenKind.OPEN) {
                 next();
-                if (peek().isWord("option")) {
-                    throw new SyntaxError(peek(), "options under a transport's prefix are part of the format but not supported yet");
-                }
                 deviations.add(parseDeviation());
             }
             expect(TokenKind.CLOSE, "']'");
@@ -415,7 +411,6 @@ public class OptionsParser {
             List<Token> languages = new ArrayList<>();
             List<Token> values = new ArrayList<>();
             Token defaultValue = null;
-            List<Token> aliases = new ArrayList<>();
             switch (kind.text()) {
                 case "not-in", "only" -> {
                     while (peek().kind() == TokenKind.WORD && !peek().isWord("reason")) {
@@ -429,8 +424,7 @@ public class OptionsParser {
                         switch (keyword.text()) {
                             case "values" -> values = strings("at least one value");
                             case "default" -> defaultValue = once(defaultValue, keyword, expect(TokenKind.STRING, "the default value"));
-                            case "alias" -> aliases = strings("at least one name");
-                            default -> throw new SyntaxError(keyword, "expected 'values', 'default', 'alias' or 'reason', found " + keyword.describe());
+                            default -> throw new SyntaxError(keyword, "expected 'values', 'default' or 'reason', found " + keyword.describe());
                         }
                     }
                 }
@@ -442,7 +436,7 @@ public class OptionsParser {
             expectWord("reason");
             Token reason = expect(TokenKind.STRING, "the reason");
             expect(TokenKind.CLOSE, "']'");
-            return new RawDeviation(kind, languages, values, defaultValue, aliases, reason);
+            return new RawDeviation(kind, languages, values, defaultValue, reason);
         }
 
         private List<Token> strings(String what) {
@@ -662,11 +656,7 @@ public class OptionsParser {
             List<String> values = texts(raw.values());
             checkUnique(raw.values(), "value");
             if (type == Type.ENUM) {
-                for (Token value : raw.values()) {
-                    if (!ENUM_VALUE.matcher(value.text()).matches()) {
-                        problem(value, "enum value '" + value.text() + "' is not a name of letters, digits and '_'");
-                    }
-                }
+                checkEnumValues(raw.values());
             }
             Range range = null;
             if (raw.range() != null) {
@@ -690,7 +680,8 @@ public class OptionsParser {
             if (raw.secret() && type != Type.STRING && type != Type.FILE) {
                 problem(raw.name(), "only a string or a file can be a secret");
             }
-            List<Deviation> deviations = checkDeviations(raw.deviations(), new OptionContext(type, values, range));
+            List<Deviation> deviations = checkDeviations(raw.deviations(), new OptionContext(type, values, range,
+                raw.defaultValue() == null ? null : raw.defaultValue().text()));
             if (problems.size() > problemsBefore) {
                 return null;
             }
@@ -699,7 +690,7 @@ public class OptionsParser {
                 texts(raw.doc()), deviations);
         }
 
-        private record OptionContext(Type type, List<String> values, Range range) {
+        private record OptionContext(Type type, List<String> values, Range range, String defaultValue) {
         }
 
         private List<Deviation> checkDeviations(List<RawDeviation> rawDeviations, OptionContext option) {
@@ -727,16 +718,23 @@ public class OptionsParser {
                 }
                 if (kind == Deviation.Kind.IN && option != null) {
                     List<String> values = texts(raw.values());
-                    if (!values.isEmpty() && option.type() != Type.STRING && option.type() != Type.ENUM) {
-                        problem(raw.kind(), "only a string or an enum has values");
+                    if (!values.isEmpty() && option.values().isEmpty()) {
+                        problem(raw.kind(), "only an option with values (an enum or a string with values) can have other values");
                     }
+                    checkUnique(raw.values(), "value");
+                    if (option.type() == Type.ENUM) {
+                        checkEnumValues(raw.values());
+                    }
+                    List<String> effectiveValues = values.isEmpty() ? option.values() : values;
                     if (raw.defaultValue() != null) {
-                        checkValue(raw.defaultValue(), option.type(), values.isEmpty() ? option.values() : values, option.range());
+                        checkValue(raw.defaultValue(), option.type(), effectiveValues, option.range());
+                    } else if (!values.isEmpty() && option.defaultValue() != null && !values.contains(option.defaultValue())) {
+                        problem(raw.kind(), "the default '" + option.defaultValue() + "' is not one of the values of '"
+                            + raw.languages().get(0).text() + "'; give that language its own 'default'");
                     }
                 }
                 deviations.add(new Deviation(kind, texts(raw.languages()), texts(raw.values()),
-                    raw.defaultValue() == null ? null : raw.defaultValue().text(), texts(raw.aliases()),
-                    raw.reason().text()));
+                    raw.defaultValue() == null ? null : raw.defaultValue().text(), raw.reason().text()));
             }
             if (hasOnly && hasNotIn) {
                 problem(rawDeviations.get(0).kind(), "'only' and 'not-in' do not mix: say which languages have it, or which do not");
@@ -750,6 +748,14 @@ public class OptionsParser {
                 problem(rawDeviations.get(0).kind(), "no language is left that has it");
             }
             return deviations;
+        }
+
+        private void checkEnumValues(List<Token> values) {
+            for (Token value : values) {
+                if (!ENUM_VALUE.matcher(value.text()).matches()) {
+                    problem(value, "enum value '" + value.text() + "' is not a name of letters, digits and '_'");
+                }
+            }
         }
 
         private Range checkRange(Token token, Type type) {

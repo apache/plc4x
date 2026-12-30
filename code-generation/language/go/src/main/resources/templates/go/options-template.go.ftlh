@@ -46,10 +46,11 @@ ${helper.fileName}
 package ${helper.packageName}
 
 import (
+	"fmt"
 <#if helper.needsTime>
 	"time"
-
 </#if>
+
 <#if helper.needsErrors>
 	"github.com/apache/plc4x/plc4go/spi/errors"
 </#if>
@@ -87,6 +88,11 @@ type ${typeName} struct {
 </#list>
 	${helper.fieldName(option)} ${helper.goType(option)}
 </#list>
+}
+
+// String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
+func (o ${typeName}) String() string {
+	return fmt.Sprintf(${helper.quote(helper.stringFormat(driver))}<#list helper.stringArguments(driver) as argument>, ${argument}</#list>)
 }
 
 // Default${typeName} are the options of a ${driver.code()} connection string that sets none.

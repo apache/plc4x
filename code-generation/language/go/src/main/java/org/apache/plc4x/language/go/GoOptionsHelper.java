@@ -23,19 +23,18 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Option;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Transport;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Type;
-import org.apache.plc4x.plugins.codegenerator.types.definitions.TypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.StringJoiner;
 
 /**
  * What the Go options template needs from a protocol's options specification: Go types, literals and the
- * parsing statement of every option. Everything the Go output cannot express yet is refused in the constructor,
- * so a specification that needs it fails the generation rather than producing code that behaves differently.
+ * parsing statement of every option. What the Go output cannot express (one enum with two sets of values) is
+ * refused in the constructor, so the generation fails rather than producing code that behaves differently.
  */
 public class GoOptionsHelper {
 
@@ -51,7 +50,7 @@ public class GoOptionsHelper {
     private final OptionsSpec spec;
     private final String protocolName;
 
-    public GoOptionsHelper(OptionsSpec spec, String protocolName, Map<String, TypeDefinition> types) throws GenerationException {
+    public GoOptionsHelper(OptionsSpec spec, String protocolName) throws GenerationException {
         this.spec = spec;
         this.protocolName = protocolName;
         if (!spec.languages().contains(LANGUAGE)) {
@@ -60,7 +59,7 @@ public class GoOptionsHelper {
         Map<String, List<String>> enumValues = new LinkedHashMap<>();
         for (Driver driver : spec.drivers()) {
             for (Option option : driver.optionsIn(LANGUAGE)) {
-                check(option, types, enumValues);
+                check(option, enumValues);
             }
             for (Transport transport : driver.transportsIn(LANGUAGE)) {
                 if (transport.port() != null && !DEFAULT_PORT_OPTIONS.containsKey(transport.code())) {
@@ -71,36 +70,35 @@ public class GoOptionsHelper {
         }
     }
 
-    private void check(Option option, Map<String, TypeDefinition> types, Map<String, List<String>> enumValues)
-        throws GenerationException {
-        String where = spec.sourceName() + ": option '" + option.name() + "'";
-        Optional<OptionsSpec.Deviation> deviation = option.deviationIn(LANGUAGE);
-        if (deviation.isPresent() && deviation.get().changesValues()) {
-            throw new GenerationException(where + " has other values, another default or an alias in "
-                + LANGUAGE + ", which the Go output does not support yet");
-        }
-        switch (option.type()) {
-            case DOUBLE, FILE -> throw new GenerationException(where + " is a " + option.type().keyword()
-                + ", which the Go output does not support yet");
-            case STRING -> {
-                if (!option.values().isEmpty()) {
-                    throw new GenerationException(where + " is a string with values, which the Go output does not support yet");
-                }
-            }
-            case ENUM -> {
-                if (types.containsKey(option.enumName())) {
-                    throw new GenerationException(where + " uses " + option.enumName() + ", which the mspec declares; "
-                        + "the Go output only generates enums the mspec does not declare yet");
-                }
-                List<String> known = enumValues.putIfAbsent(option.enumName(), option.values());
-                if (known != null && !known.equals(option.values())) {
-                    throw new GenerationException(where + " gives " + option.enumName() + " other values than an "
-                        + "option before it");
-                }
-            }
-            default -> {
+    private void check(Option option, Map<String, List<String>> enumValues) throws GenerationException {
+        if (option.type() == Type.ENUM) {
+            // The enum is generated here, once per name, so every option that uses it has to agree on its values.
+            List<String> known = enumValues.putIfAbsent(option.enumName(), option.valuesIn(LANGUAGE));
+            if (known != null && !known.equals(option.valuesIn(LANGUAGE))) {
+                throw new GenerationException(spec.sourceName() + ": option '" + option.name() + "' gives "
+                    + option.enumName() + " other values in " + LANGUAGE + " than an option before it");
             }
         }
+    }
+
+    /**
+     * The format of the {@code String()} of a driver's options: every option plc4go reads, a secret one without
+     * its value.
+     */
+    public String stringFormat(Driver driver) {
+        StringJoiner fields = new StringJoiner(", ", typeName(driver) + "{", "}");
+        for (Option option : optionsIn(driver)) {
+            fields.add(fieldName(option) + ": " + (option.secret() ? "<redacted>" : "%v"));
+        }
+        return fields.toString();
+    }
+
+    /**
+     * The arguments of {@link #stringFormat(Driver)}.
+     */
+    public List<String> stringArguments(Driver driver) {
+        return optionsIn(driver).stream().filter(option -> !option.secret())
+            .map(option -> "o." + fieldName(option)).toList();
     }
 
     public String getPackageName() {
@@ -145,13 +143,12 @@ public class GoOptionsHelper {
     public String goType(Option option) {
         return switch (option.type()) {
             case BOOLEAN -> "bool";
-            case STRING -> "string";
+            case STRING, FILE -> "string";
+            case DOUBLE -> "float64";
             case ENUM -> option.enumName();
             case DURATION -> "time.Duration";
             case INT, LONG -> isUnsigned(option) ? unsignedType(option.maximum())
                 : (option.type() == Type.LONG ? "int64" : "int32");
-            // Refused in the constructor.
-            case DOUBLE, FILE -> throw new IllegalStateException(option.type().name());
         };
     }
 
@@ -176,13 +173,13 @@ public class GoOptionsHelper {
      * The Go literal of the option's default, or {@code null} when it has none (the field keeps its zero value).
      */
     public String defaultLiteral(Option option) {
-        String value = option.defaultValue();
+        String value = option.defaultValueIn(LANGUAGE);
         if (value == null) {
             return null;
         }
         return switch (option.type()) {
             case BOOLEAN -> value.toLowerCase();
-            case STRING -> quote(value);
+            case STRING, FILE -> quote(value);
             case ENUM -> enumConstant(option.enumName(), value);
             case DURATION -> value + " * time.Millisecond";
             default -> value;
@@ -203,11 +200,26 @@ public class GoOptionsHelper {
                 .append("\t\tparsed, err := spiOptions.ParseBoolean(").append(name).append(", value)\n")
                 .append("\t\tif err != nil {\n\t\t\t").append(fail).append("\n\t\t}\n")
                 .append("\t\t").append(field).append(" = parsed\n");
-            case STRING -> code
-                .append("\t\t").append(field).append(" = value\n");
+            case STRING, FILE -> {
+                if (option.valuesIn(LANGUAGE).isEmpty()) {
+                    code.append("\t\t").append(field).append(" = value\n");
+                } else {
+                    code.append("\t\tparsed, err := spiOptions.ParseChoice(").append(name).append(", value");
+                    for (String value : option.valuesIn(LANGUAGE)) {
+                        code.append(", ").append(quote(value));
+                    }
+                    code.append(")\n")
+                        .append("\t\tif err != nil {\n\t\t\t").append(fail).append("\n\t\t}\n")
+                        .append("\t\t").append(field).append(" = parsed\n");
+                }
+            }
+            case DOUBLE -> code
+                .append("\t\tparsed, err := spiOptions.ParseDouble(").append(name).append(", value)\n")
+                .append("\t\tif err != nil {\n\t\t\t").append(fail).append("\n\t\t}\n")
+                .append("\t\t").append(field).append(" = parsed\n");
             case ENUM -> {
                 code.append("\t\tparsed, err := spiOptions.ParseEnum(").append(name).append(", value");
-                for (String value : option.values()) {
+                for (String value : option.valuesIn(LANGUAGE)) {
                     code.append(", ").append(quote(value));
                 }
                 code.append(")\n")
@@ -229,8 +241,6 @@ public class GoOptionsHelper {
                     code.append("\t\t").append(field).append(" = ").append(goType(option)).append("(parsed)\n");
                 }
             }
-            // Refused in the constructor.
-            case DOUBLE, FILE -> throw new IllegalStateException(option.type().name());
         }
         code.append("\t}");
         if (option.required()) {
@@ -252,7 +262,7 @@ public class GoOptionsHelper {
                 lines.add(line.strip());
             }
         }
-        option.deviationIn(LANGUAGE).ifPresent(deviation -> lines.add("In plc4go it " + deviation.reason() + "."));
+        option.deviationIn(LANGUAGE).ifPresent(deviation -> lines.add("plc4go: " + deviation.reason() + "."));
         return lines;
     }
 
@@ -264,7 +274,7 @@ public class GoOptionsHelper {
         for (Driver driver : spec.drivers()) {
             for (Option option : driver.optionsIn(LANGUAGE)) {
                 if (option.type() == Type.ENUM) {
-                    enums.putIfAbsent(option.enumName(), option.values());
+                    enums.putIfAbsent(option.enumName(), option.valuesIn(LANGUAGE));
                 }
             }
         }
@@ -294,8 +304,10 @@ public class GoOptionsHelper {
     public String declaration(Option option) {
         StringBuilder code = new StringBuilder("Name: ").append(quote(option.name()))
             .append(", Type: ").append(quote(option.type().keyword()));
-        if (option.defaultValue() != null) {
-            code.append(", Default: ").append(quote(option.defaultValue()));
+        // The default plc4go uses; for an option plc4go does not read, the shared one.
+        String defaultValue = option.isIn(LANGUAGE) ? option.defaultValueIn(LANGUAGE) : option.defaultValue();
+        if (defaultValue != null) {
+            code.append(", Default: ").append(quote(defaultValue));
         }
         if (option.required()) {
             code.append(", Required: true");

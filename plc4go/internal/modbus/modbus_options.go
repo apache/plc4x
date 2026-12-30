@@ -22,6 +22,7 @@
 package modbus
 
 import (
+	"fmt"
 	"time"
 
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
@@ -70,17 +71,22 @@ type ModbusTcpOptions struct {
 
 	// MaxCoilsPerRequest is max-coils-per-request.
 	// Maximum number of coils addressable in one request (Defaults to 2000)
-	// In plc4go it uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked.
+	// plc4go: uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked.
 	MaxCoilsPerRequest uint16
 
 	// MaxRegistersPerRequest is max-registers-per-request.
 	// Maximum number of registers addressable in one request (Defaults to 125)
-	// In plc4go it uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked.
+	// plc4go: uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked.
 	MaxRegistersPerRequest uint16
 
 	// SingleCoilWrite is single-coil-write.
 	// Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
 	SingleCoilWrite bool
+}
+
+// String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
+func (o ModbusTcpOptions) String() string {
+	return fmt.Sprintf("ModbusTcpOptions{RequestTimeout: %v, DefaultUnitIdentifier: %v, PingAddress: %v, DefaultPayloadByteOrder: %v, MaxCoilsPerRequest: %v, MaxRegistersPerRequest: %v, SingleCoilWrite: %v}", o.RequestTimeout, o.DefaultUnitIdentifier, o.PingAddress, o.DefaultPayloadByteOrder, o.MaxCoilsPerRequest, o.MaxRegistersPerRequest, o.SingleCoilWrite)
 }
 
 // DefaultModbusTcpOptions are the options of a modbus-tcp connection string that sets none.
@@ -196,17 +202,22 @@ type ModbusRtuOptions struct {
 
 	// MaxCoilsPerRequest is max-coils-per-request.
 	// Maximum number of coils addressable in one request (Defaults to 2000)
-	// In plc4go it uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked.
+	// plc4go: uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked.
 	MaxCoilsPerRequest uint16
 
 	// MaxRegistersPerRequest is max-registers-per-request.
 	// Maximum number of registers addressable in one request (Defaults to 125)
-	// In plc4go it uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked.
+	// plc4go: uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked.
 	MaxRegistersPerRequest uint16
 
 	// SingleCoilWrite is single-coil-write.
 	// Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
 	SingleCoilWrite bool
+}
+
+// String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
+func (o ModbusRtuOptions) String() string {
+	return fmt.Sprintf("ModbusRtuOptions{RequestTimeout: %v, DefaultUnitIdentifier: %v, PingAddress: %v, DefaultPayloadByteOrder: %v, MaxCoilsPerRequest: %v, MaxRegistersPerRequest: %v, SingleCoilWrite: %v}", o.RequestTimeout, o.DefaultUnitIdentifier, o.PingAddress, o.DefaultPayloadByteOrder, o.MaxCoilsPerRequest, o.MaxRegistersPerRequest, o.SingleCoilWrite)
 }
 
 // DefaultModbusRtuOptions are the options of a modbus-rtu connection string that sets none.
@@ -322,17 +333,22 @@ type ModbusAsciiOptions struct {
 
 	// MaxCoilsPerRequest is max-coils-per-request.
 	// Maximum number of coils addressable in one request (Defaults to 2000)
-	// In plc4go it uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked.
+	// plc4go: uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked.
 	MaxCoilsPerRequest uint16
 
 	// MaxRegistersPerRequest is max-registers-per-request.
 	// Maximum number of registers addressable in one request (Defaults to 125)
-	// In plc4go it uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked.
+	// plc4go: uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked.
 	MaxRegistersPerRequest uint16
 
 	// SingleCoilWrite is single-coil-write.
 	// Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
 	SingleCoilWrite bool
+}
+
+// String shows the options for a log line; a secret one is shown as <redacted>, whatever its value.
+func (o ModbusAsciiOptions) String() string {
+	return fmt.Sprintf("ModbusAsciiOptions{RequestTimeout: %v, DefaultUnitIdentifier: %v, PingAddress: %v, DefaultPayloadByteOrder: %v, MaxCoilsPerRequest: %v, MaxRegistersPerRequest: %v, SingleCoilWrite: %v}", o.RequestTimeout, o.DefaultUnitIdentifier, o.PingAddress, o.DefaultPayloadByteOrder, o.MaxCoilsPerRequest, o.MaxRegistersPerRequest, o.SingleCoilWrite)
 }
 
 // DefaultModbusAsciiOptions are the options of a modbus-ascii connection string that sets none.

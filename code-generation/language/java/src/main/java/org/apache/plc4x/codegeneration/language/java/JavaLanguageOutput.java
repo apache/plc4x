@@ -81,7 +81,7 @@ public class JavaLanguageOutput implements LanguageOutput {
         // The "configuration" flavor generates the configuration classes from the protocol's options
         // specification (<protocol>.options beside the mspec) instead of the protocol's types.
         if (CONFIGURATION_FLAVOR.equals(outputFlavor)) {
-            new ConfigurationGenerator(outputRootDir, protocolName, types, externalTypes,
+            new ConfigurationGenerator(outputRootDir, protocolName, externalTypes,
                 (Map<String, String>) options.get("configurationPackages"))
                 .generate(OptionsSpecs.load(protocolName, getClass().getClassLoader()));
             return;

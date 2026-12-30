@@ -66,7 +66,7 @@ public class GoLanguageOutput extends FreemarkerLanguageOutput {
             return;
         }
         GoOptionsHelper helper = new GoOptionsHelper(
-            OptionsSpecs.load(protocolName, getClass().getClassLoader()), protocolName, types);
+            OptionsSpecs.load(protocolName, getClass().getClassLoader()), protocolName);
         Configuration configuration = new Configuration(Configuration.VERSION_2_3_28);
         configuration.setDefaultEncoding("UTF-8");
         configuration.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);

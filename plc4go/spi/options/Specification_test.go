@@ -72,3 +72,23 @@ func TestParseEnum(t *testing.T) {
 	_, err = ParseEnum("order", "little", "BIG", "LITTLE")
 	assert.ErrorContains(t, err, "order must be one of BIG, LITTLE. Was little")
 }
+
+func TestParseDouble(t *testing.T) {
+	for value, expected := range map[string]float64{"1.5": 1.5, "-2": -2, "0": 0} {
+		parsed, err := ParseDouble("scale", value)
+		require.NoError(t, err, value)
+		assert.Equal(t, expected, parsed, value)
+	}
+	for _, value := range []string{"1e5", "0x1p-2", "Inf", "NaN", ".5", "1.", "x", "1e999"} {
+		_, err := ParseDouble("scale", value)
+		assert.ErrorContains(t, err, "scale must be a decimal number. Was "+value, value)
+	}
+}
+
+func TestParseChoice(t *testing.T) {
+	parsed, err := ParseChoice("level", "HIGH", "low", "high")
+	require.NoError(t, err)
+	assert.Equal(t, "high", parsed, "the value as the specification writes it")
+	_, err = ParseChoice("level", "medium", "low", "high")
+	assert.ErrorContains(t, err, "level must be one of low, high. Was medium")
+}
