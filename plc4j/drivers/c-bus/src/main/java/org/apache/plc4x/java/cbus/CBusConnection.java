@@ -45,9 +45,14 @@ public class CBusConnection extends ConnectionBase<CBusConfiguration> {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CBusConnection.class);
 
-    /** All-false options matches what {@code CBusDriver} hard-coded for {@code staticParse}. */
-    private static final CBusOptions DEFAULT_OPTIONS =
-        new CBusOptions(false, false, false, false, false, false, false, false, false);
+    /**
+     * The options the codec parses with. This driver does not set up the PCI's interface options, so
+     * they are what a PCI out of reset uses, except for srchk: the connection option says whether the
+     * PCI was set up to put a checksum on its messages.
+     */
+    static CBusOptions codecOptions(CBusConfiguration configuration) {
+        return new CBusOptions(false, false, false, false, false, false, false, false, configuration.isSrchk());
+    }
 
     private CBusMessageCodec messageCodec;
     private volatile boolean connected = false;
@@ -77,7 +82,7 @@ public class CBusConnection extends ConnectionBase<CBusConfiguration> {
     @Override
     protected void onConnect() throws PlcConnectionException {
         messageCodec = new CBusMessageCodec(
-            transportInstance, this::handleIncomingMessage, DEFAULT_OPTIONS);
+            transportInstance, this::handleIncomingMessage, codecOptions(configuration));
         startReceiving(() -> {
             try {
                 messageCodec.processIncomingData();

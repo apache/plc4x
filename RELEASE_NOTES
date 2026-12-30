@@ -409,6 +409,11 @@ Bug Fixes
   port of its tcp transport (defaultPorts), the port it connects
   to when the connection string names none, as plc4go does. It
   advertised none.
+- plc4j C-Bus: the srchk connection option was accepted and then
+  ignored; the driver always read the PCI's messages without a
+  checksum. With srchk=true it now reads them with one, as a PCI
+  set up with SRCHK sends them. The default stays false: plc4j does
+  not set the PCI up (plc4go does, with srchk on by default).
 
 - plc4go S7: connecting to a device that does not answer the
   COTP connection request (or the S7 setup) no longer hangs
