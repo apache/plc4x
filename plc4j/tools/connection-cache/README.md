@@ -60,7 +60,7 @@ Every timeout is driven by a `ScheduledExecutorService` the cache owns (or one s
 
 - **idle timeout** - a container whose connection has not been leased for `maxIdleTime` closes it; the container stays in the cache and the next lease connects again. A connection with recorded subscriptions is not idle: they deliver events without a lease, so the timeout leaves it open. Unsubscribing takes a lease, and returning that lease starts the idle time again. The cache cannot tell whether a subscriber is still there, so a client that goes away without unsubscribing keeps the connection open until the cache is closed or the connection is evicted with `removeCachedConnection()`. Event listeners alone do not keep a connection open.
 - **lease timeout** - a lease not returned within `maxLeaseTime` is invalidated, which is what keeps a client that forgot to `close()` from holding a connection forever.
-- **wait timeout** - each queued lease-request carries its own scheduled task, so a waiter that is never served gives up after `maxWaitTime` and its caller gets a `PlcConnectionException`.
+- **wait timeout** - each queued lease-request carries its own scheduled task, so a waiter that is never served gives up after `maxWaitTime` and its caller gets a `PlcConnectionException`. A caller that stops waiting on its own (interrupted, or its bound of `maxWaitTime` plus a second passed before the scheduler got to the wait timeout) cancels its request, so the connection is not handed to it later; if it was handed over in that moment, the lease is returned at once.
 
 Two further bounds protect the container's lock from a wedged socket, because connect and close are executed while holding it:
 

@@ -889,6 +889,13 @@ Bug Fixes
   unsubscribed and the idle time has passed after that, or the
   cache is closed or evicts it. A client that leaves without
   unsubscribing keeps the connection open.
+- plc4j connection cache: a getConnection() that was interrupted,
+  or gave up before the cache's own wait timeout fired, left its
+  request queued; the connection was later handed to that caller,
+  which had already left, and stayed leased until the lease
+  timeout. The request is now withdrawn, and a lease handed over
+  in that moment is returned at once. getConnection() keeps the
+  thread's interrupt status.
 
 ==============================================================
 Apache PLC4X 1.0.0

@@ -167,14 +167,41 @@ public class PlcConnectionCache implements PlcConnectionManager {
         try {
             // Wait a grace margin BEYOND the container's own max-wait timeout. The container already
             // guarantees the lease future completes within maxWaitTimeMs (it schedules its own wait
-            // timeout), so letting our get() time out at exactly maxWaitTimeMs would race that: if our
-            // get() won, we'd abandon a queue entry that is still "not done", and a concurrent return
-            // could then hand the connection to that phantom waiter — wedging the connection. The grace
-            // lets the container's timeout win and mark the entry done first; get() still returns the
-            // instant the future completes, so a normal wait-timeout is not slowed down.
+            // timeout), so normally that timeout fails the request first, with its own message; get()
+            // still returns the instant the future completes, so a normal wait-timeout is not slowed
+            // down. If our get() gives up anyway (the scheduler was late) or the caller is interrupted,
+            // abandon() withdraws the request so a later return does not hand the connection to a
+            // caller that already left.
             return leaseFuture.get(maxWaitTimeMs + LEASE_WAIT_GRACE_MS, TimeUnit.MILLISECONDS);
-        } catch (ExecutionException | InterruptedException | TimeoutException e) {
+        } catch (InterruptedException e) {
+            abandon(leaseFuture);
+            Thread.currentThread().interrupt();
             throw new PlcConnectionException("Error acquiring lease for connection", e);
+        } catch (TimeoutException e) {
+            abandon(leaseFuture);
+            throw new PlcConnectionException("Error acquiring lease for connection", e);
+        } catch (ExecutionException e) {
+            throw new PlcConnectionException("Error acquiring lease for connection", e);
+        }
+    }
+
+    /**
+     * Withdraws a lease request whose caller stopped waiting for it. A request still queued is cancelled, so the
+     * container skips it when the connection is returned. If the container handed the lease over while the
+     * caller was giving up, the lease is given back at once, as nobody else would return it.
+     */
+    static void abandon(Future<PlcConnection> leaseFuture) {
+        if (leaseFuture.cancel(false)) {
+            return;
+        }
+        if (leaseFuture.state() == Future.State.SUCCESS) {
+            PlcConnection lease = leaseFuture.resultNow();
+            LOGGER.debug("A lease was handed over while its caller gave up, returning it");
+            try {
+                lease.close();
+            } catch (Exception e) {
+                LOGGER.warn("Error returning an abandoned lease: {}", e.getMessage());
+            }
         }
     }
 

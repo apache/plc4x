@@ -252,6 +252,9 @@ class ConnectionContainer {
                 ScheduledFuture<?> waitTimeoutTask = scheduler.schedule(
                     () -> connectionFuture.completeExceptionally(new TimeoutException("Connection wait timed out")),
                     maxWaitTimeMs, TimeUnit.MILLISECONDS);
+                // A request that is given up (cancelled, see PlcConnectionCache#getConnection) no longer needs
+                // its wait timeout.
+                connectionFuture.whenComplete((result, error) -> waitTimeoutTask.cancel(false));
                 QueueEntry queueEntry = new QueueEntry(connectionFuture, waitTimeoutTask);
                 queue.add(queueEntry);
             }
@@ -340,13 +343,18 @@ class ConnectionContainer {
             while (!queue.isEmpty()) {
                 QueueEntry queueEntry = queue.poll();
                 if ((queueEntry != null) && (!queueEntry.future.isDone())) {
-                    leasedConnection = createLeasedConnection();
+                    LeasedPlcConnection lease = createLeasedConnection();
+                    // The waiter's own wait timeout, or its caller giving up (which cancels the request), can
+                    // complete the future without the lock: only a waiter that really takes the lease gets it.
+                    if (!queueEntry.future.complete(lease)) {
+                        continue;
+                    }
+                    leasedConnection = lease;
+                    queueEntry.waitTimeoutTask.cancel(false);
                     // Schedule max lease timeout if configured
                     if (maxLeaseTimeMs > 0) {
                         scheduleMaxLeaseTimeout();
                     }
-                    queueEntry.waitTimeoutTask.cancel(false);
-                    queueEntry.future.complete(leasedConnection);
                     return;
                 }
             }

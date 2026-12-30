@@ -22,6 +22,7 @@ import org.apache.plc4x.java.api.PlcConnection;
 import org.apache.plc4x.java.api.PlcConnectionFactory;
 import org.apache.plc4x.java.api.PlcConnectionManager;
 import org.apache.plc4x.java.api.authentication.PlcAuthentication;
+import org.apache.plc4x.java.api.exceptions.PlcConnectionException;
 import org.apache.plc4x.java.api.messages.PlcPingResponse;
 import org.apache.plc4x.java.utils.cache.exceptions.PlcConnectionCacheClosedException;
 import org.junit.jupiter.api.AfterEach;
@@ -33,7 +34,9 @@ import org.mockito.MockitoAnnotations;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -817,6 +820,83 @@ class PlcConnectionCacheTest {
         // Cleanup
         connection1.close();
         executor.shutdown();
+    }
+
+    @Test
+    void anInterruptedWaiterIsNotHandedTheConnectionLater() throws Exception {
+        when(mockConnectionFactory.getConnection(anyString())).thenReturn(mockConnection);
+        cache = PlcConnectionCache.getBuilder()
+            .withConnectionFactory(mockConnectionFactory)
+            .withScheduler(scheduler)
+            .withMaxWaitTime(10, TimeUnit.SECONDS)
+            .build();
+        PlcConnection held = cache.getConnection("test:tcp://localhost");
+
+        AtomicReference<Throwable> waiterError = new AtomicReference<>();
+        AtomicBoolean interruptKept = new AtomicBoolean();
+        Thread waiter = new Thread(() -> {
+            try {
+                cache.getConnection("test:tcp://localhost").close();
+            } catch (Throwable t) {
+                waiterError.set(t);
+                interruptKept.set(Thread.currentThread().isInterrupted());
+            }
+        }, "waiter");
+        waiter.setDaemon(true);
+        waiter.start();
+        // The waiter queued its request and waits for the lease.
+        org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS)
+            .until(() -> waiter.getState() == Thread.State.TIMED_WAITING);
+        waiter.interrupt();
+        waiter.join(10_000);
+        assertInstanceOf(PlcConnectionException.class, waiterError.get());
+        assertTrue(interruptKept.get(), "the caller's interrupt must be kept");
+
+        // The waiter left: giving the lease back must not hand the connection to it.
+        held.close();
+        assertEquals(0, cache.getActiveLeaseCount());
+        cache.getConnection("test:tcp://localhost").close();
+    }
+
+    @Test
+    void aWaiterThatTimedOutIsNotHandedTheConnectionLater() throws Exception {
+        when(mockConnectionFactory.getConnection(anyString())).thenReturn(mockConnection);
+        cache = PlcConnectionCache.getBuilder()
+            .withConnectionFactory(mockConnectionFactory)
+            .withScheduler(scheduler)
+            // Also bounds the first connect (a thread and a mock): short, but not so short a slow machine misses it.
+            .withMaxWaitTime(500, TimeUnit.MILLISECONDS)
+            .build();
+        // A busy scheduler: the container's own wait timeout cannot fire, only the caller's bound.
+        CountDownLatch releaseScheduler = new CountDownLatch(1);
+        scheduler.submit(() -> {
+            releaseScheduler.await();
+            return null;
+        });
+        try {
+            PlcConnection held = cache.getConnection("test:tcp://localhost");
+            assertThrows(PlcConnectionException.class, () -> cache.getConnection("test:tcp://localhost"));
+
+            held.close();
+            assertEquals(0, cache.getActiveLeaseCount(), "the lease must not go to a caller that gave up");
+        } finally {
+            releaseScheduler.countDown();
+        }
+    }
+
+    @Test
+    void aLeaseHandedOverWhileTheCallerGivesUpIsGivenBackAtOnce() throws Exception {
+        LeasedPlcConnection lease = mock(LeasedPlcConnection.class);
+        PlcConnectionCache.abandon(CompletableFuture.completedFuture(lease));
+        verify(lease).close();
+
+        CompletableFuture<PlcConnection> pending = new CompletableFuture<>();
+        PlcConnectionCache.abandon(pending);
+        assertTrue(pending.isCancelled(), "a request not served yet is cancelled");
+        assertFalse(pending.complete(lease), "a cancelled request cannot be served any more");
+
+        // A request that failed has nothing to give back.
+        PlcConnectionCache.abandon(CompletableFuture.failedFuture(new TimeoutException("wait timed out")));
     }
 
     @Test
