@@ -79,10 +79,12 @@ public class StaticHelper {
                 short totalStringLength = io.readUnsignedShort(8, UINT_OPT);
 
                 final byte[] byteArray = new byte[totalStringLength];
+                int charactersRead = 0;
                 for (int i = 0; (i < stringLength) && (io.getRemainingBits() >= 8); i++) {
                     final byte curByte = io.readSignedByte(8, SINT_OPT);
                     if (i < totalStringLength) {
                         byteArray[i] = curByte;
+                        charactersRead++;
                     } else {
                         // Gobble up the remaining data, which is not added to the string.
                         i++;
@@ -92,6 +94,7 @@ public class StaticHelper {
                         break;
                     }
                 }
+                checkNotCutShort(totalStringLength, stringLength, charactersRead);
                 return new String(byteArray, StandardCharsets.UTF_8);
             } else if ("UTF16BE".equalsIgnoreCase(encoding)) {
                 // This is the maximum number of bytes a string can be long.
@@ -100,11 +103,13 @@ public class StaticHelper {
                 int totalStringLength = io.readUnsignedInt(16, UINT_OPT);
 
                 final byte[] byteArray = new byte[totalStringLength * 2];
+                int charactersRead = 0;
                 for (int i = 0; (i < stringLength) && (io.getRemainingBits() >= 16); i++) {
                     final short curShort = io.readSignedShort(16, SINT_OPT);
                     if (i < totalStringLength) {
                         byteArray[i * 2] = (byte) (curShort >>> 8);
                         byteArray[(i * 2) + 1] = (byte) (curShort & 0xFF);
+                        charactersRead++;
                     } else {
                         // Gobble up the remaining data, which is not added to the string.
                         i++;
@@ -114,12 +119,25 @@ public class StaticHelper {
                         break;
                     }
                 }
+                checkNotCutShort(totalStringLength, stringLength, charactersRead);
                 return new String(byteArray, StandardCharsets.UTF_16BE);
             } else {
                 throw new PlcRuntimeException("Unsupported string encoding " + encoding);
             }
         } catch (BufferException e) {
             throw new PlcRuntimeException("Error parsing string", e);
+        }
+    }
+
+    /**
+     * The padding after the current length may be missing, the characters within it may not: data that ends
+     * before them holds a shortened string, which is an error and not a value.
+     */
+    private static void checkNotCutShort(int totalStringLength, int stringLength, int charactersRead) {
+        int expected = Math.min(totalStringLength, stringLength);
+        if (charactersRead < expected) {
+            throw new PlcRuntimeException(
+                "The string holds " + expected + " characters, but the data ends after " + charactersRead);
         }
     }
 

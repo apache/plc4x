@@ -1808,6 +1808,12 @@ Bug Fixes
   security response code panicked. They are written like every other
   enumerated value now.
 
+- S7 (plc4go, plc4j, plc4net): a STRING or WSTRING whose characters
+  were cut off by the end of the frame was returned as a good value
+  with the characters that were there (plc4j and plc4net padded it
+  with zero characters). Reading it is now an error. Missing padding
+  after the characters is still accepted.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

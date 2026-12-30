@@ -32,7 +32,6 @@ import (
 // do, ParseS7String stops at the end of the buffer and returns the characters it found as the whole string:
 // the read reports OK with a shortened value. The same holds for WSTRING.
 func TestParseS7String_aStringShorterThanItsCurrentLengthIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: ParseS7String returns a string cut short by the end of the frame as valid")
 	t.Run("STRING", func(t *testing.T) {
 		// max length 10, current length 5, only two characters follow
 		value, err := ParseS7String(context.Background(), utils.NewReadBufferByteBased([]byte{10, 5, 'a', 'b'}), 10, "UTF8")

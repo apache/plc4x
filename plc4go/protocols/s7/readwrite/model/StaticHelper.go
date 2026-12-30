@@ -170,7 +170,8 @@ func serializeTiaDate(ctx context.Context, io utils.WriteBuffer, value values.Pl
 
 // ParseS7String reads an S7 STRING/WSTRING: a max-length prefix, a current-length prefix and
 // max-length characters of which only the first current-length carry data. Up to stringLength
-// characters are consumed from the buffer so trailing padding is gobbled up as well.
+// characters are consumed from the buffer so trailing padding is gobbled up as well; a buffer that ends
+// before the current-length characters do is an error.
 func ParseS7String(ctx context.Context, io utils.ReadBuffer, stringLength int32, encoding string) (string, error) {
 	switch {
 	case strings.EqualFold(encoding, "UTF8"):
@@ -191,6 +192,11 @@ func ParseS7String(ctx context.Context, io utils.ReadBuffer, stringLength int32,
 				data = append(data, curByte)
 			}
 		}
+		// The padding after the current length may be missing, the characters within it may not: a frame
+		// that ends before them holds a shortened string.
+		if expected := min(int32(totalStringLength), stringLength); int32(len(data)) < expected {
+			return "", errors.Errorf("the string holds %d characters, but the data ends after %d", expected, len(data))
+		}
 		return string(data), nil
 	case strings.EqualFold(encoding, "UTF16") || strings.EqualFold(encoding, "UTF16BE"):
 		if _, err := io.ReadUint16("maxLength", 16); err != nil {
@@ -209,6 +215,9 @@ func ParseS7String(ctx context.Context, io utils.ReadBuffer, stringLength int32,
 			if i < int32(totalStringLength) {
 				units = append(units, curUnit)
 			}
+		}
+		if expected := min(int32(totalStringLength), stringLength); int32(len(units)) < expected {
+			return "", errors.Errorf("the string holds %d characters, but the data ends after %d", expected, len(units))
 		}
 		return string(utf16.Decode(units)), nil
 	default:

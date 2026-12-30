@@ -47,6 +47,11 @@ namespace org.apache.plc4net.drivers.s7.readwrite.model
                 {
                     throw new ParseException("S7 STRING length header does not match the declared field length.");
                 }
+                // The padding after the current length may be missing, the characters within it may not.
+                if (!io.HasMore(totalStringLength * 8))
+                {
+                    throw new ParseException("S7 STRING is shorter than its current length.");
+                }
 
                 var bytes = new byte[Math.Max(totalStringLength, 0)];
                 for (var i = 0; i < stringLength && io.HasMore(8); i++)
