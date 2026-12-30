@@ -191,6 +191,10 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("max-amq-callee=many")]
         [InlineData("read-timeout-ms=0")]
         [InlineData("read-timeout-ms=soon")]
+        // strconv.ParseInt / ParseUint, as plc4go parses them: no blanks, no sign on an unsigned number
+        [InlineData("cotp.remote-slot=%201")]
+        [InlineData("pdu-size=+480")]
+        [InlineData("max-amq-caller=8%20")]
         public void A_bad_parameter_is_rejected_instead_of_replaced_by_a_default(string parameter)
         {
             Assert.Throws<PlcConnectionException>(

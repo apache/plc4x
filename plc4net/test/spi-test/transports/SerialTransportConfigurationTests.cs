@@ -93,6 +93,8 @@ namespace org.apache.plc4net.spi.test.transports
         }
 
         [Theory]
+        [InlineData("serial.baud-rate=")]
+        [InlineData("serial.parity")]
         [InlineData("serial.baud-rate=0")]
         [InlineData("serial.data-bits=4")]
         [InlineData("serial.data-bits=9")]
@@ -107,7 +109,7 @@ namespace org.apache.plc4net.spi.test.transports
             var error = Assert.Throws<TransportException>(
                 () => Configure("modbus-rtu:serial://COM1?" + parameter));
 
-            Assert.Contains(parameter.Substring(0, parameter.IndexOf('=')), error.Message);
+            Assert.Contains(parameter.Split('=')[0], error.Message);
         }
 
         [Fact]

@@ -83,7 +83,7 @@ namespace org.apache.plc4net.transports.serial
         private static T Choice<T>(IReadOnlyDictionary<string, string> parameters, string option, T fallback,
             string requirement, params (string Name, T Value)[] values)
         {
-            var raw = TransportOptions.Get(parameters, Code, option);
+            var raw = TransportOptions.GetPresent(parameters, Code, option);
             if (raw == null) return fallback;
             var normalized = raw.ToLowerInvariant().Replace('_', '-');
             foreach (var (name, value) in values)

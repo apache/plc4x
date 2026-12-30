@@ -48,6 +48,19 @@ namespace org.apache.plc4net.test.slmp
         }
 
         [Theory]
+        [InlineData("monitoring-timer=+16")]
+        [InlineData("monitoring-timer=-1")]
+        [InlineData("request-timeout-ms=%205000")]
+        [InlineData("request-timeout-ms=many")]
+        public void A_number_plc4go_does_not_accept_is_refused(string parameter)
+        {
+            // strconv.ParseUint, as plc4go parses both: digits only, no sign, no blanks
+            using var transport = NewTransport();
+
+            Assert.Throws<org.apache.plc4net.exceptions.PlcConnectionException>(() => NewConnection(transport, parameter));
+        }
+
+        [Theory]
         // plc4j and plc4go default the monitoring timer to 0 (the device waits as long as it needs).
         [InlineData("", "0000")]
         [InlineData("monitoring-timer=16", "1000")]

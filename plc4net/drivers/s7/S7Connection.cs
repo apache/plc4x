@@ -175,6 +175,12 @@ namespace org.apache.plc4net.drivers.s7
         /// range, is an error rather than a silent default: a mistyped slot would address the
         /// wrong CPU.
         /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex SignedDigits =
+            new(@"\A[+-]?[0-9]+\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        private static readonly System.Text.RegularExpressions.Regex UnsignedDigits =
+            new(@"\A[0-9]+\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
         private static int NumberParameter(
             ConnectionString connectionString, string name, int defaultValue, int min, int max)
         {
@@ -183,7 +189,11 @@ namespace org.apache.plc4net.drivers.s7
             {
                 return defaultValue;
             }
-            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            // As plc4go parses them: strconv.ParseInt for rack and slot (a sign is allowed), ParseUint for the rest;
+            // neither takes blanks.
+            var digits = name.StartsWith("cotp.", StringComparison.Ordinal) ? SignedDigits : UnsignedDigits;
+            if (!digits.IsMatch(raw)
+                || !int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
             {
                 throw new PlcConnectionException($"{name} must be a whole number, but was '{raw}'.");
             }

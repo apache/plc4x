@@ -243,6 +243,12 @@ Bug Fixes
   certificate names the host the client connected to (DNS name or IP
   address in its subject alternative names), and server-certificate-file
   remains enforced on every channel also when tls.trust-store is set.
+- plc4net transports: a number, boolean or choice transport option
+  that is present but empty (tcp.connect-timeout-ms=, or a bare
+  serial.parity) is refused, as plc4go's transports refuse it; it
+  meant the default. S7 and SLMP numbers are parsed as plc4go
+  parses them: no blanks, and no sign on an unsigned number.
+
 - plc4net Modbus: a max-coils-per-request or
   max-registers-per-request of 0, or above what one request
   carries (2000 coils, 125 registers), is reported with a warning

@@ -32,7 +32,8 @@ namespace org.apache.plc4net.spi.transports
     /// (<c>tcp.connect-timeout-ms</c>, <c>serial.baud-rate</c>), as plc4j (<c>ConfigurationFactory</c>
     /// with the transport code as prefix) and plc4go (<c>spi/transports/*</c>) name them. The unprefixed
     /// spelling is not read: neither of them reads it. A value that is set but not valid is an error that
-    /// names the option, as in plc4go; an empty value means the default.
+    /// names the option, as in plc4go, an empty one included; only a text option (an address, a file)
+    /// reads an empty value as not set.
     /// </remarks>
     public static class TransportOptions
     {
@@ -49,11 +50,21 @@ namespace org.apache.plc4net.spi.transports
                 : null;
         }
 
+        /// <summary>
+        /// The value of a transport option as the connection string gives it, empty included, or null when it is
+        /// absent. plc4go's transports parse a present option's value as it is, so an empty number, boolean or
+        /// choice is refused there and here.
+        /// </summary>
+        public static string? GetPresent(IReadOnlyDictionary<string, string> parameters, string transportCode, string option)
+        {
+            return parameters.TryGetValue(Name(transportCode, option), out var value) ? value : null;
+        }
+
         /// <summary>A whole number from <paramref name="minimum"/> to <paramref name="maximum"/>.</summary>
         public static int GetInt(IReadOnlyDictionary<string, string> parameters, string transportCode,
             string option, int fallback, int minimum = int.MinValue, int maximum = int.MaxValue)
         {
-            var raw = Get(parameters, transportCode, option);
+            var raw = GetPresent(parameters, transportCode, option);
             if (raw == null)
             {
                 return fallback;
@@ -71,7 +82,7 @@ namespace org.apache.plc4net.spi.transports
         public static bool GetBool(IReadOnlyDictionary<string, string> parameters, string transportCode,
             string option, bool fallback)
         {
-            var raw = Get(parameters, transportCode, option);
+            var raw = GetPresent(parameters, transportCode, option);
             if (raw == null)
             {
                 return fallback;

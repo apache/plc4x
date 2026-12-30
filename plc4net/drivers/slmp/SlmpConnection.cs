@@ -940,7 +940,9 @@ namespace org.apache.plc4net.drivers.slmp
             {
                 return defaultValue;
             }
-            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            // strconv.ParseUint, as plc4go parses them: digits only, no sign, no blanks
+            if (!System.Text.RegularExpressions.Regex.IsMatch(raw, @"\A[0-9]+\z")
+                || !int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value))
             {
                 throw new PlcConnectionException(
                     $"The connection string parameter '{name}' must be a whole number, but was '{raw}'.");

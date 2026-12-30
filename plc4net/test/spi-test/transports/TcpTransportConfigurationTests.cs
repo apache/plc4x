@@ -131,13 +131,17 @@ namespace org.apache.plc4net.spi.test.transports
             Assert.Contains(parameter.Substring(0, parameter.IndexOf('=')), error.Message);
         }
 
-        [Fact]
-        public void An_empty_value_means_the_default()
+        [Theory]
+        // plc4go's transports take a present option's first value as it is, so an empty or bare one is refused
+        // (strconv.ParseUint("") fails); only a driver option falls back to its default when it is empty.
+        [InlineData("tcp.connect-timeout-ms=", "tcp.connect-timeout-ms")]
+        [InlineData("tcp.no-delay", "tcp.no-delay")]
+        [InlineData("tcp.local-port=", "tcp.local-port")]
+        public void An_empty_value_is_an_error_as_in_plc4go(string parameter, string option)
         {
-            var config = Configure("modbus-tcp://10.0.0.9:502?tcp.connect-timeout-ms=&tcp.no-delay");
+            var error = Assert.Throws<TransportException>(() => Configure("modbus-tcp://10.0.0.9:502?" + parameter));
 
-            Assert.Equal(1000, config.ConnectTimeout);
-            Assert.True(config.TcpNoDelay);
+            Assert.Contains($"\"{option}\": invalid value \"\"", error.Message);
         }
 
         [Fact]
