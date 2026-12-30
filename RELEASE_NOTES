@@ -402,6 +402,11 @@ Incompatible changes
   wins. A key that is not hex is refused, as before, without
   quoting it; an empty key now means no key.
 
+- plc4j C-Bus: CBusConfiguration and CBusTcpTransportConfiguration
+  are generated from c-bus.options, with the same names, option,
+  default and getters; the srchk field is private now (it was
+  public). Connection strings keep their meaning.
+
 Bug Fixes
 ---------
 

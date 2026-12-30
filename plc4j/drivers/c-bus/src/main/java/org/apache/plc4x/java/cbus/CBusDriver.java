@@ -19,8 +19,7 @@
 package org.apache.plc4x.java.cbus;
 
 import org.apache.plc4x.java.cbus.configuration.CBusConfiguration;
-import org.apache.plc4x.java.cbus.configuration.CBusTcpTransportConfiguration;
-import org.apache.plc4x.java.cbus.readwrite.Constants;
+import org.apache.plc4x.java.cbus.configuration.CBusTransports;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
 import org.apache.plc4x.java.spi.drivers.DriverBase;
@@ -29,7 +28,6 @@ import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -51,30 +49,27 @@ public class CBusDriver extends DriverBase {
         return CBusConfiguration.class;
     }
 
+    // The transports, their default ports and configuration classes are declared in c-bus.options.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return CBusTcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            CBusTransports.configurationClass(transport.getTransportCode());
+        return configurationClass != null ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return CBusTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "test");
+        return CBusTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.CBUSTCPDEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return CBusTransports.defaultPorts(transportCode);
     }
 
     @Override

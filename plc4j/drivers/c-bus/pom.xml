@@ -265,6 +265,20 @@
                   </options>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/c-bus/.../c-bus.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>c-bus</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

@@ -18,8 +18,15 @@
  */
 package org.apache.plc4x.java.cbus.configuration;
 
+import org.apache.plc4x.java.api.metadata.Option;
+import org.apache.plc4x.java.cbus.CBusDriver;
 import org.apache.plc4x.java.cbus.readwrite.Constants;
+import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,6 +41,36 @@ class CBusConfigurationTest {
         cfg.setSrchk(true);
         assertThat(cfg.isSrchk()).isTrue();
         assertThat(cfg.toString()).contains("srchk=true");
+    }
+
+    @Test
+    void aConnectionStringSetsSrchk() {
+        assertThat(new ConfigurationFactory().createConfiguration(CBusConfiguration.class, "").isSrchk()).isFalse();
+        assertThat(new ConfigurationFactory().createConfiguration(CBusConfiguration.class, "srchk=true").isSrchk())
+            .isTrue();
+    }
+
+    // plc4j has srchk only: the other options of c-bus.options set the PCI up, which plc4j does not do.
+    @Test
+    void theDriverDescribesSrchkOnly() {
+        List<String> keys = new CBusDriver().getMetadata().getProtocolConfigurationOptionMetadata().orElseThrow()
+            .getOptions().stream().map(Option::getKey).toList();
+        assertThat(keys).containsExactly("srchk");
+    }
+
+    @Test
+    void theDriverSpeaksTcpOnPort10001() {
+        assertThat(CBusTransports.defaultTransportCode()).isEqualTo(Optional.of("tcp"));
+        assertThat(CBusTransports.supportedTransportCodes()).containsExactly("tcp", "test");
+        assertThat(CBusTransports.defaultPorts("tcp")).isEqualTo(Set.of(10001));
+        assertThat(CBusTransports.defaultPorts("udp")).isEmpty();
+        assertThat(CBusTransports.configurationClass("tcp")).isEqualTo(CBusTcpTransportConfiguration.class);
+        assertThat(CBusTransports.configurationClass("udp")).isNull();
+
+        CBusDriver driver = new CBusDriver();
+        assertThat(driver.getDefaultTransportCode()).isEqualTo(Optional.of("tcp"));
+        assertThat(driver.getSupportedTransportCodes()).containsExactly("tcp", "test");
+        assertThat(driver.defaultPorts("tcp")).isEqualTo(Set.of(10001));
     }
 
     @Test
