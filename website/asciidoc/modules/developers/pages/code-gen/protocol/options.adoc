@@ -17,9 +17,9 @@
 
 = The options specification
 
-Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java and Go configuration code from
+Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go and Python configuration code from
 `modbus.options`; the other protocols and languages still declare their options by hand. This page describes
-what the parser and both generators implement; what later protocols will need is listed under <<open>>.
+what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
 
@@ -107,8 +107,9 @@ One block per driver code (the protocol code of the connection string: `modbus-t
 
 * `default-transport` names the transport used when the connection string names none.
 * `[not-in <languages> reason '...']` or `[only <languages> reason '...']` says that a listed language does not
-  have the driver at all. Nothing is generated for it in that language, and no option or transport of the block
-  may name that language in a deviation. The default transport has to be in every language that has the driver.
+  have the driver at all (PLC4Py and PLC4C have no Modbus RTU or ASCII driver). Nothing is generated for it in
+  that language, and no option or transport of the block may name that language in a deviation. The default
+  transport has to be in every language that has the driver.
 * `extends <code>` copies the options of another block, in their order. Transports are never inherited: which
   transports a driver supports is stated in each block, and so is which languages have it. An extending block may change the `doc` of an inherited
   option with `override` (Modbus RTU and ASCII explain the queueing in their request timeout); it cannot change
@@ -206,6 +207,14 @@ SPI, not by a protocol, and stay out of these files.
 Every option is *shared*: every listed language reads it, with the same type, values, default and meaning.
 Anything else is a declared deviation, and every deviation carries a `reason`. There are three kinds:
 
+PLC4J and PLC4Go are the reference. Where PLC4Py, PLC4Net or PLC4C read an option under another name, with
+another default, other values or another meaning, that is a defect of that language, and it is aligned when the
+language joins `languages`, not declared (an old name users rely on stays accepted by hand, with a warning, for a
+while). `not-in` is for what a language genuinely does not have yet (a transport, a feature an option
+controls), never for "behaves differently". The two `in plc4go` deviations of `modbus.options` are differences
+between PLC4J and PLC4Go themselves.
+
+
 `[not-in <languages> reason '...']`:: The option exists, but these languages do not implement it. Their
 generated parser does not read it, so the driver's unknown-option warning names it and a portable connection
 string does not fail; the generated declaration table (Go) carries the reason, and the Java generator appends
@@ -258,11 +267,17 @@ declare" is checked by tests, and the generated code is made the only way in:
   (`.Get("...")`). It does not see an option read straight from the options map: PLC4Go's Modbus connection still
   reads `traceEnabled`, a Go-only option every PLC4Go driver reads the same way, which belongs to a shared
   specification of the SPI rather than to `modbus.options`.
+* *Python*: the generated module carries the SHA-256 of the specification it was generated from, and the
+  declarations of every option and transport, including those PLC4Py does not have, with the reason. The driver's
+  tests (`plc4py/tests/unit/plc4py/drivers/modbus/test_modbus_options_parity.py`) fail when the specification
+  changed after the module was generated, when the driver does not read an option declared for PLC4Py or reads one
+  declared `not-in plc4py`, when a hand-written file of the driver reads an option by name, and when a transport
+  declared `not-in plc4py` is not refused with its reason. The digest check is what Java and Go get from
+  regenerating in CI; PLC4Py's build does not regenerate.
 * *Docs*: the website tables are still generated from the Java annotations. The Java generator appends an
-  option-level `not-in` to the description ("Not available in plc4go: ..."), which needs no change to the website
-  generator. The reasons of `in` deviations and of transports a language lacks are in the specification and in
-  the generated Go comments, not on the website yet; Modbus has no option-level `not-in`, so its tables stay as
-  they are. An option-level `not-in` is only listed for the languages that have the driver.
+  option-level `not-in` to the description ("Not available in plc4py: ..."), for each language that has the
+  driver, which needs no change to the website generator. The reasons of `in` deviations and of transports a
+  language lacks are in the specification and in the generated Go and Python code, not on the website yet.
 
 == Where generation runs
 
@@ -346,6 +361,29 @@ order to `ByteOrder`, validating `ping-address` as a tag, and clamping `max-coil
 One edge changed: Go used to accept a `request-timeout-ms` up to 2^32^-1 ms; the declared `int` range ends at
 2^31^-1 ms (about 25 days), as in Java.
 
+=== Generated Python
+
+The output flavor `configuration` of the Python language output writes `<Protocol>Options.py` into
+`plc4py/protocols/<protocol>/` (Modbus: `plc4py/plc4py/protocols/modbus/ModbusOptions.py`), beside the generated
+read-write code, where the Python build expects generated code (black does not reformat it). The runtime part it
+imports, `plc4py/spi/configuration/Options.py`, is hand-written: `OptionReader`, which records the names that were
+read so the unknown ones can be reported, the value parsers (`parse_unsigned`, `parse_signed`, `parse_boolean`,
+`parse_double`, `parse_choice`, `parse_enum`, which accept what Go's `spi/options` accepts, with the same messages)
+and the declaration types. For each `options` block PLC4Py has:
+
+* a dataclass `ModbusTcpOptions` with one attribute per option PLC4Py reads, in snake case and with the unit of a
+  duration kept (`request_timeout_ms`, an `int` of milliseconds), its default as the attribute default, a
+  `__repr__` that shows a `secret` option as `<redacted>`, and `ModbusTcpOptions.parse(reader)`, which raises
+  `ValueError` for a value the option does not accept and for a missing `required` option;
+* `MODBUS_TCP_OPTION_DECLARATIONS` and `MODBUS_TCP_TRANSPORT_DECLARATIONS`, every declared option and transport
+  with the reason when PLC4Py lacks it, `MODBUS_TCP_DEFAULT_TRANSPORT` and `MODBUS_TCP_DEFAULT_PORTS`;
+* once per file, the enums of `enum` options (an `Enum` whose values are the specified strings), `SPEC_SHA256`
+  and `DRIVERS_NOT_HERE`, the blocks PLC4Py does not have with their reasons.
+
+What it replaced in the Modbus driver: the hand-written parsing in `ModbusConfiguration.py`, which read
+`unit_identifier` and `byte_order` (still accepted with a warning), and the hard-coded transport and port.
+Mapping the byte order to the codec's `ByteOrder` stays hand-written, with a test that every value is mapped.
+
 === Tests of the generators
 
 `code-generation/protocol-test` carries `test.options`, which uses every part of the format (every type, a
@@ -360,16 +398,21 @@ the way a driver uses it:
   generates `internal/test/test_options.go` and runs `go test` on it: parsing, defaults, refused values, a missing
   required option, `String()`, the declaration table and the default ports. Like every code-generation IT it runs
   only when `skip-code-generation-tests` is `false` (the `enable-all-checks` profile does that).
+* Python: the invoker project of the Python language output
+  (`code-generation/language/python/src/test/resources/plc4py`) generates `plc4py/protocols/test/TestOptions.py`
+  and runs `pytest` on it (`tests/test_test_options.py`): every type, defaults, refused values, a missing required
+  option, the redaction of a secret, options of other languages, the declarations, the transports and a driver
+  PLC4Py does not have (`test-serial`). It runs under the same condition as the Go one.
 
 The parser itself has unit tests in `protocol-base-mspec` (`OptionsParserTest`), one per rule it checks.
 
 == Worked example: `modbus.options`
 
-The complete file for the pilot; the defaults and texts are those of the PLC4J annotations, so the generated
-tables equal today's.
+The complete file; the defaults and texts are those of the PLC4J annotations, so the generated tables equal
+those of before, apart from the lines that say what PLC4Py does not have.
 
 ----
-[languages plc4j plc4go]
+[languages plc4j plc4go plc4py]
 
 [options modbus-tcp default-transport tcp
     [option 'request-timeout-ms' duration default '5000' range '1..'
@@ -380,6 +423,7 @@ tables equal today's.
     ]
     [option 'ping-address' string default '4x00001:BOOL'
         doc 'Simple address, that the driver will use to check, if the connection to a given device is active (Defaults to reading holding-register 1).'
+        [not-in plc4py reason 'plc4py connections have no ping yet']
     ]
     [option 'default-payload-byte-order'
         enum ModbusByteOrder values 'BIG_ENDIAN' 'LITTLE_ENDIAN' 'BIG_ENDIAN_BYTE_SWAP' 'LITTLE_ENDIAN_BYTE_SWAP'
@@ -395,23 +439,27 @@ tables equal today's.
     [option 'max-coils-per-request' int default '2000' range '0..65535' since '0.13.0'
         doc 'Maximum number of coils addressable in one request (Defaults to 2000)'
         [in plc4go reason 'uses the default for 0 and 2000 for anything above 2000, with a warning; plc4j passes the value on unchecked']
+        [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
     ]
     [option 'max-registers-per-request' int default '125' range '0..65535' since '0.13.0'
         doc 'Maximum number of registers addressable in one request (Defaults to 125)'
         [in plc4go reason 'uses the default for 0 and 125 for anything above 125, with a warning; plc4j passes the value on unchecked']
+        [not-in plc4py reason 'plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds']
     ]
     [option 'single-coil-write' boolean default 'false' since '1.1.0'
         doc 'Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).'
     ]
 
     [transport tcp     port '502']
-    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
-    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
-    [transport udp     port '502']
+    [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']]
+    [transport tls-psk port '802' [not-in plc4go reason 'plc4go has no TLS transport'] [not-in plc4py reason 'plc4py has no TLS transport']]
+    [transport udp     port '502' [not-in plc4py reason 'plc4py has no UDP transport']]
 ]
 
 // Same options as modbus-tcp; only the timeout text differs, because a serial line queues requests.
 [options modbus-rtu extends modbus-tcp default-transport serial
+    [not-in plc4py reason 'plc4py has no Modbus RTU driver']
+
     [override 'request-timeout-ms'
         doc 'Default timeout for all types of requests. The timeout covers the full time from submission including queueing; queued requests whose remaining budget falls below a small dispatch margin (at most a quarter of the timeout, capped at 50 ms) fail fast instead of being sent.'
     ]
@@ -424,6 +472,8 @@ tables equal today's.
 ]
 
 [options modbus-ascii extends modbus-rtu default-transport serial
+    [not-in plc4py reason 'plc4py has no Modbus ASCII driver']
+
     [transport serial]
     [transport tcp     port '502']
     [transport tls     port '802' [not-in plc4go reason 'plc4go has no TLS transport']]
@@ -453,8 +503,9 @@ Each line becomes a deviation, a fix, or a decision when the protocol is migrate
 (Java: any other value is `false`; Go refuses it); `default-unit-identifier` above 255 and
 `request-timeout-ms=0` (Go refuses, Java accepts)
 | |other languages |PLC4Net also accepts `unit-identifier` and `request-timeout` and has its own
-`subscription-polling-interval-ms` (default 1000); PLC4Py reads `unit_identifier` and `byte_order` and none of the
-documented names; PLC4C reads none
+`subscription-polling-interval-ms` (default 1000); PLC4C reads none. PLC4Py read `unit_identifier` and
+`byte_order` and none of the documented names; it reads the documented ones since it generates its options, and
+the old two with a warning
 
 |OPC UA |only Java |`protocol-code`, `transport-code`, `transport-config` (PLC4J plumbing, not device settings);
 `message-security`; `tls.keystore-type`; `tls.trust-store-password`; `generated-key-size`; `browse-max-references-per-node`,
@@ -515,3 +566,8 @@ Later, not part of the pilot:
 . *`configparity` after the migration.* For a migrated protocol it already compares Go with the generated
   declaration table; the Java scraping (which now includes the generated classes) can go once no protocol is
   left unmigrated.
+. *PLC4Py Modbus.* The driver registers as `modbus` (`modbus://host`), not as `modbus-tcp` as in PLC4J and
+  PLC4Go; its generated options are those of `modbus-tcp`. Registering it under `modbus-tcp` too is open. It
+  has no ping (`ping-address`) and no read optimizer (`max-coils-per-request`, `max-registers-per-request`), and
+  only the `tcp` transport. Its old option names `unit_identifier` and `byte_order` are accepted with a warning
+  until they are removed.
