@@ -649,6 +649,13 @@ Bug Fixes
   into a capacity-1 channel and blocked an executor worker
   indefinitely once the caller stopped waiting.
 
+- plc4go Firmata: sysex framing now caps a sysex message at 4096
+  bytes and treats a mid-sysex status byte or an oversized
+  unterminated sysex as out of sync so the codec drops it and
+  resynchronizes; before, an unterminated sysex larger than the
+  transport buffer left the buffer full and stopped further
+  messages from being received.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

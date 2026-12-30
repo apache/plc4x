@@ -21,7 +21,6 @@ package firmata
 
 import (
 	"context"
-	"io"
 	"slices"
 
 	"github.com/rs/zerolog"
@@ -40,6 +39,10 @@ const (
 	firmataMinSize = uint32(1)
 	// sysexEnd terminates a sysex message. It is the only way to know how long one is.
 	sysexEnd = byte(0xF7)
+	// maxSysexSize caps how many bytes the codec waits for a sysex terminator, matching plc4j's
+	// FirmataMessageCodec.MAX_SYSEX_SIZE and fitting inside both the TCP (100000) and serial (4096)
+	// transport buffers. Past it no terminator is waited for and the stream resynchronizes.
+	maxSysexSize = 4096
 )
 
 var (
@@ -125,7 +128,7 @@ func (m *MessageCodec) classifyTransportError(err error) transports.TransportErr
 }
 
 func (m *MessageCodec) isFatalTransportError(err error) bool {
-	if err == nil || isEOF(err) {
+	if err == nil || transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) {
 		return false
 	}
 	return m.classifyTransportError(err) == transports.TransportErrorFatal
@@ -136,13 +139,6 @@ func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
 		return nil
 	}
 	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
-}
-
-func isEOF(err error) bool {
-	if err == nil {
-		return false
-	}
-	return transports.ErrorIs(err, io.EOF)
 }
 
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
@@ -181,11 +177,20 @@ func firmataFrameSize(buffer []byte) (int, error) {
 		case 0x00:
 			// Sysex: everything up to and including the terminator belongs to the message. A
 			// terminator can never be mistaken for payload, as payload bytes always have their
-			// most significant bit clear.
-			for i := 1; i < len(buffer); i++ {
+			// most significant bit clear. Any other byte with the top bit set starts another
+			// message (the sysex ended without its terminator), and past maxSysexSize no
+			// terminator is waited for.
+			limit := min(len(buffer), maxSysexSize)
+			for i := 1; i < limit; i++ {
 				if buffer[i] == sysexEnd {
 					return i + 1, nil
 				}
+				if buffer[i]&0x80 != 0 {
+					return 0, errOutOfSync
+				}
+			}
+			if len(buffer) >= maxSysexSize {
+				return 0, errOutOfSync
 			}
 			return 0, errNotEnoughData
 		case 0x04, 0x05, 0x09:
@@ -206,8 +211,12 @@ func firmataFrameSize(buffer []byte) (int, error) {
 
 // needsMoreBytes says whether the buffer doesn't hold a complete message yet. A head which can't
 // start a message stops the filling: it is the receive loop that resynchronizes, and it can only do
-// that once it gets to run.
-func (m *MessageCodec) needsMoreBytes(ctx context.Context, ti transports.TransportInstance) bool {
+// that once it gets to run. checkedUpTo remembers how many buffered bytes have already been scanned
+// so FillBuffer does not rescan the whole buffer on every byte.
+func (m *MessageCodec) needsMoreBytes(ctx context.Context, ti transports.TransportInstance, pos uint32, checkedUpTo *uint32) bool {
+	if pos+1 <= *checkedUpTo {
+		return true
+	}
 	numBytesAvailable, err := ti.GetNumBytesAvailableInBuffer()
 	if err != nil {
 		m.log.Debug().Err(err).Msg("error getting available bytes")
@@ -216,16 +225,34 @@ func (m *MessageCodec) needsMoreBytes(ctx context.Context, ti transports.Transpo
 	if numBytesAvailable < firmataMinSize {
 		return true
 	}
-	buffer, err := ti.PeekReadableBytes(ctx, numBytesAvailable)
+	peekLen := min(numBytesAvailable, uint32(maxSysexSize))
+	buffer, err := ti.PeekReadableBytes(ctx, peekLen)
 	if err != nil {
 		m.log.Debug().Err(err).Msg("error peeking buffer while filling")
 		return false
 	}
+	if *checkedUpTo > 0 && buffer[0] == 0xF0 {
+		for i := int(*checkedUpTo); i < len(buffer); i++ {
+			if buffer[i] == sysexEnd || buffer[i]&0x80 != 0 {
+				return false
+			}
+		}
+		*checkedUpTo = uint32(len(buffer))
+		return len(buffer) < maxSysexSize
+	}
 	size, err := firmataFrameSize(buffer)
 	if err != nil {
-		return errors.Is(err, errNotEnoughData)
+		if errors.Is(err, errNotEnoughData) {
+			*checkedUpTo = uint32(len(buffer))
+			return true
+		}
+		return false
 	}
-	return numBytesAvailable < uint32(size)
+	if numBytesAvailable < uint32(size) {
+		*checkedUpTo = numBytesAvailable
+		return true
+	}
+	return false
 }
 
 // Receive frames one message off the stream. A frame is only consumed once it has been parsed, and
@@ -241,9 +268,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	// filling is what a format without a length field needs: a sysex is only as long as the
 	// distance to its terminator, so how much is missing can only be known by looking at what is
 	// already there (plc4j's FirmataMessageCodec peeks for the same reason).
+	var checkedUpTo uint32
 	if err := ti.FillBuffer(ctx, func(pos uint, currentByte byte, reader transports.ExtendedReader) bool {
 		m.log.Trace().Uint("pos", pos).Uint8("currentByte", currentByte).Msg("filling")
-		return m.needsMoreBytes(ctx, ti)
+		return m.needsMoreBytes(ctx, ti, uint32(pos), &checkedUpTo)
 	}); err != nil {
 		if m.isFatalTransportError(err) {
 			m.log.Debug().Err(err).Msg("error filling buffer")
@@ -259,20 +287,21 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	for {
 		numBytesAvail, err := ti.GetNumBytesAvailableInBuffer()
 		if err != nil && numBytesAvail < firmataMinSize {
-			if isEOF(err) {
-				m.log.Debug().Msg("transport buffer exhausted while checking availability")
-				return nil, nil
+			if m.isFatalTransportError(err) {
+				m.log.Debug().Err(err).Msg("error getting buffer length")
+				return nil, m.wrapFatalTransportError(err, "error getting buffer length")
 			}
 			m.log.Warn().Err(err).Msg("error getting buffer length")
-			return nil, m.wrapFatalTransportError(err, "error getting buffer length")
+			return nil, nil
 		}
 		if numBytesAvail < firmataMinSize {
 			return nil, nil
 		}
 
-		// Everything currently buffered, because a sysex message can only be sized by scanning
+		// Peek up to maxSysexSize bytes, because a sysex message can only be sized by scanning
 		// for its terminator.
-		buffer, err := ti.PeekReadableBytes(ctx, numBytesAvail)
+		peekLen := min(numBytesAvail, uint32(maxSysexSize))
+		buffer, err := ti.PeekReadableBytes(ctx, peekLen)
 		if err != nil {
 			m.log.Warn().Err(err).Msg("error peeking buffer")
 			if m.isFatalTransportError(err) {
@@ -284,7 +313,13 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		expectedSize, err := firmataFrameSize(buffer)
 		switch {
 		case errors.Is(err, errOutOfSync):
-			if skipped, skipErr := m.skipOneByte(ctx, "0x%02X cannot start a message", buffer[0]); !skipped {
+			skipCount := uint32(1)
+			if buffer[0]&0x80 == 0 {
+				for int(skipCount) < len(buffer) && buffer[skipCount]&0x80 == 0 {
+					skipCount++
+				}
+			}
+			if skipped, skipErr := m.skipBytes(ctx, skipCount, "0x%02X cannot start a message", buffer[0]); !skipped {
 				return nil, skipErr
 			}
 			continue
@@ -325,6 +360,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 
 		if _, err := ti.Read(ctx, uint32(expectedSize)); err != nil {
 			m.log.Debug().Err(err).Msg("error consuming parsed message")
+			if m.isFatalTransportError(err) {
+				return nil, m.wrapFatalTransportError(err, "error consuming parsed message")
+			}
 			return nil, nil
 		}
 		m.noteResyncComplete()
@@ -337,19 +375,23 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 // rather than one per byte. It reports whether the byte really went away; when it didn't, nothing
 // was consumed and the caller has to yield rather than loop.
 func (m *MessageCodec) skipOneByte(ctx context.Context, reason string, args ...any) (bool, error) {
+	return m.skipBytes(ctx, 1, reason, args...)
+}
+
+func (m *MessageCodec) skipBytes(ctx context.Context, count uint32, reason string, args ...any) (bool, error) {
 	if m.resyncSkippedBytes == 0 {
 		m.log.Warn().Msgf("Firmata stream out of sync ("+reason+"), resynchronizing byte-wise", args...)
 	} else {
-		m.log.Trace().Msgf("Firmata resync skipping a byte ("+reason+")", args...)
+		m.log.Trace().Msgf("Firmata resync skipping %d byte(s) ("+reason+")", append([]any{count}, args...)...)
 	}
-	if _, err := m.GetTransportInstance().Read(ctx, 1); err != nil {
+	if _, err := m.GetTransportInstance().Read(ctx, count); err != nil {
 		m.log.Debug().Err(err).Msg("error discarding byte during resync")
 		if m.isFatalTransportError(err) {
 			return false, m.wrapFatalTransportError(err, "error discarding byte during resync")
 		}
 		return false, nil
 	}
-	m.resyncSkippedBytes++
+	m.resyncSkippedBytes += uint64(count)
 	return true, nil
 }
 

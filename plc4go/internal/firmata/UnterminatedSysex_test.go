@@ -40,7 +40,6 @@ import (
 // nothing the board sends afterwards is ever read. Every fill also rescans the whole buffer once per byte.
 // Correct: a sysex that cannot fit the buffer is dropped (or read away) and the stream resynchronizes.
 func TestMessageCodec_Receive_anUnterminatedSysexLargerThanTheBufferIsDropped(t *testing.T) {
-	t.Skip("fails until the fix lands: an unterminated sysex that fills the buffer wedges receiving for good")
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
