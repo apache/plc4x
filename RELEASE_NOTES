@@ -596,6 +596,11 @@ Bug Fixes
   the context error instead of succeeding with a nil error and an
   empty response.
 
+- plc4go SPI: connection-string redaction now masks authority
+  passwords up to the last '@' before the host, instead of stopping
+  at the first '@' and leaving the remainder of a password
+  containing '@' in the output.
+
 - plc4go SPI: the box-based write buffer now escapes line breaks in
   box labels and guards short lines in unwrap, instead of panicking
   when rendering a context name containing an empty line.
@@ -613,6 +618,20 @@ Bug Fixes
   nanoseconds since epoch or midnight in UTC, preserve the time of
   day on LDATE_AND_TIME, and report each value's own PlcValueType
   instead of losing the timestamp or reporting DATE/TIME_OF_DAY.
+
+- plc4go API: PlcDriverManager.GetConnection now redacts
+  credentials from URL parse errors before logging or returning
+  them, instead of including the raw connection string with
+  passwords.
+
+- plc4go API: PlcDriverManager.GetConnection now returns a parse
+  error when the transport part of a driver:transport connection
+  string fails to parse, instead of panicking on a shadowed nil
+  URL.
+
+- plc4go API: PlcConnectionCache.String now takes the cache read
+  lock and redacts connection-string keys, instead of reading the
+  map without locking and printing raw credentials.
 
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this

@@ -32,7 +32,6 @@ import (
 // unredacted (the containers redact themselves), and the map is read without cacheLock while GetConnection
 // writes it, which -race reports and a concurrent map read and write can end the process.
 func Test_plcConnectionCache_String_printsNoCredentialsAndTakesTheCacheLock(t *testing.T) {
-	t.Skip("fails until the fix lands: plcConnectionCache.String prints the raw connection strings and reads the map without its lock")
 	const connectionString = "s7://operator:hunter2@plc:102?password=hunter2"
 	cache := NewPlcConnectionCache(nil).(*plcConnectionCache)
 	cache.cacheLock.Lock()

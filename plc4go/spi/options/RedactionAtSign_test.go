@@ -29,6 +29,5 @@ import (
 // userinfo, so the driver sees the password "pa@ss". The redaction stops at the first '@' and leaves the rest
 // of the password in the logged string.
 func TestRedactConnectionString_aPasswordContainingAnAtSign(t *testing.T) {
-	t.Skip("fails until the fix lands: the userinfo redaction ends at the first '@' and keeps the rest of the password")
 	assert.Equal(t, "s7://operator:******@plc:102", RedactConnectionString("s7://operator:pa@ss@plc:102"))
 }

@@ -210,8 +210,9 @@ func (m *plcDriverManger) GetConnection(ctx context.Context, connectionString st
 	// Parse the connection string.
 	connectionUrl, err := url.Parse(connectionString)
 	if err != nil {
-		m.log.Error().Err(err).Msg("Error parsing connection")
-		return nil, errors.Wrap(err, "error parsing connection string")
+		redactedErr := redactUrlError(err)
+		m.log.Error().Err(redactedErr).Msg("Error parsing connection")
+		return nil, errors.Wrap(redactedErr, "error parsing connection string")
 	}
 	m.log.Debug().Str("connectionUrl", options.RedactConnectionString(connectionUrl.String())).Msg("parsed connection URL")
 
@@ -234,14 +235,15 @@ func (m *plcDriverManger) GetConnection(ctx context.Context, connectionString st
 	var transportPath string
 	if len(connectionUrl.Opaque) > 0 {
 		m.log.Trace().Msg("we handling a opaque connectionUrl")
-		connectionUrl, err := url.Parse(connectionUrl.Opaque)
+		opaqueUrl, err := url.Parse(connectionUrl.Opaque)
 		if err != nil {
-			m.log.Err(err).Str("connectionUrl.Opaque", connectionUrl.Opaque).Msg("Couldn't get transport due to parsing error")
-			return nil, errors.Wrap(err, "error parsing connection string")
+			redactedErr := redactUrlError(err)
+			m.log.Err(redactedErr).Str("connectionUrl.Opaque", options.RedactConnectionString(connectionUrl.Opaque)).Msg("Couldn't get transport due to parsing error")
+			return nil, errors.Wrap(redactedErr, "error parsing connection string")
 		}
-		transportName = connectionUrl.Scheme
-		transportConnectionString = connectionUrl.Host
-		transportPath = connectionUrl.Path
+		transportName = opaqueUrl.Scheme
+		transportConnectionString = opaqueUrl.Host
+		transportPath = opaqueUrl.Path
 	} else {
 		m.log.Trace().Msg("we handling a non-opaque connectionUrl")
 		// If no transport was provided the driver has to provide a default transport.
@@ -325,6 +327,16 @@ func (m *plcDriverManger) Close() error {
 		return errors.Wrap(err, "error closing everything")
 	}
 	return nil
+}
+
+func redactUrlError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		redacted := *urlErr
+		redacted.URL = options.RedactConnectionString(urlErr.URL)
+		return &redacted
+	}
+	return errors.New(options.RedactConnectionString(err.Error()))
 }
 
 //

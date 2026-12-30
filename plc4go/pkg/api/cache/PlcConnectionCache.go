@@ -305,5 +305,18 @@ func (c *plcConnectionCache) Close() error {
 }
 
 func (c *plcConnectionCache) String() string {
-	return fmt.Sprintf("plcConnectionCache{driverManager: %s, maxLeaseTime: %s, maxWaitTime: %s, connections: %s, tracer: %s}", c.driverManager, c.maxLeaseTime, c.maxWaitTime, c.connections, c.tracer)
+	var redactedConnections map[string]*connectionContainer
+	if c.cacheLock != nil {
+		c.cacheLock.RLock()
+	}
+	if c.connections != nil {
+		redactedConnections = make(map[string]*connectionContainer, len(c.connections))
+		for k, v := range c.connections {
+			redactedConnections[options.RedactConnectionString(k)] = v
+		}
+	}
+	if c.cacheLock != nil {
+		c.cacheLock.RUnlock()
+	}
+	return fmt.Sprintf("plcConnectionCache{driverManager: %s, maxLeaseTime: %s, maxWaitTime: %s, connections: %s, tracer: %s}", c.driverManager, c.maxLeaseTime, c.maxWaitTime, redactedConnections, c.tracer)
 }

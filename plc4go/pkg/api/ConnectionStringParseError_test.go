@@ -32,7 +32,6 @@ import (
 // returns it wrapped, so a connection string with a typo hands its password to the log and to the caller's
 // error handling, past the redaction every other log line of GetConnection gets.
 func Test_plcDriverManger_GetConnectionKeepsCredentialsOutOfAParseError(t *testing.T) {
-	t.Skip("fails until the fix lands: the url.Parse error carrying the whole connection string is logged and returned as is")
 	var logged bytes.Buffer
 	m := &plcDriverManger{log: zerolog.New(&logged)}
 

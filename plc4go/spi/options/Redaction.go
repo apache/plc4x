@@ -42,11 +42,14 @@ var (
 	// One parameter of a connection string: its separator, its name as written, and its value.
 	parameter = regexp.MustCompile(`([?&])([^=&]*)=([^&]*)`)
 	// Credentials in a URI authority have no parameter name to match, so they are removed
-	// structurally: everything between the first ':' of the userinfo and the '@' that ends it.
-	// The user segment excludes ':' so that the first colon separates it from the password; were
-	// it greedy, a password containing a colon would keep everything up to its last one, and
-	// "bob:pa:ss@" would redact to "bob:pa:******@" - half the credential, published.
-	userinfo = regexp.MustCompile(`(//[^/@\s:]*:)([^/@\s]*)(@)`)
+	// structurally: everything between the first ':' of the userinfo and the last '@' that ends it
+	// before the host (matching url.Parse). The user segment excludes ':' so that the first colon
+	// separates it from the password; were it greedy, a password containing a colon would keep
+	// everything up to its last one, and "bob:pa:ss@" would redact to "bob:pa:******@" - half the
+	// credential, published. The password segment allows '@' so an unescaped '@' inside a password
+	// is redacted up to the '@' separating userinfo from the host, while stopping before '/', '?',
+	// '#' or whitespace so query/fragment '@' characters are never mistaken for authority userinfo.
+	userinfo = regexp.MustCompile(`(//[^/@\s:?#]*:)([^/\s?#]*)(@)`)
 )
 
 // Redacted is what a removed value is replaced with.

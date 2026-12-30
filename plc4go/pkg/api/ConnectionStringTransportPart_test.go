@@ -30,7 +30,6 @@ import (
 // A driver:transport connection string whose transport part does not parse: the second url.Parse declares a new
 // connectionUrl in the if block, which is nil on the error, and the log line of the error path reads its Opaque.
 func Test_plcDriverManger_GetConnectionWithAnUnparsableTransportPartIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: the error path of the transport part dereferences the nil URL it just failed to parse")
 	driver := NewMockPlcDriver(t)
 	driver.EXPECT().GetProtocolName().Return("test").Maybe()
 	m := &plcDriverManger{drivers: map[string]PlcDriver{"test": driver}, log: zerolog.Nop()}
