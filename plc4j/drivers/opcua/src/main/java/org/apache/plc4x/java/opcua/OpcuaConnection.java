@@ -50,6 +50,7 @@ import org.apache.plc4x.java.opcua.context.Conversation;
 import org.apache.plc4x.java.opcua.context.OpcuaDriverContext;
 import org.apache.plc4x.java.opcua.context.OpcuaWire;
 import org.apache.plc4x.java.opcua.context.SecureChannel;
+import org.apache.plc4x.java.opcua.protocol.OpcuaPublishPool;
 import org.apache.plc4x.java.opcua.protocol.OpcuaSubscriptionHandle;
 import org.apache.plc4x.java.opcua.protocol.chunk.PayloadConverter;
 import org.apache.plc4x.java.opcua.readwrite.*;
@@ -122,6 +123,8 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
     private OpcuaMessageCodec messageCodec;
     private SecureChannel channel;
     private Conversation conversation;
+    /** The session's publish requests, shared by all its subscriptions. */
+    private OpcuaPublishPool publishPool;
     private volatile boolean connected = false;
 
     // Phase 3: per-session cache of server-resolved node attributes (data type, array shape,
@@ -187,6 +190,7 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
         });
 
         this.conversation = new Conversation(this, driverContext, configuration);
+        this.publishPool = new OpcuaPublishPool(conversation, subscriptions::get);
         this.channel = new SecureChannel(conversation, driverContext, configuration, resolveAuthentication());
 
         try {
@@ -2582,8 +2586,8 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
                 // (the publish request cadence and its timeouts) has to follow the revised value,
                 // not what we asked for.
                 long revisedCycleTime = revisedPublishingInterval(response, cycleTime);
-                OpcuaSubscriptionHandle handle = new OpcuaSubscriptionHandle(this,
-                    conversation, subscriptionRequest, subscriptionId, cycleTime, revisedCycleTime, queueSize);
+                OpcuaSubscriptionHandle handle = new OpcuaSubscriptionHandle(this, conversation, publishPool,
+                    subscriptionRequest, subscriptionId, cycleTime, revisedCycleTime, queueSize);
                 if (subscriptionRequest.getConsumer() != null) {
                     handle.register(subscriptionRequest.getConsumer());
                 }

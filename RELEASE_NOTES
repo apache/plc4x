@@ -81,6 +81,15 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j OPC UA: with two or more subscriptions on one connection,
+  the values of one subscription reached the consumers of
+  another, under that subscription's tag names, and were
+  acknowledged under the wrong subscription id. The server
+  answers a publish request with the notifications of any
+  subscription of the session; the publish requests now belong
+  to the connection, and each answer goes to the subscription
+  it names.
+
 - plc4j OPC UA: a connection whose transport is lost tells the
   listeners added with addEventListener (CONNECTION_LOST), as
   the other plc4j drivers do, and its subscriptions stop sending

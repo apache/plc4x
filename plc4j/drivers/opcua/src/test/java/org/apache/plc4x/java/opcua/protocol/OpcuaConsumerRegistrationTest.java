@@ -49,7 +49,8 @@ public class OpcuaConsumerRegistrationTest {
         connection = new OpcuaConnection(new OpcuaConfiguration(), null, mock(AuditLog.class));
         PlcSubscriptionRequest request = mock(PlcSubscriptionRequest.class);
         when(request.getTagNames()).thenReturn(new LinkedHashSet<>(List.of("value-1")));
-        handle = new OpcuaSubscriptionHandle(connection, null, request, 1L, 1000L);
+        handle = new OpcuaSubscriptionHandle(connection, null,
+            new OpcuaPublishPool(null, id -> null), request, 1L, 1000L);
     }
 
     @Test

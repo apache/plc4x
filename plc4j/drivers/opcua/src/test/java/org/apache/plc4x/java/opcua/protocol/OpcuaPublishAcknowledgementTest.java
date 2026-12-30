@@ -57,6 +57,7 @@ class OpcuaPublishAcknowledgementTest {
 
     private Conversation conversation;
     private OpcuaSubscriptionHandle handle;
+    private OpcuaPublishPool pool;
     private final List<PublishResponse> responses = new ArrayList<>();
 
     @BeforeEach
@@ -67,7 +68,8 @@ class OpcuaPublishAcknowledgementTest {
         PlcSubscriptionRequest request = mock(PlcSubscriptionRequest.class);
         when(request.getTagNames()).thenReturn(new LinkedHashSet<>(List.of("value-1")));
         OpcuaConnection connection = new OpcuaConnection(new OpcuaConfiguration(), null, mock(AuditLog.class));
-        handle = new OpcuaSubscriptionHandle(connection, conversation, request, SUBSCRIPTION_ID, 1000L);
+        pool = new OpcuaPublishPool(conversation, id -> id == SUBSCRIPTION_ID ? handle : null);
+        handle = new OpcuaSubscriptionHandle(connection, conversation, pool, request, SUBSCRIPTION_ID, 1000L);
     }
 
     /**
@@ -79,12 +81,12 @@ class OpcuaPublishAcknowledgementTest {
         responses.add(response(LongStream.rangeClosed(1, 50_000).boxed().toList()));
 
         List<SubscriptionAcknowledgement> acknowledged = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
-            handle.sendPublishRequest();
-            handle.sendPublishRequest();
+            pool.startPublishing(handle);
+            pool.fill();
             return sentAcknowledgements(2).get(1);
         });
 
-        assertEquals(OpcuaSubscriptionHandle.MAX_ACKNOWLEDGEMENTS_PER_PUBLISH, acknowledged.size());
+        assertEquals(OpcuaPublishPool.MAX_ACKNOWLEDGEMENTS_PER_PUBLISH, acknowledged.size());
         assertEquals(1L, acknowledged.getFirst().getSequenceNumber());
         assertTrue(acknowledged.stream().allMatch(ack -> ack.getSubscriptionId() == SUBSCRIPTION_ID));
     }
@@ -98,10 +100,10 @@ class OpcuaPublishAcknowledgementTest {
         responses.add(response(List.of(1L, 2L)));
         responses.add(response(List.of(2L, 3L)));
 
-        handle.sendPublishRequest();
-        handle.sendPublishRequest();
-        handle.sendPublishRequest();
-        handle.sendPublishRequest();
+        pool.startPublishing(handle);
+        pool.fill();
+        pool.fill();
+        pool.fill();
 
         List<List<SubscriptionAcknowledgement>> sent = sentAcknowledgements(4);
         assertEquals(List.of(), numbers(sent.get(0)));
@@ -114,8 +116,8 @@ class OpcuaPublishAcknowledgementTest {
     void aResponseWithoutSequenceNumbersLeavesNothingToAcknowledge() {
         responses.add(response(null));
 
-        handle.sendPublishRequest();
-        handle.sendPublishRequest();
+        pool.startPublishing(handle);
+        pool.fill();
 
         assertEquals(List.of(), numbers(sentAcknowledgements(2).get(1)));
     }
