@@ -158,10 +158,9 @@ namespace org.apache.plc4net.drivers.modbus
             get
             {
                 if (IsBit) return Quantity;
-                var bytesPerValue = IsString(DataType)
-                    ? (long)StringLength * (DataType == ModbusDataType.WSTRING ? 2 : 1)
-                    : NaturalSize(DataType);
-                var registers = Math.Max(1, (bytesPerValue * Quantity + 1) / 2);
+                // Values narrower than a register are packed (plc4go lengthWords, plc4j getLengthWords): three
+                // BOOLs take one register, seventeen take two.
+                var registers = Math.Max(1, (WidthBits(DataType, StringLength) * Quantity + 15) / 16);
                 if (registers > ushort.MaxValue)
                 {
                     throw new PlcInvalidFieldException(
@@ -358,7 +357,10 @@ namespace org.apache.plc4net.drivers.modbus
             {
                 return dataType == ModbusDataType.BOOL;
             }
-            return dataType == ModbusDataType.BYTE
+            // A register read as BOOL is its lowest bit, as in plc4go and plc4j (the default ping-address,
+            // 4x00001:BOOL, reads holding register 1 that way).
+            return dataType == ModbusDataType.BOOL
+                   || dataType == ModbusDataType.BYTE
                    || dataType == ModbusDataType.WORD
                    || dataType == ModbusDataType.DWORD
                    || dataType == ModbusDataType.LWORD
@@ -379,7 +381,7 @@ namespace org.apache.plc4net.drivers.modbus
         private static string SupportedTypes(TagType type)
             => type == TagType.Coil || type == TagType.DiscreteInput
                 ? "BOOL"
-                : "BYTE, WORD, DWORD, LWORD, SINT, INT, DINT, LINT, USINT, UINT, UDINT, ULINT, REAL, LREAL, STRING, WSTRING";
+                : "BOOL, BYTE, WORD, DWORD, LWORD, SINT, INT, DINT, LINT, USINT, UINT, UDINT, ULINT, REAL, LREAL, STRING, WSTRING";
 
         private static bool IsString(ModbusDataType dataType)
             => dataType == ModbusDataType.STRING || dataType == ModbusDataType.WSTRING;
@@ -388,14 +390,19 @@ namespace org.apache.plc4net.drivers.modbus
             => dataType == ModbusDataType.BYTE || dataType == ModbusDataType.SINT || dataType == ModbusDataType.USINT
                 ? 1 : dataType.GetDataTypeSize();
 
+        /// <summary>The width of one value in a register, in bits: one for a BOOL.</summary>
+        internal static long WidthBits(ModbusDataType dataType, ushort stringLength)
+            => dataType == ModbusDataType.BOOL
+                ? 1
+                : IsString(dataType)
+                    ? (long)stringLength * (dataType == ModbusDataType.WSTRING ? 16 : 8)
+                    : NaturalSize(dataType) * 8L;
+
         private static int ElementAddressOffset(
             TagType type, ModbusDataType dataType, ushort stringLength, int elementOffset)
         {
             if (type == TagType.Coil || type == TagType.DiscreteInput) return elementOffset;
-            var bytes = IsString(dataType)
-                ? stringLength * (dataType == ModbusDataType.WSTRING ? 2 : 1)
-                : NaturalSize(dataType);
-            var bitOffset = checked(elementOffset * bytes * 8);
+            var bitOffset = checked((int)(elementOffset * WidthBits(dataType, stringLength)));
             if (bitOffset % 16 != 0)
             {
                 throw new PlcInvalidFieldException(

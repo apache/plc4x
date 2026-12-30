@@ -367,9 +367,11 @@ namespace org.apache.plc4net.drivers.modbus
             var canonical = ReorderElements(data, tag);
             var values = new List<IPlcValue>(tag.Quantity);
             var buffer = new ReadBuffer(canonical);
-            if (tag.Quantity == 1 && IsEightBit(tag.DataType))
+            // A lone value narrower than a register sits in its low bits; ReorderElements has turned the
+            // register into big-endian order, so the padding comes first.
+            if (tag.Quantity == 1 && IsNarrow(tag.DataType))
             {
-                buffer.ReadByte("padding", 8);
+                buffer.ReadUshort("padding", PaddingBits(tag.DataType));
             }
             for (var i = 0; i < tag.Quantity; i++)
             {
@@ -437,9 +439,9 @@ namespace org.apache.plc4net.drivers.modbus
         {
             var objects = ValuesOf(value, tag.Quantity);
             var buffer = new WriteBuffer();
-            if (tag.Quantity == 1 && IsEightBit(tag.DataType))
+            if (tag.Quantity == 1 && IsNarrow(tag.DataType))
             {
-                buffer.WriteByte("padding", 8, 0);
+                buffer.WriteUshort("padding", PaddingBits(tag.DataType), 0);
             }
             foreach (var item in objects)
             {
@@ -456,6 +458,7 @@ namespace org.apache.plc4net.drivers.modbus
             IPlcValue plcValue;
             switch (dataType)
             {
+                case ModbusDataType.BOOL: plcValue = new PlcBOOL(Convert.ToBoolean(value, CultureInfo.InvariantCulture)); break;
                 case ModbusDataType.BYTE: plcValue = new PlcBYTE(checked((byte)ToUnsigned(value))); break;
                 case ModbusDataType.WORD: plcValue = new PlcWORD(checked((ushort)ToUnsigned(value))); break;
                 case ModbusDataType.DWORD: plcValue = new PlcDWORD(checked((uint)ToUnsigned(value))); break;
@@ -522,6 +525,12 @@ namespace org.apache.plc4net.drivers.modbus
         private static bool IsEightBit(ModbusDataType dataType)
             => dataType == ModbusDataType.BYTE || dataType == ModbusDataType.SINT || dataType == ModbusDataType.USINT;
 
+        /// <summary>A value narrower than a register: a BOOL or an 8-bit value.</summary>
+        private static bool IsNarrow(ModbusDataType dataType) => dataType == ModbusDataType.BOOL || IsEightBit(dataType);
+
+        /// <summary>What a lone narrow value needs on top of its own width to fill a register.</summary>
+        private static int PaddingBits(ModbusDataType dataType) => dataType == ModbusDataType.BOOL ? 15 : 8;
+
         // Each layout is its own inverse, so the same operation converts from and to canonical
         // big-endian bytes.
         private static byte[] Reorder(byte[] source, int count, ModbusByteOrder byteOrder)
@@ -553,13 +562,30 @@ namespace org.apache.plc4net.drivers.modbus
         private static byte[] ReorderElements(byte[] source, ModbusTag tag)
         {
             var result = Slice(source, 0, tag.RegisterCount * 2);
+            if (IsNarrow(tag.DataType))
+            {
+                // As plc4go and plc4j lay them out: a lone narrow value fills its register, which is ordered as
+                // one 16-bit value (little endian puts the value in the first byte); several are packed in wire
+                // order, and the byte-swap orders swap the two bytes of every register.
+                if (tag.Quantity == 1)
+                {
+                    return Reorder(result, 2, tag.ByteOrder);
+                }
+                if (tag.ByteOrder == ModbusByteOrder.BigEndianByteSwap || tag.ByteOrder == ModbusByteOrder.LittleEndianByteSwap)
+                {
+                    for (var i = 0; i + 1 < result.Length; i += 2)
+                    {
+                        (result[i], result[i + 1]) = (result[i + 1], result[i]);
+                    }
+                }
+                return result;
+            }
             var elementBytes = tag.DataType == ModbusDataType.STRING
                 ? tag.StringLength
                 : tag.DataType == ModbusDataType.WSTRING
                     ? tag.StringLength * 2
-                    : tag.DataType == ModbusDataType.BYTE || tag.DataType == ModbusDataType.SINT || tag.DataType == ModbusDataType.USINT
-                        ? 1 : tag.DataType.GetDataTypeSize();
-            var offset = tag.Quantity == 1 && elementBytes == 1 ? 1 : 0;
+                    : tag.DataType.GetDataTypeSize();
+            var offset = 0;
             for (var i = 0; i < tag.Quantity; i++, offset += elementBytes)
             {
                 if (elementBytes < 2) continue;

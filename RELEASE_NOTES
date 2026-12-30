@@ -213,6 +213,15 @@ Bug Fixes
   certificate names the host the client connected to (DNS name or IP
   address in its subject alternative names), and server-certificate-file
   remains enforced on every channel also when tls.trust-store is set.
+- plc4net Modbus: a register can be read and written as BOOL, as
+  in plc4go and plc4j (holding-register:1:BOOL, 4x00001:BOOL): a
+  lone BOOL is the lowest bit of its register, several are packed
+  sixteen to a register. A lone 8-bit value (BYTE, SINT, USINT)
+  with byte order LITTLE_ENDIAN or BIG_ENDIAN_BYTE_SWAP is read
+  from and written to the byte plc4go and plc4j use (it took the
+  other byte of the register), and an array of them is swapped by
+  the two byte-swap orders.
+
 - plc4net SLMP: monitoring-timer defaults to 0, as in plc4j and
   plc4go (was 16): the device waits as long as it needs, and
   request-timeout-ms bounds the wait.

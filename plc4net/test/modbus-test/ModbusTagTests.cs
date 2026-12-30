@@ -133,7 +133,6 @@ namespace org.apache.plc4net.drivers.modbus.test
         }
 
         [Theory]
-        [InlineData("holding-register:1:BOOL")]
         [InlineData("coil:1:INT")]
         [InlineData("discrete-input:1:UINT")]
         public void A_data_type_that_does_not_fit_the_area_is_rejected(string address)
