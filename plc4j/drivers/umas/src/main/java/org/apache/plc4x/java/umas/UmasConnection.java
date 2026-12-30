@@ -845,12 +845,18 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
         return CompletableFuture.supplyAsync(() -> {
             Map<String, PlcResponseCode> responseCodes = new LinkedHashMap<>();
             Map<String, List<PlcBrowseItem>> values = new LinkedHashMap<>();
+            // Every query lists the whole symbol table, so it is listed once for the request and
+            // its budget covers the request, not each query.
+            List<PlcBrowseItem> allItems = null;
             for (String queryName : browseRequest.getQueryNames()) {
                 try {
                     if (symbolTable.isEmpty()) {
                         loadDataDictionary();
                     }
-                    List<PlcBrowseItem> items = convertToBrowseItems(new ArrayList<>(symbolTable.values()));
+                    if (allItems == null) {
+                        allItems = convertToBrowseItems(new ArrayList<>(symbolTable.values()));
+                    }
+                    List<PlcBrowseItem> items = allItems;
                     if (interceptor != null) {
                         for (PlcBrowseItem item : items) {
                             interceptor.intercept(queryName, browseRequest.getQuery(queryName), item);
@@ -978,10 +984,12 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
 
     private List<PlcBrowseItem> convertToBrowseItems(List<UmasUnlocatedVariableReference> symbols) {
         List<PlcBrowseItem> items = new ArrayList<>(symbols.size());
+        // One builder for all symbols of the query, so its budget covers the whole result.
+        BrowseTreeBuilder builder = new BrowseTreeBuilder(customTypeFields, customTypeElementTypeIds, customTypeDimensions);
         for (UmasUnlocatedVariableReference symbol : symbols) {
-            items.add(new BrowseTreeBuilder(customTypeFields, customTypeElementTypeIds, customTypeDimensions)
-                .buildBrowseItem(symbol.getValue(), symbol.getDataType()));
+            items.add(builder.buildBrowseItem(symbol.getValue(), symbol.getDataType()));
         }
+        builder.logWarnings();
         return items;
     }
 
@@ -992,28 +1000,84 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
      * recursive: a type can name itself among its own fields, directly or round a longer loop, and
      * a walk that does not notice never returns. Separate from the connection so that walk can be
      * tested without one.</p>
+     *
+     * <p>A struct may also hold several members of the next struct type, level after level, so
+     * the members listed grow exponentially with the depth even though no type contains itself:
+     * eight levels of twenty members are 20^8 items from about 2 KB of dictionary. So one builder,
+     * used for all symbols of one browse query, lists members within a budget: listing a member
+     * costs {@link #COST_PER_MEMBER} plus the length of its name plus {@link #COST_PER_DIMENSION}
+     * for every array dimension it reports (an array type may declare 255), and the query lists
+     * members for at most {@link #MAX_BROWSE_COST} of that, about half a million members with
+     * short names, more than the largest projects declare. The symbols themselves are always
+     * listed. Members are listed {@link #MAX_TYPE_NESTING_DEPTH} levels deep at most. These are
+     * the bounds of plc4go's UMAS and ADS browsers.</p>
      */
     static final class BrowseTreeBuilder {
+
+        static final int MAX_TYPE_NESTING_DEPTH = 16;
+        static final int COST_PER_MEMBER = 1024;
+        static final int COST_PER_DIMENSION = 64;
+        static final int MAX_BROWSE_COST = 512 << 20;
 
         private final Map<Integer, List<UmasUDTDefinition>> customTypeFields;
         private final Map<Integer, Integer> customTypeElementTypeIds;
         private final Map<Integer, List<UmasArrayDimension>> customTypeDimensions;
+        private final int maxBrowseCost;
+
+        /** What is left of the budget, and whether members were left out because it ran out. */
+        private int left;
+        private boolean exhausted;
+        /** Whether a struct containing itself was listed without its members. */
+        private boolean selfContaining;
 
         BrowseTreeBuilder(Map<Integer, List<UmasUDTDefinition>> customTypeFields,
                           Map<Integer, Integer> customTypeElementTypeIds,
                           Map<Integer, List<UmasArrayDimension>> customTypeDimensions) {
+            this(customTypeFields, customTypeElementTypeIds, customTypeDimensions, MAX_BROWSE_COST);
+        }
+
+        /** Tests lower the budget to keep their dictionaries small. */
+        BrowseTreeBuilder(Map<Integer, List<UmasUDTDefinition>> customTypeFields,
+                          Map<Integer, Integer> customTypeElementTypeIds,
+                          Map<Integer, List<UmasArrayDimension>> customTypeDimensions,
+                          int maxBrowseCost) {
             this.customTypeFields = customTypeFields;
             this.customTypeElementTypeIds = customTypeElementTypeIds;
             this.customTypeDimensions = customTypeDimensions;
+            this.maxBrowseCost = maxBrowseCost;
+            this.left = maxBrowseCost;
         }
 
         PlcBrowseItem buildBrowseItem(String name, int dataTypeId) {
-            return buildBrowseItem(name, dataTypeId, new LinkedHashSet<>());
+            return buildBrowseItem(name, dataTypeId, 0, new LinkedHashSet<>());
+        }
+
+        /** Whether members were left out because the budget ran out. */
+        boolean isExhausted() {
+            return exhausted;
+        }
+
+        /** Whether a struct that contains itself was listed without its members. */
+        boolean foundSelfContainingType() {
+            return selfContaining;
+        }
+
+        /** Logs, once for everything this builder listed, what it left out. */
+        void logWarnings() {
+            if (exhausted) {
+                LOGGER.warn("The browse result lists only the first members: listing more would take "
+                    + "more than {} bytes", maxBrowseCost);
+            }
+            if (selfContaining) {
+                LOGGER.warn("The data dictionary has a struct which contains itself: it is listed "
+                    + "without its members where it does");
+            }
         }
 
         /**
          * Builds one browse item, and the items for whatever it contains.
          *
+         * @param depth     how many members deep this item is.
          * @param expanding the type ids already being expanded on the way to this one. The data
          *                  dictionary comes from the device, so a type can name itself among its own
          *                  fields - directly or round a longer loop - and expanding that has no end.
@@ -1021,7 +1085,7 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
          *                  appearing in two different branches is ordinary and only its appearance
          *                  inside its own expansion is a cycle.
          */
-            PlcBrowseItem buildBrowseItem(String name, int dataTypeId, Set<Integer> expanding) {
+        PlcBrowseItem buildBrowseItem(String name, int dataTypeId, int depth, Set<Integer> expanding) {
             PlcValueType plcValueType;
             List<ArrayInfo> arrayInfo = Collections.emptyList();
             Map<String, PlcBrowseItem> children = Collections.emptyMap();
@@ -1030,10 +1094,10 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             if (elementTypeId.isPresent()) {
                 plcValueType = resolveValueType(elementTypeId.get(), new LinkedHashSet<>());
                 arrayInfo = buildArrayInfo(dataTypeId);
-                children = buildStructChildren(elementTypeId.get(), expanding);
+                children = buildStructChildren(elementTypeId.get(), depth, expanding);
             } else if (customTypeFields.containsKey(dataTypeId)) {
                 plcValueType = PlcValueType.Struct;
-                children = buildStructChildren(dataTypeId, expanding);
+                children = buildStructChildren(dataTypeId, depth, expanding);
             } else {
                 plcValueType = mapToPlcValueType(dataTypeId);
             }
@@ -1077,24 +1141,38 @@ public class UmasConnection extends PollingSubscriptionConnectionBase<UmasConfig
             return result;
         }
 
-            Map<String, PlcBrowseItem> buildStructChildren(int typeId, Set<Integer> expanding) {
+        /**
+         * The members of a struct type, for an item {@code depth} members deep. A type which is not
+         * a struct has none; so has a struct whose members are already being listed further up the
+         * path, and one nested too deeply. Members beyond the budget are left out.
+         */
+        Map<String, PlcBrowseItem> buildStructChildren(int typeId, int depth, Set<Integer> expanding) {
             List<UmasUDTDefinition> fields = customTypeFields.get(typeId);
-            if (fields == null || fields.isEmpty()) {
+            if (fields == null || fields.isEmpty() || depth >= MAX_TYPE_NESTING_DEPTH) {
                 return Collections.emptyMap();
             }
             if (!expanding.add(typeId)) {
                 // This type is already being expanded further up the same path, so expanding it again
                 // would go on for as long as the stack lasted. The item stays in the browse without
                 // its children rather than the browse failing.
-                LOGGER.warn("Data dictionary type {} contains itself; listing it without its fields",
-                    typeId);
+                selfContaining = true;
                 return Collections.emptyMap();
             }
             try {
                 Map<String, PlcBrowseItem> children = new LinkedHashMap<>();
                 for (UmasUDTDefinition field : fields) {
-                    children.put(field.getValue(),
-                        buildBrowseItem(field.getValue(), field.getDataType(), expanding));
+                    String name = field.getValue();
+                    long cost = COST_PER_MEMBER + (name == null ? 0 : name.length());
+                    if (customTypeElementTypeIds.containsKey(field.getDataType())) {
+                        List<UmasArrayDimension> dims = customTypeDimensions.get(field.getDataType());
+                        cost += (long) COST_PER_DIMENSION * (dims == null ? 0 : dims.size());
+                    }
+                    if (cost > left) {
+                        exhausted = true;
+                        break;
+                    }
+                    left -= (int) cost;
+                    children.put(name, buildBrowseItem(name, field.getDataType(), depth + 1, expanding));
                 }
                 return children;
             } finally {

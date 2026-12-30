@@ -53,6 +53,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j UMAS: browsing listed every path through the struct
+  types of the data dictionary, so structs holding several
+  members of the next struct type, level after level, ran it
+  out of memory. A browse request now lists members for at
+  most 512 MiB (1 KiB plus the name per member), 16 levels
+  deep, as plc4go does, and logs a warning when it stops there.
+
 - plc4j COTP (S7): a TPKT packet declared longer than any
   TPDU, or than the TCP buffer holds, stalled the connection
   for good; it is now dropped and the packets after it are

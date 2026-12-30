@@ -113,4 +113,118 @@ class UmasBrowseTreeBuilderTest {
         assertEquals(1, item.getChildren().size());
         assertEquals(1, item.getChildren().get("inner").getChildren().size());
     }
+
+    private static int countItems(PlcBrowseItem item) {
+        int count = 1;
+        for (PlcBrowseItem child : item.getChildren().values()) {
+            count += countItems(child);
+        }
+        return count;
+    }
+
+    private static int depthOf(PlcBrowseItem item) {
+        int deepest = 0;
+        for (PlcBrowseItem child : item.getChildren().values()) {
+            deepest = Math.max(deepest, 1 + depthOf(child));
+        }
+        return deepest;
+    }
+
+    /**
+     * No type contains itself here, so the path-scoped guard never fires, yet every struct holds
+     * twenty members of the next one: listing them all would be 20^8 items.
+     */
+    @Test
+    void aStructHoldingManyMembersOfTheNextIsListedWithinTheBudget() {
+        int levels = 8;
+        int width = 20;
+        for (int level = 0; level < levels; level++) {
+            List<UmasUDTDefinition> members = new java.util.ArrayList<>();
+            int memberType = level == levels - 1 ? 0x0A : 600 + level + 1;
+            for (int i = 0; i < width; i++) {
+                members.add(field("m" + i, memberType));
+            }
+            fields.put(600 + level, members);
+        }
+        int budgetMembers = 1000;
+        BrowseTreeBuilder builder = new BrowseTreeBuilder(fields, elementTypeIds, dimensions,
+            budgetMembers * (BrowseTreeBuilder.COST_PER_MEMBER + 3));
+
+        PlcBrowseItem item = builder.buildBrowseItem("root", 600);
+
+        assertTrue(builder.isExhausted(), "the budget ran out");
+        int items = countItems(item);
+        assertTrue(items <= budgetMembers + 1, items + " items for a budget of " + budgetMembers + " members");
+        assertTrue(items > budgetMembers / 2, "the budget is used, not given up on: " + items);
+    }
+
+    @Test
+    void theBudgetCoversAllSymbolsOfAQuery() {
+        fields.put(700, List.of(field("a", 0x0A), field("b", 0x0A), field("c", 0x0A)));
+        BrowseTreeBuilder builder = new BrowseTreeBuilder(fields, elementTypeIds, dimensions,
+            4 * (BrowseTreeBuilder.COST_PER_MEMBER + 1));
+
+        PlcBrowseItem first = builder.buildBrowseItem("first", 700);
+        PlcBrowseItem second = builder.buildBrowseItem("second", 700);
+
+        assertEquals(3, first.getChildren().size());
+        assertEquals(1, second.getChildren().size(), "the second symbol gets what the first left");
+        assertTrue(builder.isExhausted());
+        PlcBrowseItem third = builder.buildBrowseItem("third", 700);
+        assertNotNull(third, "the symbols themselves are always listed");
+        assertTrue(third.getChildren().isEmpty());
+    }
+
+    @Test
+    void anArrayMemberCostsItsDimensions() {
+        // Type 801 is an array of INT with 255 dimensions; type 800 holds one member of it.
+        elementTypeIds.put(801, 0x0A);
+        List<UmasArrayDimension> dims = new java.util.ArrayList<>();
+        for (int i = 0; i < 255; i++) {
+            dims.add(new UmasArrayDimension(0L, 1L));
+        }
+        dimensions.put(801, dims);
+        fields.put(800, List.of(field("arr", 801)));
+        BrowseTreeBuilder builder = new BrowseTreeBuilder(fields, elementTypeIds, dimensions,
+            BrowseTreeBuilder.COST_PER_MEMBER + 3 + 254 * BrowseTreeBuilder.COST_PER_DIMENSION);
+
+        PlcBrowseItem item = builder.buildBrowseItem("root", 800);
+
+        assertTrue(item.getChildren().isEmpty(), "a member reporting 255 dimensions costs them");
+        assertTrue(builder.isExhausted());
+    }
+
+    @Test
+    void membersAreListedSixteenLevelsDeep() {
+        for (int level = 0; level < 20; level++) {
+            fields.put(900 + level, List.of(field("next", 900 + level + 1)));
+        }
+        fields.put(920, List.of(field("leaf", 0x0A)));
+
+        PlcBrowseItem item = builder().buildBrowseItem("root", 900);
+
+        assertEquals(BrowseTreeBuilder.MAX_TYPE_NESTING_DEPTH, depthOf(item));
+    }
+
+    @Test
+    void anOrdinaryDictionaryIsListedInFullWithoutWarnings() {
+        fields.put(1000, List.of(field("inner", 1001), field("other", 1001)));
+        fields.put(1001, List.of(field("value", 0x0A)));
+        BrowseTreeBuilder builder = builder();
+
+        assertEquals(5, countItems(builder.buildBrowseItem("root", 1000)));
+        assertTrue(!builder.isExhausted() && !builder.foundSelfContainingType());
+        builder.logWarnings();
+    }
+
+    @Test
+    void aStructContainingItselfIsReported() {
+        fields.put(1100, List.of(field("self", 1100)));
+        BrowseTreeBuilder builder = builder();
+
+        builder.buildBrowseItem("root", 1100);
+
+        assertTrue(builder.foundSelfContainingType());
+        builder.logWarnings();
+    }
 }
