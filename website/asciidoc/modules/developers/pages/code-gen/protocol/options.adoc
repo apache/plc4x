@@ -672,10 +672,10 @@ enforce ranges yet)
 | |both ignore |`big-endian` on `logix`: both drivers always speak little-endian there
 
 |KNXnet/IP |only Java |`knxproj-file-path`, `knxproj-password`: PLC4Go cannot read ETS project files (declared `not-in plc4go`)
-| |only Go |`buildingKey` (hex, the key a browse authenticates at a device with): its camel-case name is not one the
-format can declare, so `Configuration.go` reads it by hand; renaming it to `building-key` is open. `traceEnabled`, as
-in every PLC4Go driver
-| |aliases in Go |`connection-type` written as the layer's name (`TUNNEL_RAW`) or with spaces around it: kept by hand with a
+| |only Go |`building-key` (hex, the key a browse authenticates at a device with; declared `only plc4go`, `secret`;
+PLC4J browses the ETS project and reads no device). `traceEnabled`, as in every PLC4Go driver
+| |aliases in Go |`connection-type` written as the layer's name (`TUNNEL_RAW`) or with spaces around it, and
+`buildingKey`, the camel-case spelling of `building-key` (it wins when both are given, as in ADS): kept by hand with a
 deprecation warning
 | |ranges |`group-address-num-levels` (1..3), `request-timeout-ms` (from 1): PLC4Go refuses a value outside, PLC4J
 takes it (the generated Java does not enforce ranges yet)
