@@ -52,7 +52,12 @@ ${helper.fileName}
 
 /* ${helper.comment(driver.code())} */
 #define ${name}_PROTOCOL_CODE ${helper.quote(driver.code())}
+<#if driver.defaultTransport()??>
 #define ${name}_DEFAULT_TRANSPORT ${helper.quote(driver.defaultTransport())}
+<#else>
+/* No default transport: a connection string has to name one. */
+#define ${name}_DEFAULT_TRANSPORT NULL
+</#if>
 /* The default port of the default transport, 0 if it has none. */
 #define ${name}_DEFAULT_PORT ${helper.defaultPortOf(driver)?c}
 /* The default port of each transport PLC4C has for it, 0 if it has none. */

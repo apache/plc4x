@@ -120,6 +120,9 @@ public class COptionsHelper {
      * The default port of a driver's default transport, 0 when it has none.
      */
     public int defaultPortOf(Driver driver) {
+        if (driver.defaultTransport() == null) {
+            return 0;
+        }
         return driver.transportsIn(LANGUAGE).stream()
             .filter(transport -> transport.code().equals(driver.defaultTransport()))
             .findFirst().map(this::portOf).orElse(0);

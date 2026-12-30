@@ -24,6 +24,7 @@ import freemarker.template.Template;
 import freemarker.template.TemplateException;
 import freemarker.template.TemplateExceptionHandler;
 import java.util.Set;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpecs;
 import org.apache.plc4x.plugins.codegenerator.protocol.freemarker.FreemarkerLanguageOutput;
 import org.apache.plc4x.plugins.codegenerator.protocol.freemarker.FreemarkerLanguageTemplateHelper;
@@ -67,8 +68,14 @@ public class CLanguageOutput extends FreemarkerLanguageOutput {
             super.generate(outputDir, version, languageName, protocolName, outputFlavor, types, options);
             return;
         }
-        COptionsHelper helper = new COptionsHelper(
-            OptionsSpecs.load(protocolName, getClass().getClassLoader()), protocolName);
+        generateOptions(outputDir, OptionsSpecs.load(protocolName, getClass().getClassLoader()), protocolName);
+    }
+
+    /**
+     * Writes the options header of a specification (package-visible for the tests).
+     */
+    void generateOptions(File outputDir, OptionsSpec spec, String protocolName) throws GenerationException {
+        COptionsHelper helper = new COptionsHelper(spec, protocolName);
         Configuration configuration = new Configuration(Configuration.VERSION_2_3_28);
         configuration.setDefaultEncoding("UTF-8");
         configuration.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
