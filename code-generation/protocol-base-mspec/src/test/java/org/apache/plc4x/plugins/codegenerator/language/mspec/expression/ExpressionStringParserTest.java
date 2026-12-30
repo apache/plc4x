@@ -19,6 +19,7 @@
 package org.apache.plc4x.plugins.codegenerator.language.mspec.expression;
 
 import org.apache.commons.io.IOUtils;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.parser.MspecSyntaxException;
 import org.apache.plc4x.plugins.codegenerator.types.terms.*;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,7 @@ import java.util.function.Consumer;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class ExpressionStringParserTest {
 
@@ -166,5 +168,14 @@ public class ExpressionStringParserTest {
         }
     }
 
+    @Test
+    void rejectsAnExpressionWithASyntaxError() {
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(IOUtils.toInputStream("payload.lengthInBytes + ", Charset.defaultCharset())));
+        assertThat(exception.getSourceName(), is("expression"));
+        assertThat(exception.getErrors().size(), is(1));
+        assertThat(exception.getErrors().get(0).line(), is(1));
+        assertThat(exception.getErrors().get(0).column(), is(25));
+    }
 
 }

@@ -22,6 +22,7 @@ import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.tree.ParseTreeWalker;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.LazyTypeDefinitionConsumer;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.parser.SyntaxErrorCollector;
 import org.apache.plc4x.plugins.codegenerator.types.terms.Term;
 
 import java.io.IOException;
@@ -45,8 +46,13 @@ public class ExpressionStringParser {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+        ExpressionParser parser = new ExpressionParser(new CommonTokenStream(lexer));
+        SyntaxErrorCollector syntaxErrors = new SyntaxErrorCollector("expression");
+        syntaxErrors.attachTo(lexer, parser);
+        ExpressionParser.ExpressionStringContext expressionString = parser.expressionString();
+        syntaxErrors.throwIfAny();
         ExpressionStringListener listener = new ExpressionStringListener(lazyTypeDefinitionConsumer, rootTypeName);
-        new ParseTreeWalker().walk(listener, new ExpressionParser(new CommonTokenStream(lexer)).expressionString());
+        new ParseTreeWalker().walk(listener, expressionString);
         return listener.getRoot();
     }
 

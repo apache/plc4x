@@ -798,8 +798,8 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
         try {
             return parser.parse(inputStream);
         } catch (Exception e) {
-            throw new RuntimeException(String.format("Error parsing expression: '%s' at line %d column %d",
-                expressionString, expressionContext.start.getLine(), expressionContext.start.getStartIndex()), e);
+            throw new RuntimeException(String.format("%s: Error parsing expression: '%s'",
+                position(expressionContext.start), expressionString), e);
         }
     }
 
@@ -813,9 +813,8 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
             // VariableLiteral
             return (VariableLiteral) parser.parse(inputStream);
         } catch (Exception e) {
-            throw new RuntimeException(String.format("Error parsing variable literal: '%s' at line %d column %d",
-                variableLiteral, variableLiteralContext.start.getLine(),
-                variableLiteralContext.start.getStartIndex()), e);
+            throw new RuntimeException(String.format("%s: Error parsing variable literal: '%s'",
+                position(variableLiteralContext.start), variableLiteral), e);
         }
     }
 
@@ -828,9 +827,8 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
             // As this come from a ValueLiteralContext we know that it is a Literal
             return (Literal) parser.parse(inputStream);
         } catch (Exception e) {
-            throw new RuntimeException(String.format("Error parsing variable literal: '%s' at line %d column %d",
-                valueLiteralContextText, valueLiteralContext.start.getLine(),
-                valueLiteralContext.start.getStartIndex()), e);
+            throw new RuntimeException(String.format("%s: Error parsing value literal: '%s'",
+                position(valueLiteralContext.start), valueLiteralContextText), e);
         }
     }
 
@@ -980,6 +978,13 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
         } catch (Exception e) {
             throw new RuntimeException("Error parsing expression: '" + expressionString + "'", e);
         }
+    }
+
+    /**
+     * @return the position of a token as {@code file:line:column}, the column counted from 1
+     */
+    private static String position(Token token) {
+        return token.getTokenSource().getSourceName() + ":" + token.getLine() + ":" + (token.getCharPositionInLine() + 1);
     }
 
     private String getCurrentTypeName() {

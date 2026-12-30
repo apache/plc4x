@@ -530,6 +530,11 @@ Bug Fixes
   mspec marks that check shouldFail=false, but a syntax error in
   the same line made the generator drop the flag; the entry's
   attributes are now treated as absent, as plc4j already did.
+- Code generation: the mspec parser printed syntax errors to
+  stderr and generated code from whatever it could recover, so a
+  broken mspec built (and silently lost the rest of a line). It
+  now fails with every syntax error of the file, each with file,
+  line and column, also for expressions inside the mspec.
 
 ==============================================================
 Apache PLC4X 1.0.0

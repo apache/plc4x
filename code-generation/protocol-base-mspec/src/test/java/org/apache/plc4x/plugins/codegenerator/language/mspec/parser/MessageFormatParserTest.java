@@ -34,9 +34,13 @@ import org.apache.plc4x.plugins.codegenerator.types.enums.EnumValue;
 import org.apache.plc4x.plugins.codegenerator.types.references.SimpleTypeReference;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -662,6 +666,128 @@ class MessageFormatParserTest {
                                 });
                         })
                 ));
+    }
+
+    @Test
+    void rejectsAStrayClosingBracketWithItsPosition() {
+        String mspec = """
+            [type A
+                [simple uint 8 a]
+            ]
+            ]
+            [type B
+                [simple uint 8 b]
+            ]
+            """;
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(toStream(mspec), "broken.mspec", null));
+        assertThat(exception.getSourceName()).isEqualTo("broken.mspec");
+        assertThat(exception.getErrors())
+            .extracting(MspecSyntaxException.SyntaxError::line, MspecSyntaxException.SyntaxError::column)
+            .containsExactly(tuple(4, 1));
+        assertThat(exception.getMessage())
+            .contains("broken.mspec:4:1: ")
+            .contains("']'");
+    }
+
+    @Test
+    void reportsEveryErrorOfAFileAtOnce() {
+        String mspec = """
+            [type A
+                [simple uint 8 a]]
+            ]
+            [type B
+                [simple uint 8 b] ]
+            ]
+            """;
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(toStream(mspec), "two-errors.mspec", null));
+        assertThat(exception.getErrors())
+            .extracting(MspecSyntaxException.SyntaxError::line)
+            .containsExactly(3, 6);
+        assertThat(exception.getMessage())
+            .startsWith("2 syntax errors in two-errors.mspec")
+            .contains("two-errors.mspec:3:1: ")
+            .contains("two-errors.mspec:6:1: ");
+    }
+
+    @Test
+    void rejectsALexerError() {
+        String mspec = """
+            [type A
+                [simple uint 8 a] #
+            ]
+            """;
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(toStream(mspec), "lexer.mspec", null));
+        assertThat(exception.getErrors())
+            .extracting(MspecSyntaxException.SyntaxError::line, MspecSyntaxException.SyntaxError::column)
+            .containsExactly(tuple(2, 23));
+        assertThat(exception.getMessage()).contains("token recognition error");
+    }
+
+    @Test
+    void rejectsABrokenExpression() {
+        String mspec = """
+            [type A
+                [simple   uint 8 a]
+                [virtual  uint 8 b 'a + ']
+            ]
+            """;
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(toStream(mspec), "expression.mspec", null));
+        assertThat(exception.getErrors())
+            .extracting(MspecSyntaxException.SyntaxError::line, MspecSyntaxException.SyntaxError::column)
+            .containsExactly(tuple(3, 29));
+    }
+
+    @Test
+    void rejectsAnExpressionTheExpressionGrammarRejects() {
+        // The mspec grammar accepts 'a.(b)', the expression grammar does not.
+        String mspec = """
+            [type A
+                [simple   uint 8 a]
+                [virtual  uint 8 b 'a.(b)']
+            ]
+            """;
+        RuntimeException exception = assertThrows(RuntimeException.class,
+            () -> SUT.parse(toStream(mspec), "expression.mspec", null));
+        assertThat(exception)
+            .hasMessageStartingWith("expression.mspec:3:24: ")
+            .hasMessageContaining("'a.(b)'")
+            .hasRootCauseInstanceOf(MspecSyntaxException.class);
+    }
+
+    @Test
+    void namesTheSourceOfANamedStream() {
+        String mspec = "[type A [simple uint 8 a]]]";
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(new NamedInputStream(toStream(mspec), "/protocols/x/x.mspec")));
+        assertThat(exception.getMessage()).contains("/protocols/x/x.mspec:1:27: ");
+    }
+
+    @Test
+    void namesAnUnnamedSourceUnknown() {
+        String mspec = "[type A [simple uint 8 a]]]";
+        MspecSyntaxException exception = assertThrows(MspecSyntaxException.class,
+            () -> SUT.parse(toStream(mspec), null, null));
+        assertThat(exception.getMessage()).contains("<unknown>:1:27: ");
+    }
+
+    @Test
+    void parsesAValidSpecWithoutErrors() {
+        String mspec = """
+            [type A
+                [simple   uint 8 a]
+                [virtual  uint 8 b 'a + 1']
+            ]
+            """;
+        TypeContext typeContext = SUT.parse(toStream(mspec), "valid.mspec", null);
+        assertThat(typeContext.getTypeDefinitions()).containsKey("A");
+    }
+
+    private static InputStream toStream(String mspec) {
+        return new ByteArrayInputStream(mspec.getBytes(StandardCharsets.UTF_8));
     }
 
 }

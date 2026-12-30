@@ -20,6 +20,7 @@ package org.apache.plc4x.plugins.codegenerator.language.mspec.parser;
 
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.IntStream;
 import org.antlr.v4.runtime.tree.ParseTreeWalker;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.MSpecLexer;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.MSpecParser;
@@ -31,8 +32,11 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 public class MessageFormatParser {
@@ -44,10 +48,27 @@ public class MessageFormatParser {
     }
 
     public ValidatableTypeContext parse(InputStream source, TypeContext existingTypeContext) {
-        LOGGER.debug("Parsing: {}", source);
+        String sourceName = source instanceof NamedInputStream namedInputStream
+            ? namedInputStream.getName()
+            : IntStream.UNKNOWN_SOURCE_NAME;
+        return parse(source, sourceName, existingTypeContext);
+    }
+
+    /**
+     * Parses an mspec.
+     *
+     * @param source              the mspec
+     * @param sourceName          the name syntax errors are reported with (usually the file), or {@code null}
+     * @param existingTypeContext types of mspecs parsed before this one, or {@code null}
+     * @return the types of this mspec (and the existing ones)
+     * @throws MspecSyntaxException if the mspec does not match the grammar; it lists every syntax error of the source
+     */
+    public ValidatableTypeContext parse(InputStream source, String sourceName, TypeContext existingTypeContext) {
+        sourceName = Objects.requireNonNullElse(sourceName, IntStream.UNKNOWN_SOURCE_NAME);
+        LOGGER.debug("Parsing: {}", sourceName);
         MSpecLexer lexer;
         try {
-            lexer = new MSpecLexer(CharStreams.fromStream(source));
+            lexer = new MSpecLexer(CharStreams.fromReader(new InputStreamReader(source, StandardCharsets.UTF_8), sourceName));
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -73,9 +94,15 @@ public class MessageFormatParser {
         }
 
         var parser = new MSpecParser(tokenStream);
+        // ANTLR's default listeners only print syntax errors and the parser goes on with a recovered tree: collect
+        // them instead and refuse the mspec.
+        SyntaxErrorCollector syntaxErrors = new SyntaxErrorCollector(sourceName);
+        syntaxErrors.attachTo(lexer, parser);
+        MSpecParser.FileContext file = parser.file();
+        syntaxErrors.throwIfAny();
 
         ParseTreeWalker parseTreeWalker = new ParseTreeWalker();
-        parseTreeWalker.walk(listener, parser.file());
+        parseTreeWalker.walk(listener, file);
         LOGGER.info("Checking for open consumers");
         listener.typeDefinitionConsumers.forEach((key, value) -> LOGGER.warn("{} has {} open consumers", key, value.size()));
         return new ValidatableTypeContext() {

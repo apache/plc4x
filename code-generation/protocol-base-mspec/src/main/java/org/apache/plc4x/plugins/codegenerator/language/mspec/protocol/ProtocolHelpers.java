@@ -18,6 +18,7 @@
  */
 package org.apache.plc4x.plugins.codegenerator.language.mspec.protocol;
 
+import org.apache.plc4x.plugins.codegenerator.language.mspec.parser.NamedInputStream;
 import org.apache.plc4x.plugins.codegenerator.protocol.Protocol;
 import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationException;
 
@@ -52,7 +53,8 @@ public interface ProtocolHelpers extends Protocol {
         if (inputStream == null) {
             throw new GenerationException("Error loading " + mspecName + " schema for protocol '" + getName() + "' (path " + path + ")");
         }
-        return inputStream;
+        // Named, so the parser can say which file a syntax error is in
+        return new NamedInputStream(inputStream, path);
     }
 
     /**
