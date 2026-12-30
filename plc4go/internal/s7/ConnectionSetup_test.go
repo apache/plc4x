@@ -35,6 +35,7 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/transports"
 	"github.com/apache/plc4x/plc4go/spi/transports/test"
+	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
 // fakeS7Plc answers the frames the driver writes to a test transport the way a PLC does: the
@@ -99,6 +100,16 @@ func connectToFakeS7Plc(t *testing.T, driver plc4go.PlcDriver, maxAmqCaller, max
 // written frames go to interceptor.
 func connectWithInterceptor(t *testing.T, driver plc4go.PlcDriver, host string, interceptor func(*test.TransportInstance, []byte)) plc4go.PlcConnection {
 	t.Helper()
+	connection, err := connectWithOptions(t, driver, host, interceptor, nil, 10*time.Second)
+	require.NoError(t, err)
+	return connection
+}
+
+// connectWithOptions is connectWithInterceptor with connection options of its own (the controller
+// type stays pinned) and a deadline for the connect, which no deadline at all if it is 0.
+func connectWithOptions(t *testing.T, driver plc4go.PlcDriver, host string, interceptor func(*test.TransportInstance, []byte),
+	connectionOptions map[string][]string, connectTimeout time.Duration) (plc4go.PlcConnection, error) {
+	t.Helper()
 	_options := []options.WithOption{options.WithCustomLogger(zerolog.Nop())}
 	transport := test.NewTransport(_options...)
 	transportInstance := test.NewTransportInstance(transport, _options...)
@@ -106,15 +117,43 @@ func connectWithInterceptor(t *testing.T, driver plc4go.PlcDriver, host string, 
 	transportUrl := url.URL{Scheme: "test", Host: host}
 	require.NoError(t, transport.AddPreregisteredInstances(transportUrl, transportInstance))
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	connection, err := driver.GetConnection(ctx, transportUrl,
-		map[string]transports.Transport{"test": transport},
-		// A pinned controller type skips the SZL identification probe.
-		map[string][]string{"controller-type": {"S7_1200"}})
-	require.NoError(t, err)
+	ctx := t.Context()
+	if connectTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, connectTimeout)
+		defer cancel()
+	}
+	// A pinned controller type skips the SZL identification probe.
+	allOptions := map[string][]string{"controller-type": {"S7_1200"}}
+	for name, value := range connectionOptions {
+		allOptions[name] = value
+	}
+	connection, err := driver.GetConnection(ctx, transportUrl, map[string]transports.Transport{"test": transport}, allOptions)
+	if err != nil {
+		return nil, err
+	}
 	t.Cleanup(func() { _ = connection.Close() })
-	return connection
+	return connection, nil
+}
+
+// A PLC that does not answer the COTP connection request: when the expectation timed out, its
+// error handler closed the connection from inside the codec, and closing waits for the codec's
+// handlers, that one included. The connect never returned, whatever deadline the caller had set.
+func TestConnect_aPlcThatDoesNotAnswerFailsTheConnect(t *testing.T) {
+	driver := NewDriver(options.WithCustomLogger(zerolog.Nop()))
+	connectErr := make(chan error, 1)
+	go func() {
+		_, err := connectWithOptions(t, driver, t.Name(), func(*test.TransportInstance, []byte) {}, nil, 500*time.Millisecond)
+		connectErr <- err
+	}()
+	select {
+	case err := <-connectErr:
+		// A timeout, which closeAfterSetupTimeout recognizes through the wrapping.
+		var timeoutError utils.TimeoutError
+		assert.ErrorAs(t, err, &timeoutError)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the connect did not return")
+	}
 }
 
 // The setup communication reply of a PLC that offers 0 parallel jobs (max AMQ callee 0) set the

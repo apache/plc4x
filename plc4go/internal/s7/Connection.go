@@ -193,12 +193,8 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 		cotpConnectionResult <- cotpPacketConnectionResponse
 		return nil
 	}, func(err error) error {
-		// If this is a timeout, do a check if the connection requires a reconnection
-		var timeoutError utils.TimeoutError
-		if errors.As(err, &timeoutError) {
-			c.log.Warn().Msg("Timeout during Connection establishing, closing channel...")
-			c.Close()
-		}
+		// Runs inside the codec: closing the connection from here would wait for this very
+		// handler (closeAfterSetupTimeout).
 		cotpConnectionErrorChan <- errors.Wrap(err, "got error processing request")
 		return nil
 	}); err != nil {
@@ -235,14 +231,7 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 			s7ConnectionResult <- setupCommunication
 			return nil
 		}, func(err error) error {
-			// If this is a timeout, do a check if the connection requires a reconnection
-			var timeoutError utils.TimeoutError
-			if errors.As(err, &timeoutError) {
-				c.log.Warn().Msg("Timeout during Connection establishing, closing channel...")
-				if err := c.Close(); err != nil {
-					c.log.Error().Err(err).Msg("Error during closing of connection")
-				}
-			}
+			// Runs inside the codec, see the COTP connection request above.
 			s7ConnectionErrorChan <- errors.Wrap(err, "got error processing request")
 			return nil
 		}); err != nil {
@@ -273,10 +262,26 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 			c.SetConnected(true)
 			return nil
 		case err := <-s7ConnectionErrorChan:
+			c.closeAfterSetupTimeout(err)
 			return errors.Wrap(err, "Error receiving S7 Connection Request")
 		}
 	case err := <-cotpConnectionErrorChan:
+		c.closeAfterSetupTimeout(err)
 		return errors.Wrap(err, "Error receiving of COTP Connection Request")
+	}
+}
+
+// closeAfterSetupTimeout closes the connection when the PLC did not answer the connection setup in
+// time. It runs outside the codec: the codec's error handlers cannot close it, as closing waits for
+// them to return.
+func (c *Connection) closeAfterSetupTimeout(err error) {
+	var timeoutError utils.TimeoutError
+	if !errors.As(err, &timeoutError) {
+		return
+	}
+	c.log.Warn().Msg("Timeout during Connection establishing, closing channel...")
+	if err := c.Close(); err != nil {
+		c.log.Error().Err(err).Msg("Error during closing of connection")
 	}
 }
 
