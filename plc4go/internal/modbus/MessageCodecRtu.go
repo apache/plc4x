@@ -102,7 +102,7 @@ func (m *MessageCodecRtu) classifyTransportError(err error) transports.Transport
 }
 
 func (m *MessageCodecRtu) isFatalTransportError(err error) bool {
-	if err == nil || isEOF(err) {
+	if err == nil {
 		return false
 	}
 	return m.classifyTransportError(err) == transports.TransportErrorFatal
@@ -209,12 +209,12 @@ func (m *MessageCodecRtu) Receive(ctx context.Context) (spi.Message, error) {
 	for {
 		numBytesAvail, err := ti.GetNumBytesAvailableInBuffer()
 		if err != nil && numBytesAvail < modbusRtuMinSize {
-			if isEOF(err) {
-				m.log.Debug().Msg("transport buffer exhausted while checking availability")
-				return nil, nil
+			if m.isFatalTransportError(err) {
+				m.log.Warn().Err(err).Msg("error getting buffer length")
+				return nil, m.wrapFatalTransportError(err, "error getting buffer length")
 			}
-			m.log.Warn().Err(err).Msg("error getting buffer length")
-			return nil, m.wrapFatalTransportError(err, "error getting buffer length")
+			m.log.Debug().Err(err).Msg("error getting buffer length")
+			return nil, nil
 		}
 		if numBytesAvail < modbusRtuMinSize {
 			return nil, nil
@@ -236,27 +236,27 @@ func (m *MessageCodecRtu) Receive(ctx context.Context) (spi.Message, error) {
 			}
 			continue
 		}
-		if numBytesAvail < uint32(expectedSize) {
-			if m.resyncSkippedBytes > 0 {
-				if skipped, err := m.skipOneByte(ctx, "candidate frame during resync needs %d bytes, only %d available", expectedSize, numBytesAvail); !skipped {
-					return nil, err
-				}
-				continue
+		if numBytesAvail < uint32(expectedSize) && m.resyncSkippedBytes > 0 {
+			if skipped, err := m.skipOneByte(ctx, "candidate frame during resync needs %d bytes, only %d available", expectedSize, numBytesAvail); !skipped {
+				return nil, err
+			}
+			continue
+		}
+
+		// Peek the full expected frame; when it arrived in pieces, this pulls the remaining bytes
+		// from the underlying transport.
+		frame, err := ti.PeekReadableBytes(ctx, uint32(expectedSize))
+		if err != nil {
+			if m.isFatalTransportError(err) {
+				m.log.Warn().Err(err).Msg("error peeking frame slice")
+				return nil, m.wrapFatalTransportError(err, "error peeking frame slice")
 			}
 			// Never consume a partial frame - wait for the rest to arrive.
 			m.log.Debug().
+				Err(err).
 				Uint32("num", numBytesAvail).
 				Int("packetSize", expectedSize).
 				Msg("Received fragment. Waiting for more data...")
-			return nil, nil
-		}
-
-		frame, err := ti.PeekReadableBytes(ctx, uint32(expectedSize))
-		if err != nil {
-			m.log.Warn().Err(err).Msg("error peeking frame slice")
-			if m.isFatalTransportError(err) {
-				return nil, m.wrapFatalTransportError(err, "error peeking frame slice")
-			}
 			return nil, nil
 		}
 
@@ -272,6 +272,9 @@ func (m *MessageCodecRtu) Receive(ctx context.Context) (spi.Message, error) {
 
 		if _, err := ti.Read(ctx, uint32(expectedSize)); err != nil {
 			m.log.Debug().Err(err).Msg("error consuming parsed frame")
+			if m.isFatalTransportError(err) {
+				return nil, m.wrapFatalTransportError(err, "error consuming parsed frame")
+			}
 			return nil, nil
 		}
 		m.noteResyncComplete()

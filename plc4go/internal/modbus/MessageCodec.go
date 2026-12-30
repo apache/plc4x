@@ -22,7 +22,6 @@ package modbus
 import (
 	"context"
 	"fmt"
-	"io"
 
 	"github.com/rs/zerolog"
 
@@ -77,7 +76,7 @@ func (m *MessageCodec) classifyTransportError(err error) transports.TransportErr
 }
 
 func (m *MessageCodec) isFatalTransportError(err error) bool {
-	if err == nil || isEOF(err) {
+	if err == nil {
 		return false
 	}
 	return m.classifyTransportError(err) == transports.TransportErrorFatal
@@ -89,13 +88,6 @@ func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
 	}
 	// TODO: Any additional context?
 	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
-}
-
-func isEOF(err error) (matched bool) {
-	if err == nil {
-		return false
-	}
-	return transports.ErrorIs(err, io.EOF)
 }
 
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
@@ -145,13 +137,12 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	// 2. Check buffer status
 	numBytesAvail, err := ti.GetNumBytesAvailableInBuffer()
 	if err != nil && numBytesAvail < 6 {
-		// Yield if we can't check buffer
-		if isEOF(err) {
-			m.log.Debug().Msg("transport buffer exhausted while checking availability")
-			return nil, nil
+		if m.isFatalTransportError(err) {
+			m.log.Warn().Err(err).Msg("error getting buffer length")
+			return nil, m.wrapFatalTransportError(err, "error getting buffer length")
 		}
-		m.log.Warn().Err(err).Msg("error getting buffer length")
-		return nil, m.wrapFatalTransportError(err, "error getting buffer length")
+		m.log.Debug().Err(err).Msg("error getting buffer length")
+		return nil, nil
 	}
 
 	// Need at least 6 bytes for MBAP header
@@ -199,28 +190,38 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	payloadLength := (uint32(header[4]) << 8) + uint32(header[5])
 	packetSize := payloadLength + 6
 
-	// Yield on TCP fragmentation
-	if numBytesAvail < packetSize {
+	// Peek the entire frame: when TCP delivers a frame in pieces, peeking
+	// packetSize reads the remaining bytes from the underlying transport.
+	frameSlice, err := ti.PeekReadableBytes(ctx, packetSize)
+	if err != nil {
+		if m.isFatalTransportError(err) {
+			m.log.Warn().Err(err).Msg("error peeking frame slice")
+			return nil, m.wrapFatalTransportError(err, "error peeking frame slice")
+		}
 		// Wait for more data (standard TCP fragmentation handling)
 		var peekedBytes []byte
 		if m.log.Debug().Enabled() {
 			peekedBytes, _ = ti.PeekReadableBytes(ctx, numBytesAvail)
 		}
 		m.log.Debug().
+			Err(err).
 			Stringer("dataFragment", utils.Base64Stringer(peekedBytes)).
 			Uint32("num", numBytesAvail).
 			Uint32("packetSize", packetSize).Msgf("Received fragment. Got: %d Need: %d. Waiting for more data...", numBytesAvail, packetSize)
 		return nil, nil
 	}
 
-	// Read the entire frame
-	frameSlice, err := ti.PeekReadableBytes(ctx, packetSize)
-	if err != nil {
-		m.log.Warn().Err(err).Msg("error peeking frame slice")
-		if m.isFatalTransportError(err) {
-			return nil, m.wrapFatalTransportError(err, "error peeking frame slice")
+	// Re-run consistency check once we have up to 9 bytes (function code + byte count).
+	if len(checkBytes) < 9 {
+		checkLen := min(uint32(9), packetSize)
+		if !m.checkPacketConsistency(frameSlice[:checkLen]) {
+			return m.handleDesync(ctx, "Sanity Check Failed", map[string]any{
+				"data": utils.Base64Stringer(frameSlice[:checkLen]),
+			})
 		}
-		return nil, nil
+	}
+	if avail, availErr := ti.GetNumBytesAvailableInBuffer(); availErr == nil && avail > numBytesAvail {
+		numBytesAvail = avail
 	}
 
 	// Parse the frame
@@ -256,6 +257,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 						Msg("MBAP had wrong/hardcoded length. Consumed extended frame with corrected size")
 					if _, consumeErr := ti.Read(ctx, actualSize); consumeErr != nil {
 						m.log.Debug().Err(consumeErr).Msg("error consuming extended frame")
+						if m.isFatalTransportError(consumeErr) {
+							return nil, m.wrapFatalTransportError(consumeErr, "error consuming extended frame")
+						}
 						return nil, nil
 					}
 					return extendedAdu, nil
@@ -289,6 +293,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 	// -------------------------------------------------------------------------
 	if _, consumeErr := ti.Read(ctx, packetSize); consumeErr != nil {
 		m.log.Debug().Err(consumeErr).Msg("error consuming parsed frame")
+		if m.isFatalTransportError(consumeErr) {
+			return nil, m.wrapFatalTransportError(consumeErr, "error consuming parsed frame")
+		}
 		return nil, nil
 	}
 

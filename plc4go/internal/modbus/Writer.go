@@ -22,11 +22,9 @@ package modbus
 import (
 	"context"
 	"encoding/binary"
-	"math"
 	"runtime/debug"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/rs/zerolog"
 
@@ -42,9 +40,9 @@ import (
 )
 
 type Writer struct {
-	transactionIdentifier int32
-	configuration         Configuration
-	messageCodec          spi.MessageCodec
+	transactionIdentifiers *transactionIdentifierGenerator
+	configuration          Configuration
+	messageCodec           spi.MessageCodec
 	// tm is the connection's request transaction manager. A write request is cut into one request
 	// per tag by the interceptor, which hands them all to the writer at once - so this is what
 	// keeps a multi-tag write from putting every one of them on the wire together.
@@ -58,11 +56,11 @@ type Writer struct {
 func NewWriter(configuration Configuration, messageCodec spi.MessageCodec, tm transactions.RequestTransactionManager, _options ...options.WithOption) *Writer {
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
 	return &Writer{
-		transactionIdentifier: 0,
-		configuration:         configuration,
-		messageCodec:          messageCodec,
-		tm:                    tm,
-		log:                   customLogger,
+		transactionIdentifiers: extractTransactionIdentifierGenerator(_options...),
+		configuration:          configuration,
+		messageCodec:           messageCodec,
+		tm:                     tm,
+		log:                    customLogger,
 	}
 }
 
@@ -244,17 +242,13 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 			deliver(nil, err)
 		}
 
-		// Calculate a new unit identifier
-		transactionIdentifier := atomic.AddInt32(&m.transactionIdentifier, 1)
-		if transactionIdentifier > math.MaxUint8 {
-			transactionIdentifier = 0
-			atomic.StoreInt32(&m.transactionIdentifier, 0)
-		}
+		// Calculate a new transaction identifier
+		transactionIdentifier := m.transactionIdentifiers.next()
 
 		// Assemble the finished ADU. Which one that is depends on the flavor the connection
 		// speaks - the TCP one carries the transaction identifier, the RTU one a CRC.
 		adus := m.configuration.adus()
-		requestAdu := adus.buildRequest(uint16(transactionIdentifier), modbusTag.resolveUnitId(m.configuration.unitIdentifier), pdu)
+		requestAdu := adus.buildRequest(transactionIdentifier, modbusTag.resolveUnitId(m.configuration.unitIdentifier), pdu)
 
 		// Send the ADU over the wire, once the requests ahead of it have been answered. A write
 		// request of several tags arrives here as one sub-write per tag, all of them at once

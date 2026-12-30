@@ -58,9 +58,9 @@ type Connection struct {
 	// writes and the ping - goes through it (see Requests.go).
 	tm transactions.RequestTransactionManager
 
-	// transactionIdentifier numbers the requests Ping sends; reads and writes have counters of
-	// their own in Reader and Writer.
-	transactionIdentifier atomic.Int32
+	// transactionIdentifiers numbers every Modbus TCP request (reads, writes and pings) this
+	// connection sends, matching plc4j's per-connection transactionIdentifierGenerator.
+	transactionIdentifiers transactionIdentifierGenerator
 
 	connectionId string
 	tracer       tracer.Tracer
@@ -129,16 +129,43 @@ func (c *Connection) GetMessageCodec() spi.MessageCodec {
 	return c.messageCodec
 }
 
-// nextTransactionIdentifier hands out the identifier of the next request this connection sends
-// itself. The field on the wire is 16 bits wide, and zero is left out so that it never collides
-// with an uninitialized one.
-func (c *Connection) nextTransactionIdentifier() uint16 {
-	next := c.transactionIdentifier.Add(1)
-	if next > math.MaxUint16 {
-		c.transactionIdentifier.Store(1)
-		next = 1
+// transactionIdentifierGenerator hands out 16-bit Modbus TCP transaction identifiers (1..0xFFFF,
+// wrapping back to 1 so zero is never sent), shared across all reads, writes and pings of one
+// connection.
+type transactionIdentifierGenerator struct {
+	counter atomic.Uint32
+}
+
+func (g *transactionIdentifierGenerator) next() uint16 {
+	for {
+		current := g.counter.Load()
+		next := current + 1
+		if next > math.MaxUint16 {
+			next = 1
+		}
+		if g.counter.CompareAndSwap(current, next) {
+			return uint16(next)
+		}
 	}
-	return uint16(next)
+}
+
+type withTransactionIdentifierGenerator struct {
+	options.Option
+	generator *transactionIdentifierGenerator
+}
+
+func extractTransactionIdentifierGenerator(_options ...options.WithOption) *transactionIdentifierGenerator {
+	for _, option := range _options {
+		if opt, ok := option.(withTransactionIdentifierGenerator); ok && opt.generator != nil {
+			return opt.generator
+		}
+	}
+	return &transactionIdentifierGenerator{}
+}
+
+// nextTransactionIdentifier hands out the identifier of the next request this connection sends.
+func (c *Connection) nextTransactionIdentifier() uint16 {
+	return c.transactionIdentifiers.next()
 }
 
 // Ping checks whether the device is still there by reading the configured ping-address, the way
@@ -255,7 +282,10 @@ func (c *Connection) ReadRequestBuilder() apiModel.PlcReadRequestBuilder {
 				c.configuration,
 				c.messageCodec,
 				c.tm,
-				append(c._options, options.WithCustomLogger(c.log))...,
+				append(c._options,
+					options.WithCustomLogger(c.log),
+					withTransactionIdentifierGenerator{generator: &c.transactionIdentifiers},
+				)...,
 			),
 		),
 		tagHandler,
@@ -271,7 +301,10 @@ func (c *Connection) WriteRequestBuilder() apiModel.PlcWriteRequestBuilder {
 			c.configuration,
 			c.messageCodec,
 			c.tm,
-			append(c._options, options.WithCustomLogger(c.log))...,
+			append(c._options,
+				options.WithCustomLogger(c.log),
+				withTransactionIdentifierGenerator{generator: &c.transactionIdentifiers},
+			)...,
 		),
 		c.writeRequestInterceptor,
 	)

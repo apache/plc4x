@@ -207,8 +207,14 @@ func TestMessageCodecRtu_ReceiveWaitsForTheRestOfAFrame(t *testing.T) {
 	frame := rtuFrame(t, 1, pdu)
 	require.Len(t, frame, 9)
 	transportInstance.FillReadBuffer(frame[:6])
+	// Move the first piece into the test transport's buffer before running the short-timed Receive below.
+	_, err := transportInstance.PeekReadableBytes(testutils.TestContext(t), 6)
+	require.NoError(t, err)
 
-	message, err := codec.Receive(testutils.TestContext(t))
+	// The rest of the frame has not arrived yet, so the codec tries to read it until the context ends.
+	ctx, cancel := context.WithTimeout(testutils.TestContext(t), 50*time.Millisecond)
+	defer cancel()
+	message, err := codec.Receive(ctx)
 	require.NoError(t, err)
 	assert.Nil(t, message)
 	available, err := transportInstance.GetNumBytesAvailableInBuffer()
@@ -216,10 +222,6 @@ func TestMessageCodecRtu_ReceiveWaitsForTheRestOfAFrame(t *testing.T) {
 	assert.EqualValues(t, 6, available, "a partial frame must not be consumed")
 
 	transportInstance.FillReadBuffer(frame[6:])
-	// The test transport only moves bytes from its channel into its buffer once somebody asks for
-	// more than it holds; the real ones fill themselves in GetNumBytesAvailableInBuffer.
-	_, err = transportInstance.PeekReadableBytes(testutils.TestContext(t), uint32(len(frame)))
-	require.NoError(t, err)
 
 	message, err = codec.Receive(testutils.TestContext(t))
 	require.NoError(t, err)
@@ -316,8 +318,12 @@ func TestMessageCodecRtu_ReceiveWaitsOutAnOversizedCandidateAtACleanPosition(t *
 	codec, transportInstance := newTestRtuCodec(t)
 	// address 1, function code 3 (read holding registers), byte count 250 - a 255 byte frame.
 	transportInstance.FillReadBuffer([]byte{0x01, 0x03, 0xFA, 0x00})
+	_, err := transportInstance.PeekReadableBytes(testutils.TestContext(t), 4)
+	require.NoError(t, err)
 
-	message, err := codec.Receive(testutils.TestContext(t))
+	ctx, cancel := context.WithTimeout(testutils.TestContext(t), 50*time.Millisecond)
+	defer cancel()
+	message, err := codec.Receive(ctx)
 
 	require.NoError(t, err)
 	assert.Nil(t, message)

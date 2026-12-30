@@ -21,10 +21,8 @@ package modbus
 
 import (
 	"context"
-	"math"
 	"runtime/debug"
 	"sync"
-	"sync/atomic"
 
 	"github.com/rs/zerolog"
 
@@ -41,9 +39,9 @@ import (
 )
 
 type Reader struct {
-	transactionIdentifier int32
-	configuration         Configuration
-	messageCodec          spi.MessageCodec
+	transactionIdentifiers *transactionIdentifierGenerator
+	configuration          Configuration
+	messageCodec           spi.MessageCodec
 	// tm is the connection's request transaction manager, which the blocks go out through so that
 	// they queue behind the connection's writes and ping rather than overtaking them.
 	tm transactions.RequestTransactionManager
@@ -58,12 +56,12 @@ func NewReader(configuration Configuration, messageCodec spi.MessageCodec, tm tr
 	passLoggerToModel, _ := options.ExtractPassLoggerToModel(_options...)
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
 	return &Reader{
-		transactionIdentifier: 0,
-		configuration:         configuration,
-		messageCodec:          messageCodec,
-		tm:                    tm,
-		passLogToModel:        passLoggerToModel,
-		log:                   customLogger,
+		transactionIdentifiers: extractTransactionIdentifierGenerator(_options...),
+		configuration:          configuration,
+		messageCodec:           messageCodec,
+		tm:                     tm,
+		passLogToModel:         passLoggerToModel,
+		log:                    customLogger,
 	}
 }
 
@@ -273,12 +271,8 @@ func (m *Reader) readBlock(ctx context.Context, block readBlock) blockOutcome {
 	}
 
 	// Calculate a new transaction identifier
-	transactionIdentifier := atomic.AddInt32(&m.transactionIdentifier, 1)
-	if transactionIdentifier > math.MaxUint8 {
-		transactionIdentifier = 1
-		atomic.StoreInt32(&m.transactionIdentifier, 1)
-	}
-	m.log.Debug().Int32("transactionIdentifier", transactionIdentifier).Msg("Calculated transaction identifier")
+	transactionIdentifier := m.transactionIdentifiers.next()
+	m.log.Debug().Uint16("transactionIdentifier", transactionIdentifier).Msg("Calculated transaction identifier")
 
 	// Assemble the finished ADU. Which one that is depends on the flavor the connection
 	// speaks - the TCP one carries the transaction identifier, the RTU one a CRC.
@@ -289,7 +283,7 @@ func (m *Reader) readBlock(ctx context.Context, block readBlock) blockOutcome {
 		// Every tag of the block named this unit; a block read reaches exactly one device.
 		unitIdentifier = *block.unitId
 	}
-	requestAdu := adus.buildRequest(uint16(transactionIdentifier), unitIdentifier, pdu)
+	requestAdu := adus.buildRequest(transactionIdentifier, unitIdentifier, pdu)
 
 	// A request that nobody answers must not wait forever; the codec derives the lifetime of the
 	// expectation it registers from the deadline of the context it is handed. Cancelling once the

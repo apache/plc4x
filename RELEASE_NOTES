@@ -482,6 +482,12 @@ Bug Fixes
 - plc4go transports: the TCP transport applies tcp.connect-timeout-ms
   when dialling, and the UDP transport bounds reads without a
   context deadline by a one-second poll timeout.
+- plc4go Modbus: TCP, RTU and ASCII codecs deliver frames split
+  across multiple reads, and stop and fail pending requests when
+  the peer closes the connection.
+- plc4go Modbus: reads, writes and pings share one per-connection
+  16-bit transaction identifier counter, so late responses no
+  longer match a later request.
 
 - plc4j Firmata: the driver advertises port 3030 as the default
   port of its tcp transport (defaultPorts), the port it connects

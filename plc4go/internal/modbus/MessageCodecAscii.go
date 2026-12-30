@@ -114,7 +114,7 @@ func (m *MessageCodecAscii) classifyTransportError(err error) transports.Transpo
 }
 
 func (m *MessageCodecAscii) isFatalTransportError(err error) bool {
-	if err == nil || isEOF(err) {
+	if err == nil {
 		return false
 	}
 	return m.classifyTransportError(err) == transports.TransportErrorFatal
@@ -225,12 +225,12 @@ func (m *MessageCodecAscii) Receive(ctx context.Context) (spi.Message, error) {
 	for {
 		numBytesAvail, err := ti.GetNumBytesAvailableInBuffer()
 		if err != nil && numBytesAvail < modbusAsciiMinSize {
-			if isEOF(err) {
-				m.log.Debug().Msg("transport buffer exhausted while checking availability")
-				return nil, nil
+			if m.isFatalTransportError(err) {
+				m.log.Warn().Err(err).Msg("error getting buffer length")
+				return nil, m.wrapFatalTransportError(err, "error getting buffer length")
 			}
-			m.log.Warn().Err(err).Msg("error getting buffer length")
-			return nil, m.wrapFatalTransportError(err, "error getting buffer length")
+			m.log.Debug().Err(err).Msg("error getting buffer length")
+			return nil, nil
 		}
 		if numBytesAvail < modbusAsciiMinSize {
 			return nil, nil
@@ -267,11 +267,30 @@ func (m *MessageCodecAscii) Receive(ctx context.Context) (spi.Message, error) {
 				}
 				continue
 			}
-			// Never consume a partial frame - wait for the terminator to arrive.
-			m.log.Debug().
-				Uint32("num", numBytesAvail).
-				Msg("Received fragment. Waiting for more data...")
-			return nil, nil
+			// Ask the transport for more bytes so a frame split across multiple reads can complete.
+			if _, err := ti.PeekReadableBytes(ctx, numBytesAvail+1); err != nil {
+				if m.isFatalTransportError(err) {
+					m.log.Warn().Err(err).Msg("error peeking frame continuation")
+					return nil, m.wrapFatalTransportError(err, "error peeking frame continuation")
+				}
+				// Never consume a partial frame - wait for the terminator to arrive.
+				m.log.Debug().
+					Err(err).
+					Uint32("num", numBytesAvail).
+					Msg("Received fragment. Waiting for more data...")
+				return nil, nil
+			}
+			nextAvail, err := ti.GetNumBytesAvailableInBuffer()
+			if err != nil {
+				if m.isFatalTransportError(err) {
+					return nil, m.wrapFatalTransportError(err, "error getting buffer length")
+				}
+				return nil, nil
+			}
+			if nextAvail <= numBytesAvail {
+				return nil, nil
+			}
+			continue
 		}
 		frameSize := uint32(end + 2)
 
@@ -295,6 +314,9 @@ func (m *MessageCodecAscii) Receive(ctx context.Context) (spi.Message, error) {
 
 		if _, err := ti.Read(ctx, frameSize); err != nil {
 			m.log.Debug().Err(err).Msg("error consuming parsed frame")
+			if m.isFatalTransportError(err) {
+				return nil, m.wrapFatalTransportError(err, "error consuming parsed frame")
+			}
 			return nil, nil
 		}
 		m.noteResyncComplete()

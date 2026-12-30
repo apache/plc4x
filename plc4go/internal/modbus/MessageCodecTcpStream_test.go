@@ -73,7 +73,6 @@ func connectLoopbackTcp(t *testing.T) (*tcp.TransportInstance, net.Conn) {
 // for good instead: the buffered reader only reads the socket when it holds fewer bytes than asked
 // for, and the codec never asks for more than it already holds. Every request after it times out.
 func TestMessageCodecs_deliverAFrameThatArrivesInTwoPieces(t *testing.T) {
-	t.Skip("fails until the fix lands: a frame that arrives in two pieces is never read beyond the first piece")
 	pdu := readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0x00, 0x2A, 0x00, 0x2B})
 	tcpFrame, err := readWriteModel.NewModbusTcpADU(7, 1, pdu).Serialize()
 	require.NoError(t, err)

@@ -39,7 +39,6 @@ import (
 // then answered the next read: the next read returned the value of the address the first one asked
 // for, as a good value.
 func TestConnection_readsGoOutWithTheirOwnTransactionIdentifier(t *testing.T) {
-	t.Skip("fails until the fix lands: every read request of a connection goes out with transaction identifier 1")
 	codec := newCaptureCodec(nil)
 	connection := testConnection(DefaultConfiguration(), codec)
 
@@ -89,4 +88,56 @@ func TestConnection_readsGoOutWithTheirOwnTransactionIdentifier(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the second read did not end")
 	}
+}
+
+// Reads, writes and pings on one connection share a single transaction identifier counter so none
+// of them collides with an earlier request of another kind, and a response carrying another
+// request's identifier is rejected.
+func TestConnection_readsWritesAndPingsShareOneTransactionIdentifierCounter(t *testing.T) {
+	codec := newCaptureCodec(nil)
+	connection := testConnection(DefaultConfiguration(), codec)
+
+	// 1. Read
+	readReq, err := connection.ReadRequestBuilder().AddTagAddress("v", "holding-register:1:UINT").Build()
+	require.NoError(t, err)
+	readResults := readReq.Execute(testutils.TestContext(t))
+	readHandlers := <-codec.handlers
+	readAdu := readHandlers.message.(readWriteModel.ModbusTcpADU)
+	require.NoError(t, readHandlers.handleMessage(readWriteModel.NewModbusTcpADU(
+		readAdu.GetTransactionIdentifier(), readAdu.GetUnitIdentifier(),
+		readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0x00, 0x01}))))
+	require.NoError(t, (<-readResults).GetErr())
+
+	// 2. Write
+	writeReq, err := connection.WriteRequestBuilder().AddTagAddress("v", "holding-register:1:UINT", uint16(5)).Build()
+	require.NoError(t, err)
+	writeResults := writeReq.Execute(testutils.TestContext(t))
+	writeHandlers := <-codec.handlers
+	writeAdu := writeHandlers.message.(readWriteModel.ModbusTcpADU)
+	assert.False(t, writeHandlers.acceptsMessage(readWriteModel.NewModbusTcpADU(
+		readAdu.GetTransactionIdentifier(), writeAdu.GetUnitIdentifier(),
+		readWriteModel.NewModbusPDUWriteSingleRegisterResponse(0, 5))),
+		"write must reject a response with the read's transaction identifier")
+	require.NoError(t, writeHandlers.handleMessage(readWriteModel.NewModbusTcpADU(
+		writeAdu.GetTransactionIdentifier(), writeAdu.GetUnitIdentifier(),
+		readWriteModel.NewModbusPDUWriteSingleRegisterResponse(0, 5))))
+	require.NoError(t, (<-writeResults).GetErr())
+
+	// 3. Ping
+	pingDone := make(chan error, 1)
+	go func() { pingDone <- connection.Ping(testutils.TestContext(t)) }()
+	pingHandlers := <-codec.handlers
+	pingAdu := pingHandlers.message.(readWriteModel.ModbusTcpADU)
+	assert.False(t, pingHandlers.acceptsMessage(readWriteModel.NewModbusTcpADU(
+		writeAdu.GetTransactionIdentifier(), pingAdu.GetUnitIdentifier(),
+		readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0x00, 0x00}))),
+		"ping must reject a response with the write's transaction identifier")
+	require.NoError(t, pingHandlers.handleMessage(readWriteModel.NewModbusTcpADU(
+		pingAdu.GetTransactionIdentifier(), pingAdu.GetUnitIdentifier(),
+		readWriteModel.NewModbusPDUReadHoldingRegistersResponse([]byte{0x00, 0x00}))))
+	require.NoError(t, <-pingDone)
+
+	assert.Equal(t, uint16(1), readAdu.GetTransactionIdentifier())
+	assert.Equal(t, uint16(2), writeAdu.GetTransactionIdentifier())
+	assert.Equal(t, uint16(3), pingAdu.GetTransactionIdentifier())
 }

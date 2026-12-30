@@ -36,7 +36,6 @@ import (
 // verified response. Here address 1, read holding registers, one register of 0x00FA: the bytes sum
 // to 0x100.
 func TestMessageCodecAscii_ReceiveRejectsAFrameWithoutItsLrc(t *testing.T) {
-	t.Skip("fails until the fix lands: a checksum field at the end of the data reads as zero and passes for a zero checksum")
 	codec, transportInstance := newTestAsciiCodec(t)
 	transportInstance.FillReadBuffer([]byte(":01030200FA\r\n"))
 

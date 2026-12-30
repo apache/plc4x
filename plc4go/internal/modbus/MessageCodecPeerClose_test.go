@@ -38,7 +38,6 @@ import (
 // connection connected, while the waiting request ran into its full timeout and every later one
 // was sent into the closed socket.
 func TestMessageCodec_peerClosingTheConnectionFailsTheWaitingRequest(t *testing.T) {
-	t.Skip("fails until the fix lands: the end of the stream from the device is taken for not enough data yet")
 	transportInstance, peer := connectLoopbackTcp(t)
 	codec := NewMessageCodec(transportInstance, options.WithCustomLogger(zerolog.Nop()))
 	require.NoError(t, codec.Connect(t.Context()))
