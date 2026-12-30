@@ -222,7 +222,9 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 	connectCtx, cancel := context.WithTimeout(ctx, c.connectTimeout)
 	defer cancel()
 	if err := c.channel.onConnect(connectCtx, c); err != nil {
-		if connectCtx.Err() != nil {
+		// Without awaitSetupComplete (driver tests) the connection is handed out before the setup
+		// ends, and a test peer need not answer every step: a slow setup must not take the codec away.
+		if connectCtx.Err() != nil && c.driverContext.awaitSetupComplete {
 			// The setup is still running: stop it.
 			if disconnectErr := c.messageCodec.Disconnect(); disconnectErr != nil {
 				c.log.Debug().Err(disconnectErr).Msg("Error disconnecting message codec after the connect timed out")
@@ -240,10 +242,13 @@ func (c *Connection) setupConnection(ctx context.Context) error {
 
 func (c *Connection) fireConnectionError(err error, ch chan<- error) {
 	c.log.Trace().Err(err).Msg("fire connection error")
-	if c.driverContext.awaitSetupComplete {
-		ch <- errors.Wrap(err, "Error during connection")
-	} else {
+	if !c.driverContext.awaitSetupComplete {
 		c.log.Error().Err(err).Msg("awaitSetupComplete set to false and we got a error during connect")
+	}
+	// The setup waits for this in both modes; only the first result is taken.
+	select {
+	case ch <- errors.Wrap(err, "Error during connection"):
+	default:
 	}
 	if err := c.messageCodec.Disconnect(); err != nil {
 		c.log.Debug().Err(err).Msg("Error disconnecting message codec on connection error")
@@ -257,10 +262,13 @@ func (c *Connection) fireConnectionError(err error, ch chan<- error) {
 
 func (c *Connection) fireConnected(ch chan<- struct{}) {
 	c.log.Trace().Msg("fire connected")
-	if c.driverContext.awaitSetupComplete {
-		ch <- struct{}{}
-	} else {
+	if !c.driverContext.awaitSetupComplete {
 		c.log.Info().Msg("Successfully connected")
+	}
+	// The setup waits for this in both modes; only the first result is taken.
+	select {
+	case ch <- struct{}{}:
+	default:
 	}
 	c.SetConnected(true)
 	select {

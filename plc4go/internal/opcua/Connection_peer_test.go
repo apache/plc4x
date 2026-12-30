@@ -523,3 +523,26 @@ func TestConnection_close_withAPeer(t *testing.T) {
 	assert.False(t, connection.channel.keepAliveIndicator.Load(), "the keepalive has ended")
 	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession", "CloseSession", "CloseSecureChannel"}, peer.saw())
 }
+
+// Without awaitSetupComplete (as the driver test runner connects) the connect returns at once and
+// the setup goes on; once it is done the connection stays up. The setup used to wait for a result
+// it is not given in that mode, ran into the connect timeout and then stopped the codec.
+func TestConnection_connect_withoutAwaitingTheSetup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	connection, peer, _ := newPeerConnection(t, newOpcuaPeer(t))
+	connection.driverContext.awaitSetupComplete = false
+	connection.connectTimeout = 300 * time.Millisecond
+
+	require.NoError(t, connection.Connect(ctx))
+	require.Eventually(t, func() bool { return len(peer.saw()) == 4 }, 3*time.Second, 10*time.Millisecond, "the setup runs: %v", peer.saw())
+	time.Sleep(2 * connection.connectTimeout)
+	assert.True(t, connection.messageCodec.IsRunning(), "the codec runs after the connect timeout")
+
+	peer.lock.Lock()
+	peer.values["Int32"] = readWriteModel.NewVariantInt32(false, false, nil, nil, nil, []int32{7})
+	peer.lock.Unlock()
+	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
+	assert.Equal(t, int32(7), response.GetValue("int32").GetInt32())
+	require.NoError(t, connection.Close())
+}
