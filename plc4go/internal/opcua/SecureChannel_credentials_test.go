@@ -263,3 +263,36 @@ func TestSecureChannel_activateSession_failsWithoutAMatchingTokenPolicy(t *testi
 	assert.Contains(t, connectErr.Error(), "no endpoint with a matching user token policy")
 	assert.Empty(t, written)
 }
+
+// The key of the certificate a password is encrypted to is one the security policies take: 2048
+// to 4096 bits (OPC UA Part 7). On a channel with security policy None that certificate is the one
+// of the CreateSession response, which the server picks; the time to encrypt to an RSA key grows
+// with the square of its size, and a message of the maximum size holds a key of millions of bits.
+// A larger key is refused before anything is encrypted to it.
+func TestSecureChannel_getIdentityToken_refusesAServerKeyLargerThan4096Bits(t *testing.T) {
+	t.Skip("fails until the fix lands: the password is encrypted to a server key of any size")
+	signer, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	// Only the public key goes into the certificate: an odd modulus of 16384 bits is enough.
+	modulus, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 16384))
+	require.NoError(t, err)
+	modulus.SetBit(modulus, 16383, 1)
+	modulus.SetBit(modulus, 0, 1)
+	large := &rsa.PublicKey{N: modulus, E: 65537}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "any server"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, large, signer)
+	require.NoError(t, err)
+	certificate, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	channel := newCredentialsTestChannel(zerolog.Nop(), passwordConfiguration(true), certificate)
+
+	token, err := channel.getIdentityToken(readWriteModel.UserTokenType_userTokenTypeUserName, new("username"), basic256Sha256Uri)
+
+	require.Error(t, err)
+	assert.Nil(t, token)
+}
