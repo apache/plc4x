@@ -525,6 +525,11 @@ Bug Fixes
   process with "concurrent map iteration and map write". The
   consumers are now guarded by a lock, and called without it, so
   a consumer may still (un)register consumers when it is called.
+- plc4go ADS: a symbol or data type table entry whose attribute
+  value lacked its terminator failed to parse as a whole. The
+  mspec marks that check shouldFail=false, but a syntax error in
+  the same line made the generator drop the flag; the entry's
+  attributes are now treated as absent, as plc4j already did.
 
 ==============================================================
 Apache PLC4X 1.0.0

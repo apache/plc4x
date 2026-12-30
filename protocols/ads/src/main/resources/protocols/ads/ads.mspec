@@ -1066,7 +1066,7 @@
     [simple        vstring 'valueLength * 8' value                                                                     ]
     // This is an evil hack allowing us to parse dataypte tables containg TcLinkTo elements.
     [implicit      uint 8                    valueTerminator '0x00'                                                    ]
-    [validation    'valueTerminator == 0x00' 'unexpected char instead of terminator' shouldFail=false                  ]
+    [validation    'valueTerminator == 0x00' "unexpected char instead of terminator" shouldFail=false                  ]
 ]
 
 [type AdsExtendedInfos(AdsDatatypeId dataType)

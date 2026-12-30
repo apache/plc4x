@@ -89,7 +89,7 @@ public class AdsAttributeEntry implements Message {
 
     // Validation Field
     if(!((valueTerminator) == (0x00))) {
-      throw new ParseAssertException("Unknown validation error.");
+      throw new ParseAssertException("unexpected char instead of terminator");
     }
 
     readBuffer.popContext();

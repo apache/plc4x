@@ -289,7 +289,7 @@ func (m *_AdsAttributeEntry) parse(ctx context.Context, readBuffer utils.ReadBuf
 
 	// Validation
 	if !(bool((valueTerminator) == (0x00))) {
-		return nil, errors.WithStack(utils.ParseValidationError{Message: "Validation failed"})
+		return nil, errors.WithStack(utils.ParseAssertError{Message: "unexpected char instead of terminator"})
 	}
 
 	if closeErr := readBuffer.CloseContext("AdsAttributeEntry"); closeErr != nil {
