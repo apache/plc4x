@@ -72,7 +72,7 @@ var DeviceGroupValues = []DeviceGroup{
 type S7Options struct {
 	// PduSize is pdu-size.
 	// Maximum size of an S7 data-packet sent to and received from the remote PLC.
-	// plc4go: derives the COTP TPDU size from it (the smallest of 128 to 8192 bytes that holds it) and asks the PLC for that TPDU size minus 16 bytes; plc4j asks for this size and takes the TPDU size from cotp.tpdu-size.
+	// plc4go: above 8192 bytes plc4go finds no COTP TPDU size: it sends TPDU size code 0 and asks the PLC for 65520 bytes, where plc4j asks for TPDU 8192 and 8176 bytes; up to 8192 both ask for the smallest TPDU of 128 to 8192 bytes that holds it and for that TPDU size minus 16 bytes. plc4j has cotp.tpdu-size to set the TPDU size, and then asks for this size as it is.
 	PduSize uint16
 
 	// MaxAmqCaller is max-amq-caller.

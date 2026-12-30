@@ -629,8 +629,9 @@ change-of-state subscription every 1000 ms without an option, PLC4Go has no Modb
 
 |S7 |only Java |`ha-heartbeat-interval-ms`, `ha-failover-timeout-ms` (no S7-H in Go; declared `not-in plc4go`).
 Go read neither device group nor `read-timeout-ms` before `s7.options`; it reads all three now
-| |behaves differently |`pdu-size`: Go derives the COTP TPDU size from it and asks for that size minus 16 bytes
-(declared `in plc4go`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
+| |behaves differently |`pdu-size`: both derive the COTP TPDU size from it (the smallest of 128 to 8192 bytes that
+holds it) and ask for that size minus 16 bytes; above 8192 Go finds no TPDU size and Java takes 8192, and an
+explicit `cotp.tpdu-size` (Java only) keeps `pdu-size` as it is (declared `in plc4go`); the default transport is `cotp` in Java and `tcp` in Go (declared `in plc4go
 default-transport`); ranges (`pdu-size` and the `max-amq-*` above 65535, `read-timeout-ms=0`) are refused by Go
 only, as for Modbus
 | |scope |`cotp.local-rack` and the other `cotp.*` options: a transport option in Java, a driver option in Go, same
