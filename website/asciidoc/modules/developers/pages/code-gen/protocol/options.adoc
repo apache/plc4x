@@ -720,8 +720,9 @@ not set the PCI up (declared `not-in plc4j`). `traceEnabled`, as in every PLC4Go
 the option says how the PCI was set up and a PCI out of reset sends none (declared `in plc4j default 'false'`)
 | |aliases in Go |the field names PLC4Go read before (`Srchk`, `MonitoredApplication1`, ...; a one-word name in
 any case, `srchk`, `SRCHK`), values `1`/`t`/`0`/`f` and other spellings `strconv.ParseBool` took for the booleans, and
-application numbers in hex (`0x38`) or octal: kept by hand with a deprecation warning, the old name winning when
-both are given
+application numbers in hex (`0x38`) or octal: kept by hand with a deprecation warning. When both are given, what
+won before wins: the old name over a new one PLC4Go did not read (`LocalSal` over `local-sal`), any other case of a
+name over the field's own spelling (`monitor`, `MONITOR` over `Monitor`)
 | |aligned |PLC4J accepted `srchk` and parsed without checksums whatever it said; it reads it now
 
 |BACnet/IP |only Java |`ede-file-path`, `ede-directory-path`: PLC4Go has no EDE support (declared `not-in plc4go`)

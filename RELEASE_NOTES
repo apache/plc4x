@@ -418,8 +418,11 @@ Incompatible changes
   monitored-application-1 and monitored-application-2. The old
   names (Srchk, LocalSal, XonXoff, MonitoredApplication1, ..., and
   any case of the one-word ones) still work, log a deprecation
-  warning and will be removed; when both are given, the old name
-  wins. So do the old values: a boolean written 1, t, 0 or f, and
+  warning and will be removed; when both are given, what won before
+  wins: the old name over a new one it did not read (LocalSal over
+  local-sal), a one-word name or another spelling in any case over
+  the field's own (monitor and MONITOR over Monitor). So do the old
+  values: a boolean written 1, t, 0 or f, and
   an application written in hex (0x38) or octal (070), which the
   specification writes as a decimal number (56). srchk and
   traceEnabled are no longer reported as unknown options (srchk

@@ -224,7 +224,11 @@ func TestParseFromOptions_legacySpellings(t *testing.T) {
 		"application in hex":       {map[string][]string{"monitored-application-2": {"0x38"}}, func(c *Configuration) { c.MonitoredApplication2 = 0x38 }, "56"},
 		"application in octal":     {map[string][]string{"monitored-application-2": {"070"}}, func(c *Configuration) { c.MonitoredApplication2 = 0o70 }, "56"},
 		"old name and old value":   {map[string][]string{"Smart": {"0"}}, func(c *Configuration) { c.Smart = false }, "false"},
-		"old name wins over new":   {map[string][]string{"Monitor": {"false"}, "monitor": {"true"}}, func(c *Configuration) { c.Monitor = false }, "monitor"},
+		"old name wins over new":   {map[string][]string{"LocalSal": {"false"}, "local-sal": {"true"}}, func(c *Configuration) { c.LocalSal = false }, "local-sal"},
+		// The driver title-cased every name over the field's own spelling, so monitor won over Monitor, and
+		// so did MONITOR.
+		"one-word name wins over the field's": {map[string][]string{"Monitor": {"false"}, "monitor": {"true"}}, func(c *Configuration) { c.Monitor = true }, "monitor"},
+		"title-cased wins over the field's":   {map[string][]string{"Smart": {"true"}, "SMART": {"false"}}, func(c *Configuration) { c.Smart = false }, "smart"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var logged bytes.Buffer

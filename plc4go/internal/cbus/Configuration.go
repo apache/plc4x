@@ -52,7 +52,10 @@ type Configuration struct {
 // declared name: the fields of Configuration, matched as written or title-cased (so srchk, Srchk and SRCHK
 // were all read, but LocalSal only as written). plc4j never read them, and the options specification has
 // no aliases, so they are kept here: a connection string that uses one still means what it meant, with a
-// warning that names the declared spelling. When both spellings are given, the old one wins, as the old
+// warning that names the declared spelling. When both spellings are given, what won before still wins:
+// the driver title-cased every name over the field's own spelling, so a one-word declared name (monitor)
+// wins over the field's spelling (Monitor), and any other title-cased spelling (MONITOR, Localsal is none)
+// wins over it too; a declared name the driver did not read (local-sal) loses to the old one, as the old
 // spellings of the ads driver do.
 var legacyOptionNames = map[string]string{
 	"srchk":                   "Srchk",
@@ -134,15 +137,18 @@ func withLegacySpellings(log zerolog.Logger, options map[string][]string) map[st
 				legacyKeys = append(legacyKeys, key)
 			}
 		}
-		// The field's own spelling first, then the others in order, so the choice does not depend on the
-		// order of a map.
+		// The title-cased spellings first, in order, and the field's own last: the driver copied every
+		// title-cased spelling over the field's own. Sorted, so the choice does not depend on the order of
+		// a map.
 		sort.Slice(legacyKeys, func(i, j int) bool {
 			if (legacyKeys[i] == legacyName) != (legacyKeys[j] == legacyName) {
-				return legacyKeys[i] == legacyName
+				return legacyKeys[j] == legacyName
 			}
 			return legacyKeys[i] < legacyKeys[j]
 		})
-		taken := false
+		// A one-word declared name (srchk) was itself one of those spellings, so it wins over the others.
+		declaredValues := options[declaredName]
+		taken := caser.String(declaredName) == legacyName && len(declaredValues) > 0 && declaredValues[0] != ""
 		for _, key := range legacyKeys {
 			values := options[key]
 			delete(result, key)
