@@ -112,17 +112,17 @@ public class TcpTransportInstance extends BaseTransportInstance<TcpTransportConf
 
             this.socketChannel = channel;
 
-            LOGGER.info("Connected to {}:{} with async support", remoteAddress.getHostName(), remoteAddress.getPort());
+            LOGGER.info("Connected to {}:{} with async support", remoteAddress.getHostString(), remoteAddress.getPort());
 
             auditLog.write(AuditLogEventType.CONNECT, String.format(
                 "Connected to: %s:%d with local address: %s:%d",
-                remoteAddress.getHostName(), remoteAddress.getPort(),
-                getLocalAddress().getHostName(), getLocalAddress().getPort()));
+                remoteAddress.getHostString(), remoteAddress.getPort(),
+                getLocalAddress().getHostString(), getLocalAddress().getPort()));
 
             // Start the per-connection read loop on a virtual thread (Java 21+) LAST, so a
             // throw from the logging/audit above cannot leak an already-running thread.
             this.readThread = Thread.ofVirtual()
-                .name("TCP-Read-" + remoteAddress.getHostName() + ":" + remoteAddress.getPort())
+                .name("TCP-Read-" + remoteAddress.getHostString() + ":" + remoteAddress.getPort())
                 .start(this::runReadLoop);
         } catch (Exception e) {
             // Close before any other side effect (logging/audit), so a failure there can't skip cleanup.
@@ -134,7 +134,7 @@ public class TcpTransportInstance extends BaseTransportInstance<TcpTransportConf
                 }
             }
             String errorMsg = String.format("Failed to connect to %s:%d - %s",
-                remoteAddress.getHostName(), remoteAddress.getPort(), e.getMessage());
+                remoteAddress.getHostString(), remoteAddress.getPort(), e.getMessage());
             LOGGER.error(errorMsg, e);
             // errorMsg already embeds e.getMessage(); a single audit event avoids a duplicate.
             auditLog.write(AuditLogEventType.ERROR, "Error in constructor: " + errorMsg);

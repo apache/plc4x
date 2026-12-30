@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.DatagramChannel;
@@ -650,6 +651,28 @@ class UdpTransportInstanceTest {
         } finally {
             instance.close();
             server.close();
+        }
+    }
+
+    /**
+     * An address given as numbers stays numbers: setting up the transport must not ask a name
+     * server for the target's name, which with no reverse entry takes seconds.
+     */
+    @Test
+    void connectingDoesNotLookUpTheNameOfTheTarget() throws Exception {
+        try (DatagramChannel server = DatagramChannel.open()) {
+            InetAddress numeric = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+            server.bind(new InetSocketAddress(numeric, 0));
+            int port = ((InetSocketAddress) server.getLocalAddress()).getPort();
+
+            UdpTransportInstance instance = new UdpTransportInstance(new InetSocketAddress(numeric, port),
+                new UdpTransportConfiguration(), new SharedUdpSocketManager(), AuditLog.builder().build());
+            try {
+                // InetAddress.toString() shows a name only once one has been looked up.
+                assertEquals("/127.0.0.1", numeric.toString());
+            } finally {
+                instance.close();
+            }
         }
     }
 }

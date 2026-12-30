@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
@@ -731,5 +732,30 @@ class TcpTransportInstanceTest {
         }
 
         assertTrue(totalRead > 0, "Should have read data from buffer");
+    }
+
+    /**
+     * An address given as numbers stays numbers: connecting must not ask a name server for its
+     * name. Logging the target used to look it up, which with no reverse entry for the device
+     * took seconds on every connect.
+     */
+    @Test
+    void connectingDoesNotLookUpTheNameOfTheTarget() throws Exception {
+        try (ServerSocketChannel server = ServerSocketChannel.open()) {
+            InetAddress numeric = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+            server.bind(new InetSocketAddress(numeric, 0));
+            int port = ((InetSocketAddress) server.getLocalAddress()).getPort();
+
+            TcpTransportConfiguration config = new TcpTransportConfiguration();
+            config.receiveBufferSize = 81920;
+            TcpTransportInstance instance = new TcpTransportInstance(
+                new InetSocketAddress(numeric, port), config, AuditLog.builder().build());
+            try {
+                // InetAddress.toString() shows a name only once one has been looked up.
+                assertEquals("/127.0.0.1", numeric.toString());
+            } finally {
+                instance.close();
+            }
+        }
     }
 }

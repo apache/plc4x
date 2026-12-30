@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
@@ -905,5 +906,25 @@ class PskTlsTransportInstanceTest {
             bytes[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
         }
         return bytes;
+    }
+
+    /**
+     * An address given as numbers stays numbers: connecting must not ask a name server for the
+     * target's name, which with no reverse entry takes seconds.
+     */
+    @Test
+    void connectingDoesNotLookUpTheNameOfTheTarget() throws Exception {
+        Future<TlsServerProtocol> serverFuture = acceptPskConnection();
+        InetAddress numeric = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+
+        PskTlsTransportInstance instance = new PskTlsTransportInstance(
+            new InetSocketAddress(numeric, serverPort), createPskConfig(), AuditLog.builder().build());
+        try {
+            // InetAddress.toString() shows a name only once one has been looked up.
+            assertEquals("/127.0.0.1", numeric.toString());
+            serverFuture.get(10, TimeUnit.SECONDS).close();
+        } finally {
+            instance.close();
+        }
     }
 }

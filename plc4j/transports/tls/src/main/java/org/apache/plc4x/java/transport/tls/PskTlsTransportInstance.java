@@ -77,7 +77,7 @@ public class PskTlsTransportInstance extends BaseTransportInstance<PskTlsTranspo
 
         auditLog.write(AuditLogEventType.SYSTEM, String.format(
             "TLS-PSK configuration: target=%s:%d, psk-identity=%s, connect-timeout-ms=%d, read-timeout-ms=%d",
-            remoteAddress.getHostName(), remoteAddress.getPort(),
+            remoteAddress.getHostString(), remoteAddress.getPort(),
             configuration.pskIdentity,
             configuration.connectTimeout, configuration.readTimeout));
 
@@ -109,12 +109,12 @@ public class PskTlsTransportInstance extends BaseTransportInstance<PskTlsTranspo
             // Connect with timeout
             auditLog.write(AuditLogEventType.SYSTEM, String.format(
                 "TCP connecting to %s:%d (timeout=%dms)",
-                remoteAddress.getHostName(), remoteAddress.getPort(), configuration.connectTimeout));
+                remoteAddress.getHostString(), remoteAddress.getPort(), configuration.connectTimeout));
             plainSocket.connect(remoteAddress, configuration.connectTimeout);
             auditLog.write(AuditLogEventType.SYSTEM, String.format(
                 "TCP connected, local=%s:%d -> remote=%s:%d",
                 plainSocket.getLocalAddress().getHostAddress(), plainSocket.getLocalPort(),
-                remoteAddress.getHostName(), remoteAddress.getPort()));
+                remoteAddress.getHostString(), remoteAddress.getPort()));
 
             // Create Bouncy Castle TLS-PSK client
             BcTlsCrypto crypto = new BcTlsCrypto(new SecureRandom());
@@ -196,15 +196,15 @@ public class PskTlsTransportInstance extends BaseTransportInstance<PskTlsTranspo
 
             // Start reader thread
             this.readerThread = new Thread(this::runReaderLoop,
-                "TLS-PSK-Reader-" + remoteAddress.getHostName() + ":" + remoteAddress.getPort());
+                "TLS-PSK-Reader-" + remoteAddress.getHostString() + ":" + remoteAddress.getPort());
             this.readerThread.start();
 
-            LOGGER.info("TLS-PSK connection established to {}:{}", remoteAddress.getHostName(), remoteAddress.getPort());
+            LOGGER.info("TLS-PSK connection established to {}:{}", remoteAddress.getHostString(), remoteAddress.getPort());
 
             String negotiatedCipher = resolveCipherSuiteName(negotiatedCipherSuite[0]);
             auditLog.write(AuditLogEventType.CONNECT, String.format(
                 "TLS-PSK connected to: %s:%d (cipher=%s, identity=%s)",
-                remoteAddress.getHostName(), remoteAddress.getPort(),
+                remoteAddress.getHostString(), remoteAddress.getPort(),
                 negotiatedCipher, configuration.pskIdentity));
 
         } catch (IOException e) {
@@ -245,23 +245,23 @@ public class PskTlsTransportInstance extends BaseTransportInstance<PskTlsTranspo
             short desc = tlsAlert.getAlertDescription();
             if (desc == AlertDescription.decrypt_error) {
                 return String.format("PSK authentication failed for %s:%d — the PSK key is likely incorrect. Error: %s",
-                    remoteAddress.getHostName(), remoteAddress.getPort(), message);
+                    remoteAddress.getHostString(), remoteAddress.getPort(), message);
             } else if (desc == AlertDescription.unknown_psk_identity) {
                 return String.format("PSK identity not recognized by %s:%d — check the configured psk-identity. Error: %s",
-                    remoteAddress.getHostName(), remoteAddress.getPort(), message);
+                    remoteAddress.getHostString(), remoteAddress.getPort(), message);
             } else if (desc == AlertDescription.handshake_failure) {
                 return String.format("TLS-PSK handshake failed with %s:%d — server may not support PSK cipher suites. Error: %s",
-                    remoteAddress.getHostName(), remoteAddress.getPort(), message);
+                    remoteAddress.getHostString(), remoteAddress.getPort(), message);
             }
         }
 
         if (message.contains("Connection refused")) {
             return String.format("Connection refused to %s:%d. Server may not be listening for TLS connections.",
-                remoteAddress.getHostName(), remoteAddress.getPort());
+                remoteAddress.getHostString(), remoteAddress.getPort());
         }
 
         return String.format("Failed to establish TLS-PSK connection to %s:%d — %s",
-            remoteAddress.getHostName(), remoteAddress.getPort(), message);
+            remoteAddress.getHostString(), remoteAddress.getPort(), message);
     }
 
     /**

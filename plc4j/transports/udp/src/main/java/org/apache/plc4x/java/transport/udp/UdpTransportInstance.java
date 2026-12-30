@@ -141,21 +141,21 @@ public class UdpTransportInstance implements AsyncTransportInstance<UdpTransport
 
             // Start selector thread using virtual thread (Java 21+)
             this.selectorThread = Thread.ofVirtual()
-                .name("UDP-Selector-" + remoteAddress.getHostName() + ":" + remoteAddress.getPort())
+                .name("UDP-Selector-" + remoteAddress.getHostString() + ":" + remoteAddress.getPort())
             .start(this::runSelectorLoop);
 
             this.channel = tempChannel;
             this.remoteAddress = remoteAddress;
             this.sharedSocket = tempSharedSocket;
 
-            LOGGER.info("Connected to {}:{} with async support", remoteAddress.getHostName(), remoteAddress.getPort());
+            LOGGER.info("Connected to {}:{} with async support", remoteAddress.getHostString(), remoteAddress.getPort());
             auditLog.write(AuditLogEventType.CONNECT, String.format(
                 "Connected to: %s:%d with local address: %s:%d",
-                remoteAddress.getHostName(), remoteAddress.getPort(),
-                getLocalAddress().orElseThrow().getHostName(), getLocalAddress().orElseThrow().getPort()));
+                remoteAddress.getHostString(), remoteAddress.getPort(),
+                getLocalAddress().orElseThrow().getHostString(), getLocalAddress().orElseThrow().getPort()));
         } catch (IOException e) {
             String errorMsg = String.format("Failed to create UDP transport for %s:%d - %s",
-                remoteAddress.getHostName(), remoteAddress.getPort(), e.getMessage());
+                remoteAddress.getHostString(), remoteAddress.getPort(), e.getMessage());
             LOGGER.error(errorMsg, e);
             auditLog.write(AuditLogEventType.ERROR, "Error in constructor: " + errorMsg);
             auditLog.write(AuditLogEventType.ERROR, "Error in constructor: " + e.getMessage());

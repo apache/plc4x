@@ -471,6 +471,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4j TCP, UDP and TLS-PSK transports: connecting to a device
+  given by its IP address looked up the device's name (and this
+  machine's) just to log it. Without a reverse DNS entry for the
+  device that took seconds on every connect - about 11 s on a
+  TwinCAT 2 controller. The address is now logged as given, as
+  the TLS transport already does.
+
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.
