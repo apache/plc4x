@@ -34,8 +34,8 @@ namespace org.apache.plc4net.spi.drivers
     /// <remarks>
     /// The grammar is kept identical to the Java SPI3 <c>DriverBase.URI_PATTERN</c> so the
     /// same connection string addresses the same device from either language. Examples:
-    /// <c>s7://192.168.0.1</c>, <c>s7:cotp://10.0.0.5:102?remote-rack=0&amp;remote-slot=1</c>,
-    /// <c>modbus-tcp://10.0.0.9:502?unit-identifier=1</c>.
+    /// <c>s7://192.168.0.1</c>, <c>s7:cotp://10.0.0.5:102?cotp.remote-rack=0&amp;cotp.remote-slot=1</c>,
+    /// <c>modbus-tcp://10.0.0.9:502?default-unit-identifier=1</c>.
     /// </remarks>
     public sealed class ConnectionString
     {

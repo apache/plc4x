@@ -35,7 +35,7 @@ namespace org.apache.plc4net.drivers.modbus
     /// </summary>
     /// <remarks>
     /// Connection string format:
-    /// <c>modbus-rtu:serial://COM1?default-unit-identifier=1&amp;baud-rate=19200&amp;parity=Even</c>
+    /// <c>modbus-rtu:serial://COM1?default-unit-identifier=1&amp;serial.baud-rate=19200&amp;serial.parity=even</c>
     /// </remarks>
     public sealed class ModbusRtuConnection : ModbusConnectionBase
     {

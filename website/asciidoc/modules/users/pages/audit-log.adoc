@@ -43,7 +43,7 @@ combines with all the other connection-string options as usual:
 
 [source]
 ----
-s7://10.0.0.1?remote-rack=0&remote-slot=1&log.audit-log-file=/var/log/plc4x/s7-line-3.log
+s7://10.0.0.1?cotp.remote-rack=0&cotp.remote-slot=1&log.audit-log-file=/var/log/plc4x/s7-line-3.log
 ----
 
 Parent directories are created for you if they do not exist yet.
