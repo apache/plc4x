@@ -49,10 +49,6 @@ func (d *DriverContext) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		return err
 	}
 
-	if err := writeBuffer.WriteBit("fireDiscoverEvent", d.fireDiscoverEvent); err != nil {
-		return err
-	}
-
 	if err := writeBuffer.WriteBit("awaitSetupComplete", d.awaitSetupComplete); err != nil {
 		return err
 	}

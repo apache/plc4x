@@ -61,8 +61,7 @@ certificates as described in <<Certificate verification>>, with these difference
 `.cer` and `.der` files are read (an OPC UA `trusted/certs` folder); `tls.trust-store-type` is `pem`
 (the default) or `der`. It does not read PKCS#12 or JKS stores, so `tls.trust-store-password` is
 not read: export the trusted certificates as PEM instead. Chains signed with SHA-1 are refused.
-* On a channel with a security policy other than None it needs `server-certificate-file`: it does
-not take the server certificate from discovery.
+* `discovery` defaults to `false`.
 * It does not compare the server's host name or application URI with the certificate.
 
 A `username` login sends the password encrypted to the server certificate of the CreateSession
@@ -347,13 +346,15 @@ to sign with; the driver refuses such an endpoint rather than sending an unverif
 
 ==== Negotiation procedure
 
-Depending on the settings, the driver might or might not attempt to discover endpoints from the
-remote server. When the `discovery` option is set to `true`, the driver looks up the server
-certificate through a connection attempt. The discovery option also enables checks of server
-endpoints for matching security settings.
-
-Once initial discovery is completed and the driver finds an endpoint matching its security
-settings, it launches a second connection attempt which switches to the configured security mode.
+Depending on the settings, the driver might or might not discover the endpoints of the remote
+server. With the `discovery` option set to `true` and a security policy other than None (in Go:
+Basic256Sha256), the driver opens the secure channel to the certificate of
+`server-certificate-file`, asks the server for its endpoints on that channel and checks that one
+of them has the security policy and message security mode of the connection and names no other
+certificate. It then creates the session on the same channel. With security policy None there is
+no discovery. Such a channel needs `server-certificate-file`, with or without discovery: a
+certificate learned from the server it is meant to authenticate cannot establish trust in that
+server, so without the file the connection fails.
 
 Each connection attempt made by the driver uses the limits described in the connection string
 options above; these declare the values accepted and expected by the client. Once the server

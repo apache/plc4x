@@ -20,7 +20,6 @@
 package opcua
 
 import (
-	"crypto/sha1"
 	"crypto/x509"
 
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/opcua/readwrite/model"
@@ -28,41 +27,44 @@ import (
 )
 
 // The checks on the certificates a server presents. On a channel with a security policy other
-// than None the secure channel is opened to one certificate - from server-certificate-file, or
-// learned through discovery and verified first - and every later certificate of the server has to
-// be that same one (OPC UA Part 4, CreateSession: the server certificate is the one the secure
-// channel was created with). On a channel with security policy None nothing is checked, except
-// before a password is encrypted to the certificate of the CreateSession response.
+// than None the secure channel is opened to the certificate of server-certificate-file, which is
+// known in advance, and every later certificate of the server has to be that same one (OPC UA
+// Part 4, CreateSession: the server certificate is the one the secure channel was created with).
+// As in plc4j, a certificate is never learned from the server it is meant to authenticate:
+// without server-certificate-file no such channel is opened. On a channel with security policy
+// None nothing is checked, except before a password is encrypted to the certificate of the
+// CreateSession response.
 
-// adoptDiscoveredCertificate takes the certificate of the endpoint discovery found as the one to
-// open the secure channel to, if it is trusted. Discovery runs unprotected, so the certificate
-// comes from whoever answered: it is verified before anything is encrypted to it.
-func (s *SecureChannel) adoptDiscoveredCertificate(der []byte) error {
-	chain, err := parseCertificateChain(der)
-	if err == nil && len(chain) == 0 {
-		err = errors.New("the discovered endpoint carries no server certificate")
+// errNoChannelCertificate is why a channel with a security policy other than None is not opened
+// without server-certificate-file.
+func (s *SecureChannel) errNoChannelCertificate() error {
+	return errors.Errorf("cannot open a secure channel with security policy %s: the server certificate is "+
+		"not known in advance. Name it with server-certificate-file, or set security-policy=None to "+
+		"accept an unprotected channel", s.configuration.SecurityPolicy)
+}
+
+// checkDiscoveredEndpoints checks the endpoints the server answered GetEndpoints with, as plc4j
+// does: one of them is the endpoint this connection is for (address, security policy and message
+// security mode of the channel, a user token policy for the configured login), and none of those
+// names a certificate other than the one the channel was opened to.
+func (s *SecureChannel) checkDiscoveredEndpoints(endpoints []readWriteModel.EndpointDescription) error {
+	s.selectEndpoint(endpoints)
+	if s.policyId == nil {
+		var offered []string
+		for _, endpoint := range endpoints {
+			if endpoint == nil || endpoint.GetEndpointUrl() == nil || endpoint.GetEndpointUrl().GetStringValue() == nil {
+				continue
+			}
+			offered = append(offered, *endpoint.GetEndpointUrl().GetStringValue())
+		}
+		return errors.Errorf("could not find an endpoint matching %s with security policy %s among the discovered endpoints %v",
+			*s.endpoint.GetStringValue(), s.securityPolicy, offered)
 	}
-	if err == nil && s.senderCertificate != nil {
-		if same, sameErr := sameLeaf(chain[0].Raw, s.senderCertificate); sameErr != nil || !same {
-			err = errors.New("the certificate of the discovered endpoint is not the one of server-certificate-file")
+	if s.isEncrypted {
+		if err := s.checkEndpointCertificates(endpoints); err != nil {
+			return errors.Wrap(err, "discovered endpoints")
 		}
 	}
-	if err == nil {
-		if verifyErr := s.configuration.certificateVerifier().verify(chain); verifyErr != nil {
-			err = errors.Wrap(verifyErr, "the certificate of the discovered endpoint is not trusted")
-		}
-	}
-	if err != nil {
-		s.channelCertificateErr = err
-		return err
-	}
-	s.senderCertificate = chain[0].Raw
-	s.configuration.SenderCertificate = chain[0].Raw
-	if s.encryptionHandler != nil {
-		s.encryptionHandler.setServerCertificate(chain[0])
-	}
-	digest := sha1.Sum(chain[0].Raw)
-	s.thumbprint = readWriteModel.NewPascalByteString(int32(len(digest)), digest[:])
 	return nil
 }
 

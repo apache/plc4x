@@ -34,7 +34,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/opcua/readwrite/model"
-	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/transports/test"
 )
@@ -212,40 +211,6 @@ func TestSecureChannel_checkOpenResponseCertificate(t *testing.T) {
 	assert.NoError(t, unencrypted.checkOpenResponseCertificate(openResponse(nil)), "nothing to compare on a None channel")
 }
 
-// Discovery runs unprotected: the certificate it finds is only opened a channel to once trusted.
-func TestSecureChannel_adoptDiscoveredCertificate(t *testing.T) {
-	server := newTestServer(t, nil)
-
-	channel := encryptedChannel(zerolog.Nop(), trusting(server.certificate), nil)
-	require.NoError(t, channel.adoptDiscoveredCertificate(server.certificate.Raw))
-	assert.Equal(t, server.certificate.Raw, channel.senderCertificate)
-	assert.Equal(t, server.certificate.Raw, channel.encryptionHandler.serverCertificate.Raw)
-	assert.Equal(t, int32(20), channel.thumbprint.GetStringLength(), "and the channel names it by its thumbprint")
-
-	channel = encryptedChannel(zerolog.Nop(), rejectingVerifier{}, nil)
-	err := channel.adoptDiscoveredCertificate(server.certificate.Raw)
-	require.ErrorIs(t, err, errNoTrustAnchor)
-	assert.Nil(t, channel.senderCertificate, "an untrusted certificate is not adopted")
-	assert.Equal(t, err, channel.channelCertificateErr, "and the connect fails with it")
-
-	channel = encryptedChannel(zerolog.Nop(), trusting(server.certificate), nil)
-	assert.Error(t, channel.adoptDiscoveredCertificate(nil), "an endpoint without a certificate")
-}
-
-// With server-certificate-file the channel is opened to that certificate; discovery may not
-// replace it with another.
-func TestSecureChannel_adoptDiscoveredCertificate_keepsTheServerCertificateFile(t *testing.T) {
-	pinned := newTestServer(t, nil)
-	other := newTestServer(t, nil)
-	channel := encryptedChannel(zerolog.Nop(), trusting(pinned.certificate, other.certificate), pinned.certificate)
-
-	err := channel.adoptDiscoveredCertificate(other.certificate.Raw)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "server-certificate-file")
-	assert.Equal(t, pinned.certificate.Raw, channel.senderCertificate)
-}
-
 // runConnectStep runs one step of the connect on a running codec over a test transport, as
 // activateSession does, after prepare has adjusted the channel.
 func runConnectStep(t *testing.T, configuration Configuration, prepare func(channel *SecureChannel),
@@ -307,15 +272,13 @@ func TestSecureChannel_activateSession_sendsAPasswordToATrustedCertificate(t *te
 // A channel with security policy Basic256Sha256 cannot be opened to a certificate it does not
 // have: the connect fails with the reason instead of sending anything.
 func TestSecureChannel_openSecureChannel_failsWithoutAChannelCertificate(t *testing.T) {
-	_, connectErr, transportInstance := runConnectStep(t, Configuration{SecurityPolicy: "None"}, func(channel *SecureChannel) {
-		channel.isEncrypted = true
-		channel.channelCertificateErr = errors.New("the certificate of the discovered endpoint is not trusted")
-	}, func(channel *SecureChannel, connection *Connection, okChan chan struct{}, errChan chan error) {
+	written, connectErr, transportInstance := runConnectStep(t, basic256Sha256Configuration(t), func(channel *SecureChannel) {}, func(channel *SecureChannel, connection *Connection, okChan chan struct{}, errChan chan error) {
 		channel.onConnectOpenSecureChannel(t.Context(), connection, okChan, errChan, nil)
 	})
 
 	require.Error(t, connectErr)
-	assert.Contains(t, connectErr.Error(), "not trusted")
+	assert.Contains(t, connectErr.Error(), "server-certificate-file")
+	assert.Empty(t, written)
 	assert.False(t, transportInstance.IsConnected())
 }
 

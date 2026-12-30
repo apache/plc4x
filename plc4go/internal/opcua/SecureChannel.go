@@ -56,7 +56,6 @@ const (
 )
 
 var (
-	SECURITY_POLICY_NONE = readWriteModel.NewPascalString(new("http://opcfoundation.org/UA/SecurityPolicy#None"))
 	NULL_STRING          = readWriteModel.NewPascalString(nil)
 	NULL_BYTE_STRING     = readWriteModel.NewPascalByteString(-1, nil)
 	NULL_EXPANDED_NODEID = readWriteModel.NewExpandedNodeId(false,
@@ -101,8 +100,6 @@ type SecureChannel struct {
 	thumbprint              readWriteModel.PascalByteString
 	isEncrypted             bool
 	senderCertificate       []byte
-	// channelCertificateErr says why no certificate could be adopted for the secure channel.
-	channelCertificateErr error
 	// serverCertificateChain is the certificate of the CreateSession response, with any issuers
 	// sent along.
 	serverCertificateChain    []*x509.Certificate
@@ -151,7 +148,7 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 	s.tokenId.Store(1)
 	ckp := configuration.Ckp
 	if configuration.SecurityPolicy == "Basic256Sha256" {
-		//Sender Certificate gets populated during the 'discover' phase when encryption is enabled.
+		// From server-certificate-file: without it no channel is opened (errNoChannelCertificate).
 		s.senderCertificate = configuration.SenderCertificate
 		s.encryptionHandler = NewEncryptionHandler(s.log, ckp, s.senderCertificate, configuration.SecurityPolicy)
 		certificate := ckp.getCertificate()
@@ -170,6 +167,9 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 		s.thumbprint = NULL_BYTE_STRING
 		s.isEncrypted = false
 	}
+	// As in plc4j, discovery only runs for a channel with a security policy other than None: for
+	// None it adds nothing.
+	s.discovery = configuration.Discovery && s.isEncrypted
 
 	// Generate a list of endpoints we can use.
 	{
@@ -375,11 +375,7 @@ func (s *SecureChannel) onConnect(ctx context.Context, connection *Connection) e
 
 func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error, response readWriteModel.OpcuaAcknowledgeResponse) {
 	if s.isEncrypted && s.senderCertificate == nil {
-		err := s.channelCertificateErr
-		if err == nil {
-			err = errors.New("no server certificate to open the secure channel to: set server-certificate-file")
-		}
-		connection.fireConnectionError(err, errChan)
+		connection.fireConnectionError(s.errNoChannelCertificate(), errChan)
 		return
 	}
 	transactionId := s.channelTransactionManager.getTransactionIdentifier()
@@ -510,7 +506,13 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 			s.tokenId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetTokenId())
 			s.channelId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetChannelId())
 			s.goWithRecover(connection, errChan, func() {
-				s.onConnectCreateSessionRequest(ctx, connection, okChan, errChan)
+				if s.discovery {
+					// As in plc4j: the endpoints are discovered on the channel just opened, and the
+					// session is created on it afterwards - no second Hello on this connection.
+					s.onConnectGetEndpointsRequest(ctx, connection, okChan, errChan)
+				} else {
+					s.onConnectCreateSessionRequest(ctx, connection, okChan, errChan)
+				}
 			})
 			return nil
 		}, func(err error) error {
@@ -916,183 +918,13 @@ func (s *SecureChannel) onDisconnectCloseSecureChannel(ctx context.Context, conn
 	}
 }
 
-func (s *SecureChannel) onDiscover(ctx context.Context, codec *MessageCodec) {
-	s.log.Trace().Msg("onDiscover")
-	// Only the TCP transport supports login.
+// onConnectGetEndpointsRequest discovers the endpoints of the server on the secure channel opened
+// by onConnectOpenSecureChannel, before the session is created on that same channel - the order
+// plc4j has. The channel is opened to the certificate of server-certificate-file, so the answer
+// is protected; it is checked as plc4j checks it (checkDiscoveredEndpoints), and the connect fails
+// if it does not hold.
+func (s *SecureChannel) onConnectGetEndpointsRequest(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error) {
 	s.log.Debug().Msg("Opcua Driver running in ACTIVE mode, discovering endpoints")
-
-	hello := readWriteModel.NewOpcuaHelloRequest(
-		readWriteModel.ChunkType_FINAL,
-		VERSION,
-		readWriteModel.NewOpcuaProtocolLimits(
-			DEFAULT_RECEIVE_BUFFER_SIZE,
-			DEFAULT_SEND_BUFFER_SIZE,
-			DEFAULT_MAX_MESSAGE_SIZE,
-			DEFAULT_MAX_CHUNK_COUNT,
-		),
-		s.endpoint,
-	)
-
-	apu := readWriteModel.NewOpcuaAPU(hello)
-
-	requestConsumer := func(transactionId int32) {
-		if err := codec.SendRequest(ctx, "on_discover_hello", apu, func(message spi.Message) bool {
-			opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-			if !ok {
-				s.log.Debug().Type("type", message).Msg("Not relevant")
-				return false
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			_, ok = messagePDU.(readWriteModel.OpcuaAcknowledgeResponse)
-			if !ok {
-				s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-				return false
-			}
-			return true
-		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			opcuaAcknowledgeResponse := messagePDU.(readWriteModel.OpcuaAcknowledgeResponse)
-			s.log.Trace().Interface("opcuaAcknowledgeResponse", opcuaAcknowledgeResponse).Msg("Got Hello Response Connection Response")
-			go s.onDiscoverOpenSecureChannel(ctx, codec, opcuaAcknowledgeResponse)
-			return nil
-		}, func(err error) error {
-			s.log.Debug().Err(err).Msg("error submitting")
-			return nil
-		}); err != nil {
-			s.log.Debug().Err(err).Msg("a error")
-		}
-	}
-	if err := s.channelTransactionManager.submit(requestConsumer, s.channelTransactionManager.getTransactionIdentifier()); err != nil {
-		s.log.Debug().Err(err).Msg("error submitting")
-	}
-}
-
-func (s *SecureChannel) onDiscoverOpenSecureChannel(ctx context.Context, codec *MessageCodec, opcuaAcknowledgeResponse readWriteModel.OpcuaAcknowledgeResponse) {
-	s.log.Trace().Msg("onDiscoverOpenSecureChannel")
-	transactionId := s.channelTransactionManager.getTransactionIdentifier()
-
-	requestHeader := readWriteModel.NewRequestHeader(
-		s.getAuthenticationToken(),
-		s.getCurrentDateTime(),
-		0, //RequestHandle
-		0,
-		NULL_STRING,
-		REQUEST_TIMEOUT_LONG,
-		NULL_EXTENSION_OBJECT)
-
-	openSecureChannelRequest := readWriteModel.NewOpenSecureChannelRequest(
-		requestHeader,
-		VERSION,
-		readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
-		readWriteModel.MessageSecurityMode_messageSecurityModeNone,
-		NULL_BYTE_STRING,
-		s.lifetime,
-	)
-
-	identifier := openSecureChannelRequest.GetExtensionId()
-	expandedNodeId := readWriteModel.NewExpandedNodeId(
-		false, //Namespace Uri Specified
-		false, //Server Index Specified
-		readWriteModel.NewNodeIdFourByte(0, uint16(identifier)),
-		nil,
-		nil,
-	)
-
-	extObject := readWriteModel.NewRootExtensionObject(
-		expandedNodeId,
-		openSecureChannelRequest,
-	)
-
-	buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
-	if err := extObject.SerializeWithWriteBuffer(ctx, buffer); err != nil {
-		s.log.Debug().Err(err).Msg("error serializing")
-		return
-	}
-
-	openRequest := readWriteModel.NewOpcuaOpenRequest(
-		readWriteModel.ChunkType_FINAL,
-		readWriteModel.NewOpenChannelMessageRequest(
-			0,
-			SECURITY_POLICY_NONE,
-			NULL_BYTE_STRING,
-			NULL_BYTE_STRING,
-		),
-		readWriteModel.NewBinaryPayload(
-			readWriteModel.NewSequenceHeader(transactionId, transactionId),
-			buffer.GetBytes(),
-		),
-	)
-
-	apu := readWriteModel.NewOpcuaAPU(openRequest)
-
-	requestConsumer := func(transactionId int32) {
-		if err := codec.SendRequest(ctx, "on_discover_open_secure_channes", apu, func(message spi.Message) bool {
-			opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-			if !ok {
-				s.log.Debug().Type("type", message).Msg("Not relevant")
-				return false
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			openResponse, ok := messagePDU.(readWriteModel.OpcuaOpenResponse)
-			if !ok {
-				s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-				return false
-			}
-			return openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
-		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			opcuaOpenResponse := messagePDU.(readWriteModel.OpcuaOpenResponse)
-			readBuffer := utils.NewReadBufferByteBased(opcuaOpenResponse.(readWriteModel.BinaryPayload).GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
-			extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
-			if err != nil {
-				return errors.Wrap(err, "error parsing")
-			}
-
-			if fault, ok := extensionObject.GetBody().(readWriteModel.ServiceFault); ok {
-				statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
-				statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
-				s.log.Error().
-					Uint32("statusCode", statusCode).
-					Stringer("statusCodeByValue", statusCodeByValue).
-					Msg("Failed to connect to opc ua server for the following reason")
-				return nil
-			}
-			s.log.Debug().Msg("Got Secure Response Connection Response")
-			openSecureChannelResponse := extensionObject.GetBody().(readWriteModel.OpenSecureChannelResponse)
-			go s.onDiscoverGetEndpointsRequest(ctx, codec, opcuaOpenResponse, openSecureChannelResponse)
-			return nil
-		}, func(err error) error {
-			s.log.Debug().Err(err).Msg("error submitting")
-			return nil
-		}); err != nil {
-			s.log.Debug().Err(err).Msg("a error")
-		}
-	}
-	if err := s.channelTransactionManager.submit(requestConsumer, transactionId); err != nil {
-		s.log.Debug().Err(err).Msg("error submitting")
-	}
-}
-
-func (s *SecureChannel) onDiscoverGetEndpointsRequest(ctx context.Context, codec *MessageCodec, opcuaOpenResponse readWriteModel.OpcuaOpenResponse, openSecureChannelResponse readWriteModel.OpenSecureChannelResponse) {
-	s.log.Trace().Msg("onDiscoverGetEndpointsRequest")
-	s.tokenId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetTokenId())
-	s.channelId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetChannelId())
-
-	transactionId := s.channelTransactionManager.getTransactionIdentifier()
-
-	nextSequenceNumber := opcuaOpenResponse.GetMessage().GetSequenceHeader().GetSequenceNumber() + 1
-	nextRequestId := opcuaOpenResponse.GetMessage().GetSequenceHeader().GetRequestId() + 1
-
-	if !(transactionId == nextSequenceNumber) {
-		s.log.Error().
-			Int32("transactionId", transactionId).
-			Int32("nextSequenceNumber", nextSequenceNumber).
-			Msg("Sequence number isn't as expected, we might have missed a packet. - transactionId != nextSequenceNumber")
-		return
-	}
-
 	requestHeader := readWriteModel.NewRequestHeader(
 		s.getAuthenticationToken(),
 		s.getCurrentDateTime(),
@@ -1125,156 +957,57 @@ func (s *SecureChannel) onDiscoverGetEndpointsRequest(ctx context.Context, codec
 	buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
 	if err := extObject.SerializeWithWriteBuffer(ctx, buffer); err != nil {
 		s.log.Debug().Err(err).Msg("error serializing")
+		connection.fireConnectionError(err, errChan)
 		return
 	}
 
-	messageRequest := readWriteModel.NewOpcuaMessageRequest(
-		readWriteModel.ChunkType_FINAL,
-		readWriteModel.NewSecurityHeader(
-			s.channelId.Load(),
-			s.tokenId.Load(),
-		),
-		readWriteModel.NewBinaryPayload(
-			readWriteModel.NewSequenceHeader(nextSequenceNumber, nextRequestId),
-			buffer.GetBytes(),
-		),
-	)
-
-	apu := readWriteModel.NewOpcuaAPU(messageRequest)
-
-	requestConsumer := func(transactionId int32) {
-		if err := codec.SendRequest(ctx, "get_endpoints_request", apu, func(message spi.Message) bool {
-			opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-			if !ok {
-				s.log.Debug().Type("type", message).Msg("Not relevant")
-				return false
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			messageResponse, ok := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			if !ok {
-				s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-				return false
-			}
-			return messageResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
-		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			messageResponse := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			readBuffer := utils.NewReadBufferByteBased(messageResponse.(readWriteModel.BinaryPayload).GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian))
-			extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, readBuffer, false)
-			if err != nil {
-				return errors.Wrap(err, "error parsing")
-			}
-
-			if fault, ok := extensionObject.GetBody().(readWriteModel.ServiceFault); ok {
-				statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
-				statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
-				s.log.Error().
-					Uint32("statusCode", statusCode).
-					Stringer("statusCodeByValue", statusCodeByValue).
-					Msg("Failed to connect to opc ua server for the following reason")
-			} else {
-				s.log.Debug().Msg("Got Secure Response Connection Response")
-				response := extensionObject.GetBody().(readWriteModel.GetEndpointsResponse)
-
-				endpoints := response.GetEndpoints()
-				for _, endpoint := range endpoints {
-					endpointDescription := endpoint.(readWriteModel.EndpointDescription)
-					if endpointDescription.GetEndpointUrl().GetStringValue() == (s.endpoint.GetStringValue()) && *endpointDescription.GetSecurityPolicyUri().GetStringValue() == (s.securityPolicy) {
-						s.log.Info().Str("stringValue", *s.endpoint.GetStringValue()).Msg("Found OPC UA endpoint")
-						if err := s.adoptDiscoveredCertificate(endpointDescription.GetServerCertificate().GetStringValue()); err != nil {
-							s.log.Error().Err(err).Msg("certificate of the discovered endpoint refused")
-						}
-					}
-				}
-
-				go s.onDiscoverCloseSecureChannel(ctx, codec, response)
-			}
-			return nil
-		}, func(err error) error {
-			s.log.Debug().Err(err).Msg("error submitting")
-			return nil
-		}); err != nil {
-			s.log.Debug().Err(err).Msg("a error")
-		}
+	consumer := func(opcuaResponse []byte) {
+		// Not on the receive worker of the codec this runs on: failing the connect disconnects the
+		// codec, which waits for that worker.
+		s.goWithRecover(connection, errChan, func() {
+			s.onConnectGetEndpointsResponse(ctx, connection, okChan, errChan, opcuaResponse)
+		})
 	}
-	if err := s.channelTransactionManager.submit(requestConsumer, transactionId); err != nil {
-		s.log.Debug().Err(err).Msg("error submitting")
+
+	errorDispatcher := func(err error) {
+		s.log.Debug().Err(err).Msg("error discovering endpoints")
+		connection.fireConnectionError(err, errChan)
 	}
+
+	s.submit(ctx, connection.messageCodec, errorDispatcher, consumer, buffer)
 }
 
-func (s *SecureChannel) onDiscoverCloseSecureChannel(ctx context.Context, codec *MessageCodec, response readWriteModel.GetEndpointsResponse) {
-	s.log.Trace().Msg("onDiscoverCloseSecureChannel")
-	transactionId := s.channelTransactionManager.getTransactionIdentifier()
-
-	requestHeader := readWriteModel.NewRequestHeader(
-		s.getAuthenticationToken(),
-		s.getCurrentDateTime(),
-		0, //RequestHandle
-		0,
-		NULL_STRING,
-		REQUEST_TIMEOUT_LONG,
-		NULL_EXTENSION_OBJECT)
-
-	closeSecureChannelRequest := readWriteModel.NewCloseSecureChannelRequest(requestHeader)
-
-	identifier := closeSecureChannelRequest.GetExtensionId()
-	expandedNodeId := readWriteModel.NewExpandedNodeId(
-		false, //Namespace Uri Specified
-		false, //Server Index Specified
-		readWriteModel.NewNodeIdFourByte(0, uint16(identifier)),
-		nil,
-		nil,
-	)
-
-	closeRequest := readWriteModel.NewOpcuaCloseRequest(
-		readWriteModel.ChunkType_FINAL,
-		readWriteModel.NewSecurityHeader(
-			s.channelId.Load(),
-			s.tokenId.Load(),
-		),
-		readWriteModel.NewExtensiblePayload(
-			readWriteModel.NewSequenceHeader(transactionId, transactionId),
-			readWriteModel.NewRootExtensionObject(
-				expandedNodeId,
-				closeSecureChannelRequest,
-			),
-		),
-	)
-
-	apu := readWriteModel.NewOpcuaAPU(closeRequest)
-
-	requestConsumer := func(transactionId int32) {
-		if err := codec.SendRequest(ctx, "on_discover_close_secure_channel", apu, func(message spi.Message) bool {
-			opcuaAPU, ok := message.(readWriteModel.OpcuaAPU)
-			if !ok {
-				s.log.Debug().Type("type", message).Msg("Not relevant")
-				return false
-			}
-			messagePDU := opcuaAPU.GetMessage()
-			openResponse, ok := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			if !ok {
-				s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
-				return false
-			}
-			return openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
-		}, func(message spi.Message) error {
-			opcuaAPU := message.(readWriteModel.OpcuaAPU)
-			messagePDU := opcuaAPU.GetMessage()
-			opcuaMessageResponse := messagePDU.(readWriteModel.OpcuaMessageResponse)
-			s.log.Trace().Interface("opcuaMessageResponse", opcuaMessageResponse).Msg("Got close secure channel response")
-			return nil
-		}, func(err error) error {
-			s.log.Debug().Err(err).Msg("error submitting")
-			return nil
-		}); err != nil {
-			s.log.Debug().Err(err).Msg("a error")
+// onConnectGetEndpointsResponse checks the answer to GetEndpoints and creates the session on the
+// same channel if it holds; otherwise the connect fails.
+func (s *SecureChannel) onConnectGetEndpointsResponse(ctx context.Context, connection *Connection, okChan chan struct{}, errChan chan error, opcuaResponse []byte) {
+	extensionObject, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx, utils.NewReadBufferByteBased(opcuaResponse, utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian)), false)
+	if err != nil {
+		s.log.Debug().Err(err).Msg("error parsing")
+		connection.fireConnectionError(errors.Wrap(err, "error parsing the GetEndpoints response"), errChan)
+		return
+	}
+	var response readWriteModel.GetEndpointsResponse
+	switch body := extensionObject.GetBody().(type) {
+	case readWriteModel.GetEndpointsResponse:
+		response = body
+	case readWriteModel.ServiceFault:
+		var statusCode uint32
+		if header, ok := body.GetResponseHeader().(readWriteModel.ResponseHeader); ok && header.GetServiceResult() != nil {
+			statusCode = header.GetServiceResult().GetStatusCode()
 		}
+		statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
+		connection.fireConnectionError(errors.Errorf("the server answered GetEndpoints with %s (0x%x)", statusCodeByValue, statusCode), errChan)
+		return
+	default:
+		connection.fireConnectionError(errors.Errorf("unexpected answer %T to GetEndpoints", body), errChan)
+		return
 	}
-	s.log.Debug().Int32("transactionId", transactionId).Msg("Submitting CloseSecureChannel with id")
-	if err := s.channelTransactionManager.submit(requestConsumer, transactionId); err != nil {
-		s.log.Debug().Err(err).Msg("error submitting")
+	if err := s.checkDiscoveredEndpoints(response.GetEndpoints()); err != nil {
+		connection.fireConnectionError(err, errChan)
+		return
 	}
+	s.log.Info().Str("endpoint", *s.endpoint.GetStringValue()).Msg("Finished discovery of communication endpoint")
+	s.onConnectCreateSessionRequest(ctx, connection, okChan, errChan)
 }
 
 func (s *SecureChannel) keepAlive() {
@@ -1518,6 +1251,9 @@ func (s *SecureChannel) hasChannelPolicyAndMode(endpoint readWriteModel.Endpoint
 //   - @return true if this endpoint matches our configuration
 //   - @return error - If the returned endpoint string doesn't match the format expected
 func (s *SecureChannel) isEndpoint(endpoint readWriteModel.EndpointDescription) bool {
+	if endpoint.GetEndpointUrl() == nil || endpoint.GetEndpointUrl().GetStringValue() == nil {
+		return false
+	}
 	// Split up the connection string into its individual segments.
 	matches := utils.GetSubgroupMatches(URI_PATTERN, *endpoint.GetEndpointUrl().GetStringValue())
 	if len(matches) == 0 {

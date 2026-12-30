@@ -123,13 +123,6 @@ func (c *Connection) Connect(ctx context.Context) error {
 		return errors.Wrap(err, "Error connecting codec")
 	}
 
-	if c.driverContext.fireDiscoverEvent {
-		c.log.Trace().Msg("calling onDiscover")
-		c.channel.onDiscover(ctx, c.messageCodec)
-	} else {
-		c.log.Trace().Msg("we don't wait for session discover")
-	}
-
 	// For testing purposes we can skip the waiting for a complete connection
 	if !c.driverContext.awaitSetupComplete {
 		c.wg.Go(func() {

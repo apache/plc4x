@@ -171,8 +171,8 @@ func TestSecureChannel_activateSession_refusesAnUnencryptedPasswordWithoutTheOpt
 func anonymousEndpoint(policyUri string, mode readWriteModel.MessageSecurityMode, certificate []byte) readWriteModel.EndpointDescription {
 	nullString := readWriteModel.NewPascalString(nil)
 	server := readWriteModel.NewApplicationDescription(nullString, nullString,
-		readWriteModel.NewLocalizedText(false, false, nullString, nullString),
-		readWriteModel.ApplicationType_applicationTypeServer, nullString, nullString, nil)
+		readWriteModel.NewLocalizedText(false, false, nil, nil),
+		readWriteModel.ApplicationType_applicationTypeServer, nullString, nullString, []readWriteModel.PascalString{})
 	return readWriteModel.NewEndpointDescription(
 		readWriteModel.NewPascalString(new("opc.tcp://127.0.0.1:"+credentialsTestPort)),
 		server,

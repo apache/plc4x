@@ -178,13 +178,6 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 	if err := writeBuffer.WriteByteArray("senderCertificate", d.senderCertificate); err != nil {
 		return err
 	}
-
-	if d.channelCertificateErr != nil {
-		_errString := d.channelCertificateErr.Error()
-		if err := writeBuffer.WriteString("channelCertificateErr", uint32(len(_errString)*8), _errString, utils.WithEncoding("UTF-8")); err != nil {
-			return err
-		}
-	}
 	if err := writeBuffer.PushContext("serverCertificateChain", utils.WithRenderAsList(true)); err != nil {
 		return err
 	}

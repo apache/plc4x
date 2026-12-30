@@ -146,6 +146,18 @@ Bug Fixes
   protection than the channel could be chosen. A server that
   offers no such endpoint now fails the connection.
 
+- plc4go OPC UA: with discovery=true and security policy
+  Basic256Sha256, the endpoints are asked for on the secure channel
+  opened to server-certificate-file, and the session is created
+  on that same channel once one of them matches the settings of
+  the connection, as in plc4j. Before, discovery ran over an
+  unprotected channel, regardless of the discovery option; the
+  connect did not wait for it and sent a second Hello on the same
+  connection, and the answer was never used. Without
+  server-certificate-file a Basic256Sha256 channel fails, as
+  before, now with a message that says so. The discovery option of plc4go
+  defaults to false (plc4j: true).
+
 - plc4go OPC UA: serializing a request header panicked, as
   every request header carries a null audit entry id and an
   empty additional header: a null string, and a message built in
