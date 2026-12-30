@@ -282,6 +282,11 @@ Bug Fixes
   than an array can hold, now goes without the attributes read
   from the server, as if they could not be read, and a warning is
   logged.
+- plc4j OPC UA: the sequence numbers a PublishResponse lists were
+  collected with work growing with the square of their number, and
+  all of them were acknowledged in the next request. They are now
+  collected in linear time, each once, and at most 1024 are
+  acknowledged per request; the server lists the rest again.
 - plc4go OPC UA: a username/password login encrypted the password
   to the server certificate of the CreateSession response, which
   this driver does not verify. A connection string with a

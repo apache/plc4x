@@ -75,7 +75,15 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
 
     private final AtomicLong clientHandles = new AtomicLong(1L);
 
-    private final List<SubscriptionAcknowledgement> outstandingAcknowledgements = new CopyOnWriteArrayList<>();
+    /**
+     * The most sequence numbers acknowledged in one publish request. A PublishResponse lists every
+     * notification the server still holds for retransmission, as many as fit in a message; the
+     * rest stay listed until a later request acknowledges them.
+     */
+    static final int MAX_ACKNOWLEDGEMENTS_PER_PUBLISH = 1024;
+
+    /** Sequence numbers to acknowledge with the next publish request, in the order listed. */
+    private final Set<Long> pendingAcknowledgements = new LinkedHashSet<>();
     private ScheduledFuture<?> publishTask;
 
     /** Most recent value per tag, used to re-report CYCLIC tags on their own schedule. */
@@ -242,23 +250,18 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
      * Which includes a request for an update of the previously agreed upon list of tags.
      * The server will respond at most once every cycle.
      */
-    private void sendPublishRequest() {
+    void sendPublishRequest() {
         RequestHeader requestHeader = conversation.createRequestHeader(this.revisedCycleTime * 10);
 
-        //Make a copy of the outstanding requests, so it isn't modified while we are putting the ack list together.
-        List<SubscriptionAcknowledgement> acks = new ArrayList<>(outstandingAcknowledgements);
         // do not send -1 when requesting publish, the -1 value indicates NULL value
         // which might result in corruption of subscription for some servers
-        int ackLength = acks.size();
-        outstandingAcknowledgements.removeAll(acks);
+        List<SubscriptionAcknowledgement> acks = takeAcknowledgements();
 
         PublishRequest publishRequest = new PublishRequest(requestHeader, acks);
-        logger.trace("Sent publish request with {} acks", ackLength);
+        logger.trace("Sent publish request with {} acks", acks.size());
         //  Create Consumer for the response message, error and timeout to be sent to the Secure Channel
         conversation.submit(publishRequest, PublishResponse.class).thenAccept(responseMessage -> {
-            for (long availableSequenceNumber : responseMessage.getAvailableSequenceNumbers()) {
-                outstandingAcknowledgements.add(new SubscriptionAcknowledgement(this.subscriptionId, availableSequenceNumber));
-            }
+            rememberAcknowledgements(responseMessage.getAvailableSequenceNumbers());
 
             NotificationMessage message = responseMessage.getNotificationMessage();
             if (message.getNotificationData() != null) {
@@ -288,6 +291,42 @@ public class OpcuaSubscriptionHandle implements PlcSubscriptionHandle {
         });
     }
 
+
+    /**
+     * Notes the sequence numbers a PublishResponse lists for the next request to acknowledge. A
+     * number listed again is noted once, and no more than {@link #MAX_ACKNOWLEDGEMENTS_PER_PUBLISH}
+     * are kept: the server lists the others again in its next response.
+     */
+    private void rememberAcknowledgements(List<Long> availableSequenceNumbers) {
+        if (availableSequenceNumbers == null) {
+            return;
+        }
+        synchronized (pendingAcknowledgements) {
+            for (Long sequenceNumber : availableSequenceNumbers) {
+                if (pendingAcknowledgements.size() >= MAX_ACKNOWLEDGEMENTS_PER_PUBLISH) {
+                    logger.debug("Subscription {}: {} sequence numbers listed, acknowledging {} with the next "
+                        + "publish request", subscriptionId, availableSequenceNumbers.size(),
+                        MAX_ACKNOWLEDGEMENTS_PER_PUBLISH);
+                    return;
+                }
+                if (sequenceNumber != null) {
+                    pendingAcknowledgements.add(sequenceNumber);
+                }
+            }
+        }
+    }
+
+    /** Takes the noted sequence numbers as the acknowledgements of the next publish request. */
+    private List<SubscriptionAcknowledgement> takeAcknowledgements() {
+        synchronized (pendingAcknowledgements) {
+            List<SubscriptionAcknowledgement> acks = new ArrayList<>(pendingAcknowledgements.size());
+            for (Long sequenceNumber : pendingAcknowledgements) {
+                acks.add(new SubscriptionAcknowledgement(subscriptionId, sequenceNumber));
+            }
+            pendingAcknowledgements.clear();
+            return acks;
+        }
+    }
 
     /**
      * Stop the subscriber either on disconnect or on error
