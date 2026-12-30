@@ -22,7 +22,8 @@
 //
 // plc4j's driver is a passive listener: it joins the network, receives COV notifications and names their objects
 // from EDE files; it sends no request. plc4go's reads, writes and subscribes, and has the options of a BACnet
-// client. The UDP port it binds is the udp transport's option udp.local-port.
+// client. The UDP port either binds is the udp transport's option udp.local-port, not a driver option: plc4go
+// binds 47808 when it is not given, plc4j the transport's default, an ephemeral port.
 
 // The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
 // PLC4Py have no BACnet/IP driver.

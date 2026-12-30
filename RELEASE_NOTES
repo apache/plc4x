@@ -27,6 +27,10 @@ New Features
   warnings go to the new DriverBase.Logger, which a connection
   the driver opens also logs to unless it has a logger of its
   own.
+- plc4go: the udp transport reads udp.local-port, the local port
+  it binds, as the plc4j and plc4net udp transports do (0 binds an
+  ephemeral port). It also replaces the port a driver asks for
+  (BACnet/IP: 47808).
 - plc4go S7: the read-timeout-ms connection option (default 10000)
   bounds each request the driver sends (read, write, the UserData
   requests of browsing, subscriptions and the SZL probe, and the
@@ -112,10 +116,8 @@ New Features
 - plc4j UMAS: the configuration classes are generated from
   umas.options. A UmasConfiguration created with new has the
   declared defaults (request-timeout-ms 4000, max-frame-size
-  65535, browser-generate-array-nodes true) instead of 0, 0 and
-  false. The description of browser-generate-array-nodes says
-  that neither plc4j nor plc4go reads it yet. Option names,
-  defaults and parsing are otherwise unchanged.
+  65535) instead of 0 and 0. Option names, defaults and parsing
+  are otherwise unchanged.
 
 - plc4go SLMP: the connection options are read by code generated
   from slmp.options, as in plc4j. request-timeout-ms ends at
@@ -408,52 +410,69 @@ Incompatible changes
   quoting it; an empty key now means no key.
 
 - plc4j C-Bus: CBusConfiguration and CBusTcpTransportConfiguration
-  are generated from c-bus.options, with the same names, option,
-  default and getters; the srchk field is private now (it was
-  public). Connection strings keep their meaning.
+  are generated from c-bus.options, with the same names, option
+  and getters; the srchk field is private now (it was public).
+  srchk defaults to true, as in plc4go: the driver reads and
+  writes the PCI's messages with checksums unless the connection
+  string says srchk=false, which a PCI out of reset (no SRCHK)
+  needs. Before, srchk was accepted and then ignored, and the
+  driver always read the messages without a checksum.
 
 - plc4go C-Bus: the connection options are generated from
   c-bus.options and have kebab-case names: srchk, exstat, pun,
   local-sal, pcn, idmon, monitor, smart, xon-xoff, connect,
-  monitored-application-1 and monitored-application-2. The old
-  names (Srchk, LocalSal, XonXoff, MonitoredApplication1, ..., and
-  any case of the one-word ones) still work, log a deprecation
-  warning and will be removed; when both are given, what won before
-  wins: the old name over a new one it did not read (LocalSal over
-  local-sal), a one-word name or another spelling in any case over
-  the field's own (monitor and MONITOR over Monitor). So do the old
-  values: a boolean written 1, t, 0 or f, and
-  an application written in hex (0x38) or octal (070), which the
-  specification writes as a decimal number (56). srchk and
-  traceEnabled are no longer reported as unknown options (srchk
-  was applied and reported at once).
+  monitored-application-1 and monitored-application-2, matched as
+  written. The names the driver read before (Srchk, LocalSal,
+  XonXoff, MonitoredApplication1, ..., and any case of the
+  one-word ones) are unknown options now: they are reported and
+  change nothing. A boolean is true or false (in any case; 1, t,
+  0 and f are refused) and an application a decimal number (56;
+  0x38 is refused, 070 is seventy). srchk and traceEnabled are no
+  longer reported as unknown options (srchk was applied and
+  reported at once).
 
 - plc4j BACnet/IP: BacNetIpConfiguration and
   BacNetUdpTransportConfiguration are generated from
   bacnetip.options, with the same names, options and defaults. The
   EDE file and directory are read with getEdeFilePath() and
-  getEdeDirectoryPath() (getEdeFile(), getEdeDirectory() and their
-  setters still work and are deprecated). The driver names its
+  getEdeDirectoryPath(); getEdeFile(), getEdeDirectory() and their
+  setters are removed. The driver names its
   default port, 47808, in defaultPorts("udp"), which was empty.
   Connection strings keep their meaning.
 
 - plc4go BACnet/IP: the connection options are generated from
-  bacnetip.options and have kebab-case names: local-device-id,
-  local-network-number, max-apdu-length-accepted,
-  segmentation-supported, max-segments-accepted, vendor-id,
-  foreign-device-bbmd, foreign-device-ttl, apdu-timeout-ms,
-  apdu-retries, cov-lifetime-seconds, discovery-timeout-seconds,
-  static-devices, remote-network, remote-address,
-  peer-max-apdu-length-accepted and peer-segmentation-supported
-  (local-port keeps its name). They are matched as written. The old
-  names (LocalDeviceId, ApduTimeoutMs, ..., in any case) still work,
-  log a deprecation warning and will be removed; when both are
-  given, the old name wins. So do numbers written in hex (0x4D4D) or
-  octal (017), which the specification writes in decimal. Discovery
-  hands out the routing options of a routed device as
-  remote-network and remote-address (it named them RemoteNetwork
-  and RemoteAddress). apdu-timeout-ms ends at 2147483647 ms, as an
-  int does in plc4j (the option is not used yet).
+  bacnetip.options and have kebab-case names:
+  max-apdu-length-accepted, segmentation-supported,
+  max-segments-accepted, apdu-timeout-ms, apdu-retries,
+  cov-lifetime-seconds, discovery-timeout-seconds, remote-network,
+  remote-address, peer-max-apdu-length-accepted and
+  peer-segmentation-supported, matched as written. The names the
+  driver read before (LocalDeviceId, ApduTimeoutMs, ..., in any
+  case) are unknown options now: they are reported and change
+  nothing. Numbers are decimal (0x4D4D is refused, 017 is
+  seventeen). Discovery hands out the routing options of a routed
+  device as remote-network and remote-address (it named them
+  RemoteNetwork and RemoteAddress).
+
+- plc4go BACnet/IP: the options the driver read and never used are
+  gone: local-device-id, local-network-number, vendor-id,
+  foreign-device-bbmd, foreign-device-ttl and static-devices (the
+  driver sends no I-Am, registers at no BBMD and has no table of
+  static devices). The driver option local-port is gone too: the
+  UDP port the driver binds is the udp transport's option
+  udp.local-port, as in plc4j; without it the driver binds 47808,
+  as before, and udp.local-port=0 binds an ephemeral port.
+
+- plc4go BACnet/IP: apdu-timeout-ms (default 3000, from 1) bounds
+  the wait for the answer to a read, a write or a COV subscription
+  that is not sent in segments; the driver waited up to a minute
+  whatever it said.
+
+- plc4j and plc4go UMAS: browser-generate-array-nodes is no longer
+  an option. Nothing read it: both browsers list an array as one
+  item with its ArrayInfo. A connection string that sets it is
+  warned about as any unknown option, and UmasConfiguration has no
+  isBrowserGenerateArrayNodes() and setBrowserGenerateArrayNodes().
 
 - plc4j IEC 60870-5-104: Iec608705014Configuration and
   Iec608705014TcpTransportConfiguration are generated from
@@ -530,16 +549,16 @@ Bug Fixes
 - plc4go BACnet/IP: a connection option with a value it does not
   take fails the connection before anything is opened, as in the
   other plc4go drivers: a number that is not one or does not fit
-  (ApduRetries=1000), RemoteNetwork without RemoteAddress or the
-  other way round, a RemoteAddress that is neither <ip>:<port> nor
-  0x hex, and a local-port that is not a port number. Before, the
-  connection logged a warning and ran with every option at its
-  default (a bad local-port: with 47808), or addressed the local
-  segment instead of the routed device. local-port and traceEnabled
-  are no longer reported as unknown options.
+  (apdu-retries=1000), remote-network without remote-address or
+  the other way round, a remote-address that is neither
+  <ip>:<port> nor 0x hex, and a udp.local-port that is not a port
+  number. Before, the connection logged a warning and ran with
+  every option at its default (a bad local port: with 47808), or
+  addressed the local segment instead of the routed device.
+  traceEnabled is no longer reported as an unknown option.
 
-- plc4go BACnet/IP: a SegmentationSupported or
-  PeerSegmentationSupported option that is not segmented-both,
+- plc4go BACnet/IP: a segmentation-supported or
+  peer-segmentation-supported option that is not segmented-both,
   segmented-transmit, segmented-receive or no-segmentation fails
   the connection; before, it silently stood for segmented-both
   (ours) or no-segmentation (the peer's). The values are taken in

@@ -69,6 +69,10 @@ The only supported transport is `udp`:
 ----
 bacnet-ip:udp://192.168.178.101:47808
 ----
+The local UDP port the driver binds is the transport's option `udp.local-port`. The Go driver binds 47808, the
+port BACnet devices send their answers and notifications to, unless `udp.local-port` names another (`0` binds an
+ephemeral port, for several connections in one process); the Java driver binds what `udp.local-port` says, by
+default an ephemeral port.
 
 == Connection String Options
 
