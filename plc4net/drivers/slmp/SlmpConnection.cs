@@ -52,7 +52,9 @@ namespace org.apache.plc4net.drivers.slmp
         private const int MaxMultiBlockReadPoints = 960;
         private const int MaxMultiBlockWriteBlocks = 120;
         private const int MaxMultiBlockWriteCost = 960;
-        private const ushort DefaultMonitoringTimer = 16;
+        // plc4j (@IntDefaultValue(0x0000)) and plc4go: 0 lets the device wait as long as it needs; the client bounds
+        // the wait with request-timeout-ms.
+        private const ushort DefaultMonitoringTimer = 0;
 
         private static readonly DefaultPlcConnectionMetadata Metadata = new DefaultPlcConnectionMetadata
         {

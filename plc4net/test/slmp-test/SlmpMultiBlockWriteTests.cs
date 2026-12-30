@@ -47,7 +47,7 @@ namespace org.apache.plc4net.test.slmp
 
             Assert.All(response.TagNames, name => Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode(name)));
             Assert.Equal(Convert.FromHexString(
-                "500000FFFF03001A001000061400000101" +
+                "500000FFFF03001A000000061400000101" +
                 "000000A80200111122220000009001000180"),
                 transport.GetAllWrittenData());
         }

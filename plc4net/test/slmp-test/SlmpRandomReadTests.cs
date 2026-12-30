@@ -48,7 +48,7 @@ namespace org.apache.plc4net.test.slmp
             Assert.Equal((ushort)0x1234, response.GetValue("word")!.GetUshort());
             Assert.Equal((ushort)0x5678, response.GetValue("uint")!.GetUshort());
             Assert.Equal(Convert.FromHexString(
-                "500000FFFF030014001000030400000201000000A8000100B4DC0500A8"),
+                "500000FFFF030014000000030400000201000000A8000100B4DC0500A8"),
                 transport.GetAllWrittenData());
         }
 
@@ -77,8 +77,8 @@ namespace org.apache.plc4net.test.slmp
             Assert.True(response.GetValue("bit")!.GetBool());
             Assert.Equal((ushort)0x5678, response.GetValue("second")!.GetUshort());
             Assert.Equal(Convert.FromHexString(
-                "500000FFFF030010001000030400000200000000A8000100B4" +
-                "500000FFFF03000C00100001040100640000900100"),
+                "500000FFFF030010000000030400000200000000A8000100B4" +
+                "500000FFFF03000C00000001040100640000900100"),
                 await frames);
         }
 
@@ -105,8 +105,8 @@ namespace org.apache.plc4net.test.slmp
             Assert.Equal((ushort)0x1234, response.GetValue("word")!.GetUshort());
             Assert.True(response.GetValue("bit")!.GetBool());
             Assert.Equal(Convert.FromHexString(
-                "500000FFFF03000C00100001040000000000A80100" +
-                "500000FFFF03000C00100001040100000000900100"),
+                "500000FFFF03000C00000001040000000000A80100" +
+                "500000FFFF03000C00000001040100000000900100"),
                 await frames);
         }
 

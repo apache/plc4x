@@ -30,8 +30,8 @@ namespace org.apache.plc4net.test.slmp
     public class SlmpSubscriptionTests
     {
         [Theory]
-        [InlineData("D100:WORD", "D00000FFFF0300040000003412", "500000FFFF03000C00100001040000640000A80100")]
-        [InlineData("M100:BOOL", "D00000FFFF03000300000010", "500000FFFF03000C00100001040100640000900100")]
+        [InlineData("D100:WORD", "D00000FFFF0300040000003412", "500000FFFF03000C00000001040000640000A80100")]
+        [InlineData("M100:BOOL", "D00000FFFF03000300000010", "500000FFFF03000C00000001040100640000900100")]
         public async Task Cyclic_subscription_uses_existing_batch_read_and_connection_remains_readable(
             string address, string reply, string expected)
         {

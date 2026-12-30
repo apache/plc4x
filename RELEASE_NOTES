@@ -213,6 +213,10 @@ Bug Fixes
   certificate names the host the client connected to (DNS name or IP
   address in its subject alternative names), and server-certificate-file
   remains enforced on every channel also when tls.trust-store is set.
+- plc4net SLMP: monitoring-timer defaults to 0, as in plc4j and
+  plc4go (was 16): the device waits as long as it needs, and
+  request-timeout-ms bounds the wait.
+
 - plc4net S7: the rack, slot, device group and TSAP options have
   the names of plc4j and plc4go: cotp.remote-rack,
   cotp.remote-slot, cotp.local-rack, cotp.local-slot,

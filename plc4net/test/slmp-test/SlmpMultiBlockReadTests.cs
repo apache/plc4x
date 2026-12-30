@@ -59,7 +59,7 @@ namespace org.apache.plc4net.test.slmp
             Assert.True(bits.GetIndex(16).GetBool());
             Assert.True(bits.GetIndex(19).GetBool());
             Assert.Equal(Convert.FromHexString(
-                "500000FFFF030014001000060400000101000000A80200000000900200"),
+                "500000FFFF030014000000060400000101000000A80200000000900200"),
                 transport.GetAllWrittenData());
         }
 
