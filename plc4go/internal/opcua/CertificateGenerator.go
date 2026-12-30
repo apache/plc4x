@@ -20,131 +20,74 @@
 package opcua
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/tls"
+	"crypto/sha1"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/pem"
 	"math/big"
-	"net"
+	"net/url"
+	"os"
 	"time"
 
 	"github.com/apache/plc4x/plc4go/spi/errors"
 )
 
+// certificateKeySize is the size of the RSA key of a generated certificate, as in plc4j.
+const certificateKeySize = 2048
+
+// generateCertificate generates a self-signed application instance certificate for the client,
+// as plc4j's CertificateGenerator does: an end entity certificate (no CA) with the application URI
+// and the host name as subject alternative names, signed with SHA-256 by its own key.
 func generateCertificate() (*CertificateKeyPair, error) {
-	// From: https://gist.github.com/shaneutt/5e1995295cff6721c89a71d13a71c251
-	// set up our CA certificate
-	ca := &x509.Certificate{
-		SerialNumber: big.NewInt(40),
-		Subject: pkix.Name{
-			CommonName:         "Apache PLC4X Driver Client",
-			Organization:       []string{"Apache Software Foundation"},
-			OrganizationalUnit: []string{"dev"},
-			Locality:           []string{""},
-			Country:            []string{"US"},
-			Province:           []string{""},
-		},
-		NotBefore:             time.Now().Add(-24 * time.Hour),
+	privateKey, err := rsa.GenerateKey(rand.Reader, certificateKeySize)
+	if err != nil {
+		return nil, errors.Wrap(err, "error generating key")
+	}
+	// X.509 wants a positive serial of at most 20 octets.
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 126))
+	if err != nil {
+		return nil, errors.Wrap(err, "error generating serial number")
+	}
+	serial.SetBit(serial, 126, 1)
+	publicKeyBytes := x509.MarshalPKCS1PublicKey(&privateKey.PublicKey)
+	subjectKeyId := sha1.Sum(publicKeyBytes)
+	applicationUri, err := url.Parse(*APPLICATION_URI.GetStringValue())
+	if err != nil {
+		return nil, errors.Wrap(err, "error parsing the application URI")
+	}
+	subject := pkix.Name{
+		CommonName:         "Apache PLC4X Driver Client",
+		Organization:       []string{"Apache Software Foundation"},
+		OrganizationalUnit: []string{"dev"},
+		Province:           []string{"DE"},
+		Country:            []string{"US"},
+	}
+	template := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               subject,
+		Issuer:                subject,
+		NotBefore:             time.Now().AddDate(0, 0, -1),
 		NotAfter:              time.Now().AddDate(25, 0, 0),
-		IsCA:                  true,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		IsCA:                  false,
 		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment | x509.KeyUsageKeyEncipherment | x509.KeyUsageDataEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
+		SubjectKeyId:          subjectKeyId[:],
+		AuthorityKeyId:        subjectKeyId[:],
+		URIs:                  []*url.URL{applicationUri},
+		SignatureAlgorithm:    x509.SHA256WithRSA,
 	}
-
-	// create our private and public key
-	caPrivateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, errors.Wrap(err, "error generating key")
+	if hostname, err := os.Hostname(); err == nil && hostname != "" {
+		template.DNSNames = []string{hostname}
 	}
-
-	// create the CA
-	caBytes, err := x509.CreateCertificate(rand.Reader, ca, ca, &caPrivateKey.PublicKey, caPrivateKey)
-	if err != nil {
-		return nil, errors.Wrap(err, "error creating certificate")
-	}
-
-	// pem encode
-	caPEM := new(bytes.Buffer)
-	if err := pem.Encode(caPEM, &pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: caBytes,
-	}); err != nil {
-		return nil, errors.Wrap(err, "error pem encode")
-	}
-
-	caPrivateKeyPEM := new(bytes.Buffer)
-	if err := pem.Encode(caPrivateKeyPEM, &pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(caPrivateKey),
-	}); err != nil {
-		return nil, errors.Wrap(err, "error pem encode")
-	}
-
-	// set up our server certificate
-	cert := &x509.Certificate{
-		SerialNumber: big.NewInt(2019),
-		Subject: pkix.Name{
-			Organization:  []string{"Company, INC."},
-			Country:       []string{"US"},
-			Province:      []string{""},
-			Locality:      []string{"San Francisco"},
-			StreetAddress: []string{"Golden Gate Bridge"},
-			PostalCode:    []string{"94016"},
-		},
-		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().AddDate(10, 0, 0),
-		SubjectKeyId: []byte{1, 2, 3, 4, 6},
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-	}
-
-	certPrivateKey, err := rsa.GenerateKey(rand.Reader, 4096)
-	if err != nil {
-		return nil, errors.Wrap(err, "error generating key")
-	}
-
-	certBytes, err := x509.CreateCertificate(rand.Reader, cert, ca, &certPrivateKey.PublicKey, caPrivateKeyPEM)
+	certificateBytes, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
 	if err != nil {
 		return nil, errors.Wrap(err, "error creating certificate")
 	}
-
-	certPEM := new(bytes.Buffer)
-	if err := pem.Encode(certPEM, &pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: certBytes,
-	}); err != nil {
-		return nil, errors.Wrap(err, "error pem encode")
-	}
-
-	certPrivKeyPEM := new(bytes.Buffer)
-	if err := pem.Encode(certPrivKeyPEM, &pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(certPrivateKey),
-	}); err != nil {
-		return nil, errors.Wrap(err, "error pem encode")
-	}
-
-	serverCert, err := tls.X509KeyPair(certPEM.Bytes(), certPrivKeyPEM.Bytes())
+	certificate, err := x509.ParseCertificate(certificateBytes)
 	if err != nil {
-		return nil, errors.Wrap(err, "error building keypair")
+		return nil, errors.Wrap(err, "error parsing the generated certificate")
 	}
-
-	serverTLSConf := &tls.Config{
-		Certificates: []tls.Certificate{serverCert},
-	}
-	_ = serverTLSConf
-
-	certpool := x509.NewCertPool()
-	certpool.AppendCertsFromPEM(caPEM.Bytes())
-	clientTLSConf := &tls.Config{
-		RootCAs: certpool,
-	}
-	_ = clientTLSConf
-
-	return NewCertificateKeyPair(caPrivateKey, cert), nil
+	return NewCertificateKeyPair(privateKey, certificate), nil
 }
