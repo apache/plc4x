@@ -133,6 +133,16 @@ public class TestCertificateGenerator {
     }
 
     public static Entry<PrivateKey, X509Certificate> generate(int keySize, String dn, long validitySec) {
+        return generateValidBetween(keySize, dn, new Date(),
+            new Date(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(validitySec)));
+    }
+
+    /**
+     * Generates a self-signed certificate with the given validity period, which may lie in the past
+     * or in the future.
+     */
+    public static Entry<PrivateKey, X509Certificate> generateValidBetween(int keySize, String dn, Date notBefore,
+        Date notAfter) {
         try {
             KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
             keyPairGenerator.initialize(keySize, new SecureRandom());
@@ -141,8 +151,8 @@ public class TestCertificateGenerator {
             X509v3CertificateBuilder certGen = new JcaX509v3CertificateBuilder(
                 new X500Principal(dn),
                 serialNumber(),
-                new Date(),
-                new Date(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(validitySec)),
+                notBefore,
+                notAfter,
                 new X500Principal(dn),
                 keyPair.getPublic()
             );

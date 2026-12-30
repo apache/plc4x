@@ -22,6 +22,8 @@ package org.apache.plc4x.java.opcua.security;
 import java.security.MessageDigest;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
+import java.security.cert.CertificateNotYetValidException;
 import java.security.cert.X509Certificate;
 import java.util.Objects;
 
@@ -44,6 +46,15 @@ public class PinnedCertificateVerifier implements CertificateVerifier {
     public void checkCertificateTrusted(X509Certificate certificate) throws CertificateException {
         if (certificate == null || !MessageDigest.isEqual(pinnedEncoded, certificate.getEncoded())) {
             throw new CertificateException("Server certificate does not match the pinned 'server-certificate-file'.");
+        }
+        try {
+            certificate.checkValidity();
+        } catch (CertificateExpiredException e) {
+            throw new CertificateException("The pinned server certificate ('server-certificate-file') expired at "
+                + certificate.getNotAfter().toInstant() + ".", e);
+        } catch (CertificateNotYetValidException e) {
+            throw new CertificateException("The pinned server certificate ('server-certificate-file') is not valid before "
+                + certificate.getNotBefore().toInstant() + ".", e);
         }
     }
 

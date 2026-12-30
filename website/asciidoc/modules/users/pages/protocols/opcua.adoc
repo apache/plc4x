@@ -61,7 +61,6 @@ certificates as described in <<Certificate verification>>, with these difference
 `.cer` and `.der` files are read (an OPC UA `trusted/certs` folder); `tls.trust-store-type` is `pem`
 (the default) or `der`. It does not read PKCS#12 or JKS stores, so `tls.trust-store-password` is
 not read: export the trusted certificates as PEM instead. Chains signed with SHA-1 are refused.
-* A certificate pinned with `server-certificate-file` also has to be within its validity period.
 * On a channel with a security policy other than None it needs `server-certificate-file`: it does
 not take the server certificate from discovery.
 * It does not compare the server's host name or application URI with the certificate.
@@ -239,9 +238,9 @@ configured, the server certificate is rejected and the connection fails. Configu
 * `tls.trust-store` - validate the certificate chain against the given trust store. The acceptance
 relies on regular TLS checks (expiry date, certificate path etc.); it does not validate OPC UA
 specific parts such as the application URI.
-* `server-certificate-file` - pin trust to exactly that certificate. Only the certificate read
-from the configured file is trusted; a certificate learned over the unauthenticated discovery
-channel is never used as a trust anchor.
+* `server-certificate-file` - pin trust to exactly that certificate, within its validity period.
+Only the certificate read from the configured file is trusted; a certificate learned over the
+unauthenticated discovery channel is never used as a trust anchor.
 
 On a channel with a security policy other than None the secure channel is opened to one server
 certificate, the one of `server-certificate-file` (which such a channel needs). The certificate in the OpenSecureChannel response, the one in the CreateSession

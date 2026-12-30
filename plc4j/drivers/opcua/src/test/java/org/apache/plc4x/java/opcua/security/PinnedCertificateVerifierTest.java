@@ -19,7 +19,12 @@
 package org.apache.plc4x.java.opcua.security;
 
 import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
+import java.security.cert.CertificateNotYetValidException;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import org.apache.plc4x.java.opcua.TestCertificateGenerator;
 import org.junit.jupiter.api.Test;
@@ -80,5 +85,33 @@ class PinnedCertificateVerifierTest {
         PinnedCertificateVerifier verifier = new PinnedCertificateVerifier(pinned);
         assertThatThrownBy(() -> verifier.checkCertificateTrusted(null))
             .isInstanceOf(CertificateException.class);
+    }
+
+    /**
+     * The pinned certificate is checked as a trust store checks a certificate: within its validity
+     * period. An expired one, or one not valid yet, is refused although it is the pinned one.
+     */
+    @Test
+    void rejectsThePinnedCertificateOnceItExpired() throws Exception {
+        Instant now = Instant.now();
+        X509Certificate expired = TestCertificateGenerator.generateValidBetween(2048, "CN=server",
+            Date.from(now.minus(Duration.ofDays(2))), Date.from(now.minus(Duration.ofDays(1)))).getValue();
+        PinnedCertificateVerifier verifier = new PinnedCertificateVerifier(expired);
+        assertThatThrownBy(() -> verifier.checkCertificateTrusted(expired))
+            .isInstanceOf(CertificateException.class)
+            .hasMessageContaining("expired")
+            .hasCauseInstanceOf(CertificateExpiredException.class);
+    }
+
+    @Test
+    void rejectsThePinnedCertificateBeforeItIsValid() throws Exception {
+        Instant now = Instant.now();
+        X509Certificate notYetValid = TestCertificateGenerator.generateValidBetween(2048, "CN=server",
+            Date.from(now.plus(Duration.ofDays(1))), Date.from(now.plus(Duration.ofDays(2)))).getValue();
+        PinnedCertificateVerifier verifier = new PinnedCertificateVerifier(notYetValid);
+        assertThatThrownBy(() -> verifier.checkCertificateTrusted(notYetValid))
+            .isInstanceOf(CertificateException.class)
+            .hasMessageContaining("not valid before")
+            .hasCauseInstanceOf(CertificateNotYetValidException.class);
     }
 }

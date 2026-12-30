@@ -54,6 +54,10 @@ Incompatible changes
   bind; drivers in OSGi now resolve transports through the
   service registry (see Bug Fixes). This also drops the
   transports-api bundle's requirement on an SCR implementation.
+- plc4j OPC UA: a server certificate pinned with
+  server-certificate-file is trusted only within its validity
+  period, as plc4go and a trust store check it. An expired
+  certificate, or one not valid yet, now fails the connection.
 
 Bug Fixes
 ---------
