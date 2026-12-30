@@ -53,6 +53,7 @@ func Test_init_startsNoSignalHandler(t *testing.T) {
 }
 
 func TestNewRequestTransactionManager(t *testing.T) {
+	customExecutor := NewMockExecutor(t)
 	type args struct {
 		numberOfConcurrentRequests       int
 		requestTransactionManagerOptions []options.WithOption
@@ -69,8 +70,7 @@ func TestNewRequestTransactionManager(t *testing.T) {
 				require.IsType(t, &requestTransactionManager{}, rtm)
 				rtmi := rtm.(*requestTransactionManager)
 				assert.NotNil(t, rtm)
-				assert.NotNil(t, rtmi.executor)
-				assert.Same(t, rtmi.executor, sharedExecutorInstance)
+				assert.Nil(t, rtmi.executor, "without a custom executor the manager runs on the shared one")
 				assert.NotNil(t, rtmi.workLog)
 				assert.NotNil(t, rtmi.ctx)
 				assert.NotNil(t, rtmi.cancelCtx)
@@ -79,18 +79,17 @@ func TestNewRequestTransactionManager(t *testing.T) {
 		},
 		{
 			name: "just create one with option",
-			args: args{
-				numberOfConcurrentRequests: 2,
-				requestTransactionManagerOptions: []options.WithOption{
-					WithCustomExecutor(sharedExecutorInstance),
-				},
+			setup: func(t *testing.T, args *args) {
+				args.numberOfConcurrentRequests = 2
+				args.requestTransactionManagerOptions = []options.WithOption{
+					WithCustomExecutor(customExecutor),
+				}
 			},
 			wantAssert: func(t *testing.T, rtm RequestTransactionManager) bool {
 				require.IsType(t, &requestTransactionManager{}, rtm)
 				rtmi := rtm.(*requestTransactionManager)
 				assert.NotNil(t, rtm)
-				assert.NotNil(t, rtmi.executor)
-				assert.Same(t, rtmi.executor, sharedExecutorInstance)
+				assert.Same(t, customExecutor, rtmi.executor)
 				assert.NotNil(t, rtmi.workLog)
 				assert.NotNil(t, rtmi.ctx)
 				assert.NotNil(t, rtmi.cancelCtx)
@@ -124,9 +123,8 @@ func TestWithCustomExecutor(t *testing.T) {
 		{
 			name: "with a option",
 			args: args{
-				executor: sharedExecutorInstance,
+				executor: NewMockExecutor(t),
 			},
-			want: WithCustomExecutor(sharedExecutorInstance),
 		},
 	}
 	for _, tt := range tests {
@@ -420,7 +418,6 @@ func Test_requestTransactionManager_processWorklog(t *testing.T) {
 					l.PushBack(&requestTransaction{})
 					return *l
 				}(),
-				executor: sharedExecutorInstance,
 			},
 			setup: func(t *testing.T, fields *fields) {
 				fields.executor = pool.NewFixedSizeExecutor(10, 10, options.WithCustomLogger(produceTestingLogger(t)))
@@ -445,7 +442,6 @@ func Test_requestTransactionManager_processWorklog(t *testing.T) {
 					l.PushBack(r2)
 					return *l
 				}(),
-				executor: sharedExecutorInstance,
 			},
 			setup: func(t *testing.T, fields *fields) {
 				fields.executor = pool.NewFixedSizeExecutor(10, 10, options.WithCustomLogger(produceTestingLogger(t)))

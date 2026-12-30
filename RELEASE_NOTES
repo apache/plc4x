@@ -77,6 +77,14 @@ Incompatible changes
   server-certificate-file is trusted only within its validity
   period, as plc4go and a trust store check it. An expired
   certificate, or one not valid yet, now fails the connection.
+- plc4go: the executor the request transaction managers share
+  no longer starts when the package is imported. It starts with
+  the first request and stops once every connection and driver
+  that used it is closed; the next request starts a fresh one.
+  A program that closes its connections and its driver manager
+  is left without a plc4go goroutine. A transaction started
+  before its manager closed and submitted after now fails with
+  "request transaction manager in shutdown" instead of running.
 
 Bug Fixes
 ---------

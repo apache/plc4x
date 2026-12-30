@@ -23,7 +23,6 @@ import (
 	"container/list"
 	"context"
 	"io"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -38,21 +37,6 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
-var sharedExecutorInstance pool.Executor // shared instance
-
-func init() {
-	sharedExecutorInstance = pool.NewFixedSizeExecutor(
-		runtime.NumCPU(),
-		100,
-		options.WithExecutorOptionTracerWorkers(config.TraceTransactionManagerWorkers),
-		config.WithCustomLogger(zerolog.Nop()),
-	)
-	sharedExecutorInstance.Start()
-	// The shared executor lives as long as the process; its workers end with it. A library must not
-	// catch SIGINT or SIGTERM to stop it: signal.Notify turns off the signal's default action, so a
-	// program using plc4go would no longer end on Ctrl-C or on its service manager's SIGTERM.
-}
-
 type RequestTransactionRunnable func(context.Context, RequestTransaction)
 
 // RequestTransactionManager handles transactions
@@ -66,7 +50,12 @@ type RequestTransactionManager interface {
 	StartTransaction(transactionInfo string) RequestTransaction
 }
 
-// NewRequestTransactionManager creates a new RequestTransactionManager
+// NewRequestTransactionManager creates a new RequestTransactionManager.
+//
+// Without WithCustomExecutor the manager runs its operations on an executor shared by all such managers. That
+// executor starts with the first operation submitted to it and stops once every manager that used it is
+// closed. The package starts nothing at import and catches no signal: a library must not, as signal.Notify
+// turns off the signal's default action for the whole program.
 func NewRequestTransactionManager(numberOfConcurrentRequests int, _options ...options.WithOption) RequestTransactionManager {
 	extractTraceTransactionManagerTransactions, _ := options.ExtractTraceTransactionManagerTransactions(_options...)
 	customLogger := options.ExtractCustomLoggerOrDefaultToGlobal(_options...)
@@ -75,8 +64,7 @@ func NewRequestTransactionManager(numberOfConcurrentRequests int, _options ...op
 		currentTransactionId:       0,
 		// note: the zero value is an empty list ready to use. Copying the result of list.New() would leave the
 		// sentinel pointing to the discarded original, which breaks PushBack and makes Front return the sentinel.
-		workLog:  list.List{},
-		executor: sharedExecutorInstance,
+		workLog: list.List{},
 
 		traceTransactionManagerTransactions: extractTraceTransactionManagerTransactions || config.TraceTransactionManagerTransactions,
 
@@ -92,7 +80,8 @@ func NewRequestTransactionManager(numberOfConcurrentRequests int, _options ...op
 	return rtm
 }
 
-// WithCustomExecutor sets a custom Executor for the RequestTransactionManager
+// WithCustomExecutor sets a custom Executor for the RequestTransactionManager. The manager never starts or
+// stops it: its owner does.
 func WithCustomExecutor(executor pool.Executor) options.WithOption {
 	return &withCustomExecutor{executor: executor}
 }
@@ -121,7 +110,7 @@ type requestTransactionManager struct {
 	workLog      list.List `ignore:"true"` // Important, this is a FIFO Queue for Fairness! // TODO: no support for list yet
 	workLogMutex sync.RWMutex
 
-	executor pool.Executor
+	executor pool.Executor // the one from WithCustomExecutor; nil runs the operations on sharedExecutors
 
 	shutdown atomic.Bool // Indicates it this rtm is in shutdown
 
@@ -156,10 +145,19 @@ func (r *requestTransactionManager) SetNumberOfConcurrentRequests(numberOfConcur
 	r.processWorklog()
 }
 
+// submitTransaction is called by the transaction's Submit, which holds its stateChangeMutex.
 func (r *requestTransactionManager) submitTransaction(transaction *requestTransaction) {
 	// Add this Request with the transaction i the work log
 	// Put Transaction into work log at the back as processWorklog drains from the front (FIFO)
 	r.workLogMutex.Lock()
+	if r.closedLocked() {
+		// Started before the manager closed, submitted after: it never runs, like the ones Close found queued.
+		// Close empties the work log under this lock, so a transaction submitted before is failed by Close.
+		r.workLogMutex.Unlock()
+		transaction.completed = true
+		transaction.setCompletionFuture(&completedFuture{errors.New("request transaction manager in shutdown")})
+		return
+	}
 	r.workLog.PushBack(transaction)
 	r.workLogMutex.Unlock()
 	// Try to Process the work log
@@ -173,6 +171,10 @@ func (r *requestTransactionManager) processWorklog() {
 	defer r.workLogMutex.Unlock()
 	r.runningRequestMutex.Lock()
 	defer r.runningRequestMutex.Unlock()
+	if r.closedLocked() {
+		// Nothing is started any more, and a closed manager does not become a user of the shared executor again.
+		return
+	}
 	r.log.Debug().
 		Int("workLogLen", r.workLog.Len()).
 		Int("numberOfConcurrentRequests", r.numberOfConcurrentRequests).
@@ -191,10 +193,21 @@ func (r *requestTransactionManager) processWorklog() {
 		r.runningRequests = append(r.runningRequests, next)
 		// The executor can start the operation before Submit returns. The future is stored under
 		// runningRequestMutex, which failRequest takes before it reads the future.
-		completionFuture := r.executor.Submit(r.ctx, next.transactionId, next.operation)
+		var completionFuture pool.CompletionFuture
+		if r.executor != nil {
+			completionFuture = r.executor.Submit(r.ctx, next.transactionId, next.operation)
+		} else {
+			completionFuture = sharedExecutors.submit(r.ctx, r, next)
+		}
 		next.setCompletionFuture(completionFuture)
 		r.workLog.Remove(front)
 	}
+}
+
+// closedLocked reports whether closeLocked ran. The caller holds workLogMutex, which closeLocked holds while it
+// cancels the context.
+func (r *requestTransactionManager) closedLocked() bool {
+	return r.ctx != nil && r.ctx.Err() != nil
 }
 
 func (r *requestTransactionManager) StartTransaction(transactionInfo string) RequestTransaction {
@@ -309,6 +322,10 @@ func (r *requestTransactionManager) CloseGraceful(timeout time.Duration) error {
 		}
 		transaction.stateChangeMutex.Unlock()
 	}
+	if r.executor == nil {
+		// The shared executor stops once its last user is closed.
+		sharedExecutors.release(r)
+	}
 	r.log.Debug().Int("failedQueued", len(queued)).Msg("closed")
 	return nil
 }
@@ -327,12 +344,12 @@ func (r *requestTransactionManager) closeLocked() []*requestTransaction {
 	for element := r.workLog.Front(); element != nil; element = r.workLog.Front() {
 		queued = append(queued, r.workLog.Remove(element).(*requestTransaction))
 	}
-	// The executor is never this manager's to close. It is either the process-wide shared one or
-	// one the caller handed over with WithCustomExecutor, and in both cases it outlives this
-	// manager: whoever created it is still using it and still has to stop it. Closing it from here
-	// stopped it for everybody else on it, which is every other connection of a driver that gives
-	// each connection its own manager the way modbus does - and a stopped executor never runs the
-	// work queued into it, so those connections simply never send anything again.
+	// The executor is never this manager's to close. One handed over with WithCustomExecutor
+	// belongs to whoever created it, and the shared one stops with its last user (CloseGraceful).
+	// Closing it from here stopped it for everybody else on it, which is every other connection
+	// of a driver that gives each connection its own manager the way modbus does - and a stopped
+	// executor never runs the work queued into it, so those connections simply never send
+	// anything again.
 	r.cancelCtx()
 	return queued
 }
