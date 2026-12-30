@@ -73,7 +73,9 @@ func (d *TcpDriver) GetConnection(ctx context.Context, transportUrl url.URL, tra
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
+	// Modbus over UDP listens on 502 as well.
 	driverOptions["defaultTcpPort"] = []string{"502"}
+	driverOptions["defaultUdpPort"] = []string{"502"}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
