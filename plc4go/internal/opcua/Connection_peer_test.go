@@ -320,3 +320,29 @@ func TestConnection_connect_toAPeer(t *testing.T) {
 	_, peer, _ := connectToPeer(t)
 	assert.Equal(t, []string{"Hello", "OpenSecureChannel", "CreateSession", "ActivateSession"}, peer.saw())
 }
+
+// A read of scalar nodes of a few types reaches the server and is answered.
+func TestConnection_read_withAPeer(t *testing.T) {
+	connection, peer, _ := connectToPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer.lock.Lock()
+	peer.values["Boolean"] = readWriteModel.NewVariantBoolean(false, false, nil, nil, nil, []byte{1})
+	peer.values["Int16"] = readWriteModel.NewVariantInt16(false, false, nil, nil, nil, []int16{-16})
+	peer.values["Int32"] = readWriteModel.NewVariantInt32(false, false, nil, nil, nil, []int32{-32})
+	peer.values["UInt32"] = readWriteModel.NewVariantUInt32(false, false, nil, nil, nil, []uint32{32})
+	peer.values["Float"] = readWriteModel.NewVariantFloat(false, false, nil, nil, nil, []float32{3.5})
+	peer.values["Double"] = readWriteModel.NewVariantDouble(false, false, nil, nil, nil, []float64{6.25})
+	peer.values["String"] = readWriteModel.NewVariantString(false, false, nil, nil, nil, []readWriteModel.PascalString{readWriteModel.NewPascalString(new("text"))})
+	peer.values["NullString"] = readWriteModel.NewVariantString(false, false, nil, nil, nil, []readWriteModel.PascalString{readWriteModel.NewPascalString(nil)})
+	peer.lock.Unlock()
+
+	tags := map[string]string{"nullString": "ns=2;s=NullString;STRING", "unknown": "ns=2;s=Unknown;DINT"}
+	for name, address := range peerTags {
+		tags[name] = address
+	}
+	response := readFromPeer(t, ctx, connection, peerTags)
+	for name := range peerTags {
+		assert.Equal(t, "OK", response.GetResponseCode(name).GetName(), "read %s", name)
+	}
+}

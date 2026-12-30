@@ -147,11 +147,9 @@ func (s *Subscriber) onSubscribeCreateSubscription(ctx context.Context, cycleTim
 		nil,
 		nil)
 
-	extObject := readWriteModel.NewExtensiblePayload(
-		nil,
-		readWriteModel.NewRootExtensionObject(
-			expandedNodeId, createSubscriptionRequest,
-		),
+	// Only the request: submit puts it into a message with the sequence header.
+	extObject := readWriteModel.NewRootExtensionObject(
+		expandedNodeId, createSubscriptionRequest,
 	)
 
 	buffer := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
