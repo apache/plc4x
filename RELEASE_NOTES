@@ -79,6 +79,12 @@ Bug Fixes
   (any security policy other than None), a password the token
   policy says to encrypt, or a user certificate token, which
   are still refused without one.
+- plc4j OPC UA: a username and password login under a user
+  token policy of None (only with allow-insecure-credentials)
+  was rejected with BadUserAccessDenied: the driver sent the
+  block that is meant for encryption (length, password, server
+  nonce) as the password. It now sends the password itself and
+  no encryption algorithm.
 - plc4go ADS: a connection that was set up never reported
   itself as connected, so IsConnected was always false and Ping
   failed with "not connected" without asking the device. It is
