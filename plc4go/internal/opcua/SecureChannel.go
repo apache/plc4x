@@ -113,7 +113,7 @@ type SecureChannel struct {
 	authenticationToken       readWriteModel.NodeIdTypeDefinition
 	codec                     *MessageCodec
 	channelTransactionManager *SecureChannelTransactionManager
-	lifetime                  uint32
+	lifetime                  atomic.Uint32 // ms; the keepalive reads it while a renewal sets it
 	keepAliveStateChange      sync.Mutex
 	keepAliveIndicator        atomic.Bool
 	keepAliveWg               sync.WaitGroup
@@ -141,12 +141,12 @@ func NewSecureChannel(log zerolog.Logger, ctx DriverContext, configuration Confi
 		clientNonce:               utils.RandomBytes(NONCE_LENGTH),
 		keyStoreFile:              configuration.KeyStoreFile,
 		channelTransactionManager: NewSecureChannelTransactionManager(log),
-		lifetime:                  DEFAULT_CONNECTION_LIFETIME,
 		log:                       log,
 	}
 	s.requestHandleGenerator.Store(1)
 	s.channelId.Store(1)
 	s.tokenId.Store(1)
+	s.lifetime.Store(DEFAULT_CONNECTION_LIFETIME)
 	ckp := configuration.Ckp
 	if configuration.SecurityPolicy == "Basic256Sha256" {
 		// From server-certificate-file: without it no channel is opened (errNoChannelCertificate).
@@ -413,7 +413,7 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 			readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
 			readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt,
 			readWriteModel.NewPascalByteString(int32(len(s.clientNonce)), s.clientNonce),
-			s.lifetime)
+			s.lifetime.Load())
 	} else {
 		openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
 			requestHeader,
@@ -421,7 +421,7 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 			readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
 			readWriteModel.MessageSecurityMode_messageSecurityModeNone,
 			NULL_BYTE_STRING,
-			s.lifetime)
+			s.lifetime.Load())
 	}
 
 	identifier := openSecureChannelRequest.GetExtensionId()
@@ -526,6 +526,8 @@ func (s *SecureChannel) onConnectOpenSecureChannel(ctx context.Context, connecti
 			openSecureChannelResponse := extensionObject.GetBody().(readWriteModel.OpenSecureChannelResponse)
 			s.tokenId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetTokenId())
 			s.channelId.Store(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetChannelId())
+			// The channel is renewed before the lifetime the server gave it ends, as in plc4j.
+			s.adoptLifetime(openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken).GetRevisedLifetime())
 			s.goWithRecover(connection, errChan, func() {
 				if s.discovery {
 					// As in plc4j: the endpoints are discovered on the channel just opened, and the
@@ -1013,7 +1015,7 @@ func (s *SecureChannel) keepAlive() {
 		defer s.keepAliveIndicator.Store(false)
 		defer s.log.Info().Msg("ending keepalive")
 		for (s.codec == nil || s.codec.IsRunning()) && s.keepAliveIndicator.Load() {
-			sleepTime := time.Duration(math.Ceil(float64(s.lifetime)*0.75)) * time.Millisecond
+			sleepTime := time.Duration(math.Ceil(float64(s.lifetime.Load())*0.75)) * time.Millisecond
 			s.log.Trace().Dur("sleepTime", sleepTime).Msg("Sleeping")
 			// The wait ends early when the channel is closed: the lifetime is hours, and the
 			// connection waits for this goroutine when it closes.
@@ -1042,18 +1044,18 @@ func (s *SecureChannel) keepAlive() {
 				openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
 					requestHeader,
 					VERSION,
-					readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
+					readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew,
 					readWriteModel.MessageSecurityMode_messageSecurityModeSignAndEncrypt,
 					readWriteModel.NewPascalByteString(int32(len(s.clientNonce)), s.clientNonce),
-					uint32(s.lifetime))
+					s.lifetime.Load())
 			} else {
 				openSecureChannelRequest = readWriteModel.NewOpenSecureChannelRequest(
 					requestHeader,
 					VERSION,
-					readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeIssue,
+					readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew,
 					readWriteModel.MessageSecurityMode_messageSecurityModeNone,
 					NULL_BYTE_STRING,
-					uint32(s.lifetime))
+					s.lifetime.Load())
 			}
 			identifier := openSecureChannelRequest.GetExtensionId()
 			expandedNodeId := readWriteModel.NewExpandedNodeId(false, //Namespace Uri Specified
@@ -1075,7 +1077,8 @@ func (s *SecureChannel) keepAlive() {
 
 			openRequest := readWriteModel.NewOpcuaOpenRequest(
 				readWriteModel.ChunkType_FINAL,
-				readWriteModel.NewOpenChannelMessageRequest(0,
+				// A renewal of the open channel, as in plc4j, not a new one.
+				readWriteModel.NewOpenChannelMessageRequest(int32(s.channelId.Load()),
 					readWriteModel.NewPascalString(&s.securityPolicy),
 					s.publicCertificate,
 					s.thumbprint,
@@ -1116,11 +1119,10 @@ func (s *SecureChannel) keepAlive() {
 						s.log.Debug().Type("type", messagePDU).Msg("Not relevant")
 						return false
 					}
-					return openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
+					return openResponse.GetMessage() != nil && openResponse.GetMessage().GetSequenceHeader() != nil &&
+						openResponse.GetMessage().GetSequenceHeader().GetRequestId() == transactionId
 				}, func(message spi.Message) error {
-					opcuaAPU := message.(readWriteModel.OpcuaAPU)
-					messagePDU := opcuaAPU.GetMessage()
-					opcuaOpenResponse := messagePDU.(readWriteModel.OpcuaOpenResponse)
+					opcuaOpenResponse := message.(readWriteModel.OpcuaAPU).GetMessage().(readWriteModel.OpcuaOpenResponse)
 					if err := s.checkOpenResponseCertificate(opcuaOpenResponse); err != nil {
 						s.log.Error().Err(err).Msg("the renewed secure channel is not adopted")
 						return err
@@ -1135,6 +1137,9 @@ func (s *SecureChannel) keepAlive() {
 						return errors.Wrap(err, "error parsing")
 					}
 
+					// The server counts the answer in its sequence numbers, as the first one.
+					s.senderSequenceNumber.Store(opcuaOpenResponse.GetMessage().GetSequenceHeader().GetSequenceNumber())
+
 					if fault, ok := extensionObject.GetBody().(readWriteModel.ServiceFault); ok {
 						statusCode := fault.GetResponseHeader().(readWriteModel.ResponseHeader).GetServiceResult().GetStatusCode()
 						statusCodeByValue, _ := readWriteModel.OpcuaStatusCodeByValue(statusCode)
@@ -1142,13 +1147,15 @@ func (s *SecureChannel) keepAlive() {
 							Uint32("statusCode", statusCode).
 							Stringer("statusCodeByValue", statusCodeByValue).
 							Msg("Failed to connect to opc ua server for the following reason")
-					} else {
+					} else if openSecureChannelResponse, ok := extensionObject.GetBody().(readWriteModel.OpenSecureChannelResponse); ok {
 						s.log.Debug().Msg("Got Secure Response Connection Response")
-						openSecureChannelResponse := extensionObject.GetBody().(readWriteModel.OpenSecureChannelResponse)
-						token := openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken)
-						s.tokenId.Store(token.GetTokenId())
-						s.channelId.Store(token.GetChannelId())
-						s.lifetime = token.GetRevisedLifetime()
+						if token, ok := openSecureChannelResponse.GetSecurityToken().(readWriteModel.ChannelSecurityToken); ok {
+							s.tokenId.Store(token.GetTokenId())
+							s.channelId.Store(token.GetChannelId())
+							s.adoptLifetime(token.GetRevisedLifetime())
+						}
+					} else {
+						s.log.Error().Type("body", extensionObject.GetBody()).Msg("unexpected answer to the renewal of the channel")
 					}
 					return nil
 				}, func(err error) error {
@@ -1165,6 +1172,13 @@ func (s *SecureChannel) keepAlive() {
 		}
 	})
 	return
+}
+
+// adoptLifetime takes the lifetime the server gave the channel; a lifetime of 0 keeps the one asked for.
+func (s *SecureChannel) adoptLifetime(lifetime uint32) {
+	if lifetime > 0 {
+		s.lifetime.Store(lifetime)
+	}
 }
 
 // stopKeepAlive ends the keepalive goroutine, if one runs, and waits for it.

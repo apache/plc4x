@@ -291,7 +291,7 @@ func (d *SecureChannel) SerializeWithWriteBuffer(ctx context.Context, writeBuffe
 		}
 	}
 
-	if err := writeBuffer.WriteUint32("lifetime", 32, d.lifetime); err != nil {
+	if err := writeBuffer.WriteUint32("lifetime", 32, d.lifetime.Load()); err != nil {
 		return err
 	}
 

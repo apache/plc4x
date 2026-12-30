@@ -179,8 +179,12 @@ Bug Fixes
   refused. A write of BOOL and of arrays works. The close sends
   CloseSession and CloseSecureChannel, as plc4j does, and closes
   the transport; before, it ran into its timeout and left the
-  transport open. Subscriptions and security policies other than
-  None do not work yet.
+  transport open. The secure channel is renewed within the
+  lifetime the server gives it, as a renewal of the open channel;
+  before, it was renewed far too late, as a request for a new
+  channel, and every request after the renewal failed.
+  Subscriptions and security policies other than None do not
+  work yet.
 
 - plc4c: an array whose end is given by a length in bytes (the
   Modbus file record items, the S7 COTP parameters) or by a

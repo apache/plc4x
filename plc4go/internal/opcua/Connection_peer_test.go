@@ -59,6 +59,10 @@ type opcuaPeer struct {
 	otherAnswerOn string
 	// noResults has the peer answer a read or a write without results.
 	noResults bool
+	// lifetime is the revised lifetime of the channel in ms; 0 for an hour.
+	lifetime uint32
+	// channelOpen is set once the channel is open; a later OpenSecureChannel is a renewal.
+	channelOpen bool
 }
 
 func newOpcuaPeer(t *testing.T) *opcuaPeer {
@@ -98,11 +102,40 @@ func (p *opcuaPeer) intercept(transportInstance *test.TransportInstance, data []
 		reply = readWriteModel.NewOpcuaAcknowledgeResponse(readWriteModel.ChunkType_FINAL, VERSION,
 			readWriteModel.NewOpcuaProtocolLimits(8196, 8196, 524544, 64))
 	case readWriteModel.OpcuaOpenRequest:
-		p.record("OpenSecureChannel")
 		payload, ok := message.GetMessage().(readWriteModel.BinaryPayload)
 		require.True(p.t, ok)
-		body := readWriteModel.NewOpenSecureChannelResponse(peerResponseHeader(0), VERSION,
-			readWriteModel.NewChannelSecurityToken(7, 9, 0, 3600000), NULL_BYTE_STRING)
+		request, err := readWriteModel.ExtensionObjectParseWithBuffer[readWriteModel.ExtensionObject](ctx,
+			utils.NewReadBufferByteBased(payload.GetPayload(), utils.WithByteOrderForReadBufferByteBased(binary.LittleEndian)), false)
+		require.NoError(p.t, err)
+		openRequest, ok := request.GetBody().(readWriteModel.OpenSecureChannelRequest)
+		require.True(p.t, ok)
+		channelId := message.GetOpenRequest().(readWriteModel.OpenChannelMessageRequest).GetSecureChannelId()
+		p.lock.Lock()
+		renewal := p.channelOpen
+		p.channelOpen = true
+		lifetime := p.lifetime
+		p.lock.Unlock()
+		if lifetime == 0 {
+			lifetime = 3600000
+		}
+		var body readWriteModel.ExtensionObjectDefinition
+		switch {
+		case !renewal:
+			p.record("OpenSecureChannel")
+			body = readWriteModel.NewOpenSecureChannelResponse(peerResponseHeader(0), VERSION,
+				readWriteModel.NewChannelSecurityToken(7, 9, 0, lifetime), NULL_BYTE_STRING)
+		case openRequest.GetRequestType() == readWriteModel.SecurityTokenRequestType_securityTokenRequestTypeRenew && channelId == 7:
+			// A renewal keeps the channel and gives a new token.
+			p.record("RenewSecureChannel")
+			body = readWriteModel.NewOpenSecureChannelResponse(peerResponseHeader(0), VERSION,
+				readWriteModel.NewChannelSecurityToken(7, 10, 0, lifetime), NULL_BYTE_STRING)
+		default:
+			p.record("OpenSecureChannel again")
+			body = readWriteModel.NewServiceFault(readWriteModel.NewResponseHeader(0, 0,
+				readWriteModel.NewStatusCode(uint32(readWriteModel.OpcuaStatusCode_BadSecureChannelIdInvalid)),
+				readWriteModel.NewDiagnosticInfo(false, false, false, false, false, false, false, nil, nil, nil, nil, nil, nil, nil),
+				nil, NULL_EXTENSION_OBJECT))
+		}
 		reply = readWriteModel.NewOpcuaOpenResponse(readWriteModel.ChunkType_FINAL,
 			readWriteModel.NewOpenChannelMessageResponse(7, readWriteModel.NewPascalString(new(securityPolicyNoneUri)), NULL_BYTE_STRING, NULL_BYTE_STRING),
 			readWriteModel.NewBinaryPayload(readWriteModel.NewSequenceHeader(p.nextSequence(), payload.GetSequenceHeader().GetRequestId()), p.serialize(body)))
@@ -543,6 +576,29 @@ func TestConnection_connect_withoutAwaitingTheSetup(t *testing.T) {
 	peer.values["Int32"] = readWriteModel.NewVariantInt32(false, false, nil, nil, nil, []int32{7})
 	peer.lock.Unlock()
 	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
+	assert.Equal(t, int32(7), response.GetValue("int32").GetInt32())
+	require.NoError(t, connection.Close())
+}
+
+// The channel is renewed before its lifetime ends, as in plc4j: a Renew of the open channel. The
+// server counts the renewal in its sequence numbers, and requests after it still work. The renewal
+// used to ask for a new channel (Issue, channel id 0) and did not take the sequence number of its
+// answer, so every later request failed.
+func TestConnection_renewsTheChannel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	peer := newOpcuaPeer(t)
+	peer.lifetime = 400
+	connection, _, _ := newPeerConnection(t, peer)
+	require.NoError(t, connection.Connect(ctx))
+	peer.lock.Lock()
+	peer.values["Int32"] = readWriteModel.NewVariantInt32(false, false, nil, nil, nil, []int32{7})
+	peer.lock.Unlock()
+
+	require.Eventually(t, func() bool { return len(peer.saw()) >= 5 }, 3*time.Second, 10*time.Millisecond, "a renewal: %v", peer.saw())
+	assert.Equal(t, "RenewSecureChannel", peer.saw()[4])
+	response := readFromPeer(t, ctx, connection, map[string]string{"int32": peerTags["int32"]})
+	require.Equal(t, "OK", response.GetResponseCode("int32").GetName())
 	assert.Equal(t, int32(7), response.GetValue("int32").GetInt32())
 	require.NoError(t, connection.Close())
 }
