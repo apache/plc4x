@@ -31,7 +31,7 @@ import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
-import org.bouncycastle.tls.UDPTransport;
+import org.apache.plc4x.java.transport.udp.UdpTransport;
 
 import java.util.Collections;
 import java.util.List;
@@ -63,7 +63,7 @@ public class ModbusTcpDriver extends DriverBase {
             return ModbusTcpTlsTransportConfiguration.class;
         } else if ("tls-psk".equals(transport.getTransportCode())) {
             return ModbusTcpPskTlsTransportConfiguration.class;
-        } else if (transport instanceof UDPTransport) {
+        } else if (transport instanceof UdpTransport) {
             return ModbusTcpUdpTransportConfiguration.class;
         }
         return super.getTransportConfigurationClass(transport);

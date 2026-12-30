@@ -20,6 +20,8 @@ package org.apache.plc4x.java.modbus.ascii;
 
 import org.apache.plc4x.java.modbus.base.tag.ModbusTag;
 import org.apache.plc4x.java.modbus.base.tag.ModbusTagInputRegister;
+import org.apache.plc4x.java.modbus.ascii.config.ModbusAsciiUdpTransportConfiguration;
+import org.apache.plc4x.java.transport.udp.UdpTransport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -60,5 +62,13 @@ class ModbusAsciiDriverTest {
         ModbusTag tag = driver.prepareTag("3x00001:INT");
         assertNotNull(tag);
         assertInstanceOf(ModbusTagInputRegister.class, tag);
+    }
+
+    @Test
+    void testUdpTransportGetsTheModbusUdpConfiguration() {
+        // The UDP transport has to be configured with the driver's own class, which carries the
+        // modbus default port; anything else leaves a connection string without a port unusable.
+        assertEquals(ModbusAsciiUdpTransportConfiguration.class,
+            driver.getTransportConfigurationClass(new UdpTransport()));
     }
 }

@@ -20,6 +20,8 @@ package org.apache.plc4x.java.modbus.rtu;
 
 import org.apache.plc4x.java.modbus.base.tag.ModbusTag;
 import org.apache.plc4x.java.modbus.base.tag.ModbusTagCoil;
+import org.apache.plc4x.java.modbus.rtu.config.ModbusRtuUdpTransportConfiguration;
+import org.apache.plc4x.java.transport.udp.UdpTransport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -60,5 +62,13 @@ class ModbusRtuDriverTest {
         ModbusTag tag = driver.prepareTag("0x00001:BOOL");
         assertNotNull(tag);
         assertInstanceOf(ModbusTagCoil.class, tag);
+    }
+
+    @Test
+    void testUdpTransportGetsTheModbusUdpConfiguration() {
+        // The UDP transport has to be configured with the driver's own class, which carries the
+        // modbus default port; anything else leaves a connection string without a port unusable.
+        assertEquals(ModbusRtuUdpTransportConfiguration.class,
+            driver.getTransportConfigurationClass(new UdpTransport()));
     }
 }

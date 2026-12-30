@@ -32,7 +32,7 @@ import org.apache.plc4x.java.transport.tcp.TcpTransport;
 import org.apache.plc4x.java.transport.tls.PskTlsTransport;
 import org.apache.plc4x.java.transport.tls.TlsTransport;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
-import org.bouncycastle.tls.UDPTransport;
+import org.apache.plc4x.java.transport.udp.UdpTransport;
 
 import java.util.Collections;
 import java.util.List;
@@ -68,7 +68,7 @@ public class ModbusRtuDriver extends DriverBase {
             return ModbusRtuTlsTransportConfiguration.class;
         } else if (transport instanceof PskTlsTransport) {
             return ModbusRtuPskTlsTransportConfiguration.class;
-        } else if (transport instanceof UDPTransport) {
+        } else if (transport instanceof UdpTransport) {
             return ModbusRtuUdpTransportConfiguration.class;
         }
         return super.getTransportConfigurationClass(transport);
