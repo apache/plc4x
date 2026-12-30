@@ -43,6 +43,15 @@ class AdsTagHandlerTest {
         assertInstanceOf(SymbolicAdsTag.class, handler.parseTag("Main.value"));
     }
 
+    /** TwinCAT 2 names a global variable with a leading dot; a direct address stays direct. */
+    @Test
+    void parsesTheLeadingDotOfATwinCat2Global() {
+        assertEquals(".ISAYAC", ((SymbolicAdsTag) handler.parseTag(".ISAYAC")).getSymbolicAddress());
+        assertInstanceOf(SymbolicAdsTag.class, handler.parseTag(".CURRENTPASSWORDS[1..2]"));
+        assertInstanceOf(DirectAdsTag.class, handler.parseTag("0x4040/0x3E:INT"));
+        assertThrows(PlcInvalidTagException.class, () -> handler.parseTag("..ISAYAC"));
+    }
+
     @Test
     void rejectsInvalidTag() {
         assertThrows(PlcInvalidTagException.class, () -> handler.parseTag("!!!"));

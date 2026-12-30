@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -65,6 +66,21 @@ final class FakeAdsDevice implements AutoCloseable {
     volatile boolean failTableUploads;
     /** Runs before the data type table is sent, on the device's thread. */
     volatile Runnable beforeDataTypeUpload = () -> { };
+    /**
+     * Tables as a device uploaded them, answered byte for byte in place of {@link #symbols} and
+     * {@link #dataTypes}: the 0xF00F, 0xF00E and 0xF00B answers. Null serves the lists.
+     */
+    volatile byte[] recordedTableSizes;
+    volatile byte[] recordedDataTypeTable;
+    volatile byte[] recordedSymbolTable;
+    /**
+     * The memory of index group {@link #MEMORY_GROUP}: reads (single and sum reads) answer from
+     * it and writes change it. Other groups, and what lies past its end, read as zeros.
+     */
+    final byte[] memory = new byte[0x1000];
+    static final long MEMORY_GROUP = 0x4040;
+    /** Every request the device received, in order. */
+    final List<AmsPacket> requests = new CopyOnWriteArrayList<>();
 
     final AtomicInteger dataTypeUploads = new AtomicInteger();
     final AtomicInteger notificationsAdded = new AtomicInteger();
@@ -108,6 +124,7 @@ final class FakeAdsDevice implements AutoCloseable {
                 System.arraycopy(body, 0, frame, 6, length);
                 AmsPacket request = AmsTCPPacket.staticParse(new ReadBufferByteBased(frame)).getUserdata();
                 lastRequest = request;
+                requests.add(request);
                 answer(request);
             } catch (TransportException e) {
                 // Nothing was sent: look again.
@@ -128,13 +145,31 @@ final class FakeAdsDevice implements AutoCloseable {
         } else if (request instanceof AdsReadWriteRequest readWrite) {
             if (readWrite.getIndexGroup() == ReservedIndexGroups.ADSIGRP_SYM_VALBYNAME.getValue() && majorVersion != 2) {
                 send(readWriteResponse(request, ReturnCode.OK, uint32(onlineVersion)));
+            } else if (readWrite.getIndexGroup() == ReservedIndexGroups.ADSIGRP_MULTIPLE_READ.getValue()) {
+                // A sum read: the return code of every item, then the data of every item.
+                ByteArrayOutputStream codes = new ByteArrayOutputStream();
+                ByteArrayOutputStream values = new ByteArrayOutputStream();
+                for (AdsMultiRequestItem item : readWrite.getItems()) {
+                    AdsMultiRequestItemRead read = (AdsMultiRequestItemRead) item;
+                    codes.write(uint32(0));
+                    values.write(read(read.getItemIndexGroup(), read.getItemIndexOffset(), read.getItemReadLength()));
+                }
+                codes.write(values.toByteArray());
+                send(readWriteResponse(request, ReturnCode.OK, codes.toByteArray()));
             } else {
                 send(readWriteResponse(request, ReturnCode.ADSERR_DEVICE_SYMBOLNOTFOUND, new byte[0]));
             }
         } else if (request instanceof AdsReadRequest read) {
             long group = read.getIndexGroup();
             byte[] data;
-            if (group == ReservedIndexGroups.ADSIGRP_SYM_VERSION.getValue()) {
+            if (group == ReservedIndexGroups.ADSIGRP_SYMBOL_AND_DATA_TYPE_SIZES.getValue() && recordedTableSizes != null) {
+                data = recordedTableSizes;
+            } else if (group == ReservedIndexGroups.ADSIGRP_DATA_TYPE_TABLE_UPLOAD.getValue() && recordedDataTypeTable != null) {
+                dataTypeUploads.incrementAndGet();
+                data = recordedDataTypeTable;
+            } else if (group == ReservedIndexGroups.ADSIGRP_SYM_UPLOAD.getValue() && recordedSymbolTable != null) {
+                data = recordedSymbolTable;
+            } else if (group == ReservedIndexGroups.ADSIGRP_SYM_VERSION.getValue()) {
                 data = new byte[]{(byte) symbolVersion};
             } else if (group == ReservedIndexGroups.ADSIGRP_SYMBOL_AND_DATA_TYPE_SIZES.getValue() && failTableUploads) {
                 send(new AdsReadResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
@@ -154,7 +189,7 @@ final class FakeAdsDevice implements AutoCloseable {
             } else if (group == ReservedIndexGroups.ADSIGRP_SYM_UPLOAD.getValue()) {
                 data = symbolTable();
             } else {
-                data = new byte[(int) read.getLength()];
+                data = read(group, read.getIndexOffset(), read.getLength());
             }
             send(new AdsReadResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId, ReturnCode.OK, data));
@@ -169,11 +204,24 @@ final class FakeAdsDevice implements AutoCloseable {
         } else if (request instanceof AdsDeleteDeviceNotificationRequest) {
             send(new AdsDeleteDeviceNotificationResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId, ReturnCode.OK));
-        } else if (request instanceof AdsWriteRequest) {
+        } else if (request instanceof AdsWriteRequest write) {
             writes.incrementAndGet();
+            if (write.getIndexGroup() == MEMORY_GROUP
+                && write.getIndexOffset() + write.getData().length <= memory.length) {
+                System.arraycopy(write.getData(), 0, memory, (int) write.getIndexOffset(), write.getData().length);
+            }
             send(new AdsWriteResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId, ReturnCode.OK));
         }
+    }
+
+    /** The bytes a read of the given location answers with. */
+    private byte[] read(long group, long offset, long length) {
+        byte[] data = new byte[(int) length];
+        if (group == MEMORY_GROUP && offset + length <= memory.length) {
+            System.arraycopy(memory, (int) offset, data, 0, (int) length);
+        }
+        return data;
     }
 
     private static AdsReadWriteResponse readWriteResponse(AmsPacket request, ReturnCode result, byte[] data) {

@@ -86,6 +86,18 @@ public final class TagResolver {
             throw new PlcInvalidTagException("Unknown symbol: " + root.baseSegment());
         }
         AdsDataTypeTableEntry dataType = dataTypeTable.get(symbol.getDataTypeName());
+        if (dataType == null && isPrimitive(symbol.getDataTypeName())) {
+            // TwinCAT 2 uploads only its complex data types: a symbol declared with a primitive
+            // (INT16, DWORD, STRING(40)) finds no entry. The symbol itself says where it lies and
+            // how large it is, as a struct member of a primitive type does (see resolveChild).
+            if (!root.arrayIndices().isEmpty() || root.child() != null) {
+                throw new PlcInvalidTagException(
+                    "Cannot descend into " + root.baseSegment() + " of primitive type "
+                        + symbol.getDataTypeName());
+            }
+            return primitiveLeaf(symbol.getGroup(), symbol.getOffset(), symbol.getDataTypeName(),
+                symbol.getSize());
+        }
         if (dataType == null) {
             throw new PlcInvalidTagException(
                 "Unknown data type for symbol " + root.baseSegment() + ": " + symbol.getDataTypeName());
@@ -462,6 +474,15 @@ public final class TagResolver {
             digits = Character.isDigit(typeName.charAt(i));
         }
         return digits ? -1 : 0;
+    }
+
+    /**
+     * Whether the type name names a primitive PLC4X can read (a STRING(n) only with a length a
+     * value can hold): not a struct, an array or a type the table should have held.
+     */
+    private static boolean isPrimitive(String typeName) {
+        PlcValueType type = AdsTypeResolution.primitiveValueType(typeName);
+        return type != null && type != PlcValueType.Struct && type != PlcValueType.List;
     }
 
     /** Resolve a primitive type name to its PlcValueType. Returns {@code Struct} for unknowns. */

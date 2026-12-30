@@ -125,6 +125,10 @@ indices appearing at any position of the path, not only at the end:
 {symbol}.{member}
 ----
 
+TwinCAT 3 names a global variable after its global variable list (`GVL.counter`). TwinCAT 2
+names it with a leading dot and no list name (`.ISAYAC`, `.CURRENTPASSWORDS[1]`,
+`.GLOBALSTRUCT.MEMBER`); the address keeps that dot, as the device's symbol table does.
+
 Symbolic addresses are resolved against the symbol- and data-type-table, so they require
 `load-symbol-and-data-type-tables` to be enabled (the default). With that option disabled the
 tables are never fetched and a symbolic address is rejected with an error saying so - use a
@@ -138,7 +142,8 @@ decimal digits; Go's port dropped that cap, so an address with more digits than 
 value could ever need still matches the Go pattern and is rejected only later, if at all -
 for example `0x123456789/0:BOOL` is accepted by Go but rejected by Java. Separately, Java
 requires a symbolic address's path to be a dotted run of identifier segments
-(`[a-zA-Z_]\w*`, each optionally followed by bracketed indices); Go's pattern accepts
+(`[a-zA-Z_]\w*`, each optionally followed by bracketed indices), optionally after one leading
+dot; Go's pattern accepts
 anything containing no `[` as the symbol name - punctuation, spaces, a leading digit,
 anything - so for example `foo-bar` is accepted by Go but rejected by Java. This page
 documents the Java syntax; consult the Go driver's own source for what it accepts.
@@ -190,6 +195,7 @@ device's data-type table, so a symbolic address is not restricted to this list.
 |`0x10/0x20[0..2]:WSTRING(40)` |three 40-character WSTRINGs in hexadecimal
 |`Main.value` |a symbolic address
 |`MAIN.g_arr[1..8]` |elements 1 to 8 of a symbolic array
+|`.ISAYAC` |a global variable of a TwinCAT 2 program
 |===
 
 == Protocol Details

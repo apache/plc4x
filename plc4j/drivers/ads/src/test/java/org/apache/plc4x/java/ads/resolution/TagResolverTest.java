@@ -508,4 +508,47 @@ class TagResolverTest {
         assertEquals(0, TagResolver.childByName(twoSpellings, "VALUE").getOffset());
         assertNull(TagResolver.childByName(twoSpellings, "values"));
     }
+
+    /**
+     * TwinCAT 2 uploads only its complex data types, so a symbol declared with a primitive finds
+     * no entry in the type table. It is read from where the symbol lies, as large as the symbol
+     * is; before, it was refused as an unknown data type.
+     */
+    @Test
+    void aSymbolOfAPrimitiveTheTableDoesNotHold() {
+        symbols.put(".ISAYAC", symbol(".ISAYAC", "INT16", 0x4040, 0x3e, 2));
+        symbols.put(".CURRENTUSERNAME", symbol(".CURRENTUSERNAME", "STRING(40)", 0x4040, 0xbf, 41));
+        symbols.put("MAIN.COUNTER", symbol("MAIN.COUNTER", "DWORD", 0x4040, 0x10, 4));
+        symbols.put(".UNKNOWN", symbol(".UNKNOWN", "ST_NOT_UPLOADED", 0x4040, 0x20, 4));
+        symbols.put(".TABLE", symbol(".TABLE", "STRING_TABLE", 0x4040, 0x30, 4));
+        symbols.put(".TOOLONG", symbol(".TOOLONG", "STRING(99999999999)", 0x4040, 0x40, 4));
+        symbols.put(".STRUCT", symbol(".STRUCT", "Struct", 0x4040, 0x50, 4));
+        TagResolver tc2 = new TagResolver(CaseInsensitiveNameTable.of(symbols), CaseInsensitiveNameTable.of(types));
+
+        ResolvedAdsTag int16 = tc2.resolve(SymbolicAdsTag.of(".ISAYAC"));
+        assertEquals(0x3e, int16.indexOffset());
+        assertEquals(2, int16.sizeInBytes());
+        assertEquals(PlcValueType.INT, int16.plcValueType());
+        assertEquals(0x3e, tc2.resolve(SymbolicAdsTag.of(".iSayac")).indexOffset());
+
+        ResolvedAdsTag string = tc2.resolve(SymbolicAdsTag.of(".CURRENTUSERNAME"));
+        assertEquals(PlcValueType.STRING, string.plcValueType());
+        assertEquals(40, string.stringLength());
+        assertEquals(41, string.sizeInBytes());
+
+        assertEquals(PlcValueType.DWORD, tc2.resolve(SymbolicAdsTag.of("MAIN.COUNTER")).plcValueType());
+
+        // Nothing lies inside a primitive, and a type that is neither uploaded nor a primitive is
+        // still unknown.
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".ISAYAC[1]")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".ISAYAC[0..1]")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".ISAYAC.BIT")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".UNKNOWN")));
+        // Names that only look like a primitive.
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".TABLE")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".TOOLONG")));
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of(".STRUCT")));
+        // The leading dot is part of the name: without it there is no such symbol.
+        assertThrows(PlcInvalidTagException.class, () -> tc2.resolve(SymbolicAdsTag.of("ISAYAC")));
+    }
 }

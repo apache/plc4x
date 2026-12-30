@@ -563,6 +563,17 @@ Bug Fixes
 - plc4go C-Bus: Subscriber invokes consumers outside its consumer
   lock so a consumer can call Unregister from inside its callback
   without deadlocking.
+- plc4j ADS: the address of a TwinCAT 2 global variable, which
+  starts with a dot and names no list (.ISAYAC,
+  .CURRENTPASSWORDS[1], .GLOBALSTRUCT.MEMBER), was refused with
+  INVALID_ADDRESS before anything was sent; plc4go already took
+  it. It is read, written, subscribed to and browsed like any
+  other symbolic address now. Reading or writing a TwinCAT 2
+  symbol of a primitive type (INT16, DWORD, STRING(40)), with or
+  without the dot, failed with INVALID_ADDRESS as well, because
+  TwinCAT 2 leaves its primitive types out of the data type
+  table; it is read from where the symbol table says it lies.
+
 - plc4j ADS: a range of array elements in a symbolic address
   (MAIN.arr[2..3], .CURRENTPASSWORDS[1..2]) could be neither
   read nor written: the value failed to decode or encode, which

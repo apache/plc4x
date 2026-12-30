@@ -92,6 +92,29 @@ class AddressParserTest {
         assertEquals(List.of(2), p.arrayIndices());
     }
 
+    /**
+     * TwinCAT 2 names a global variable with a leading dot and no list name. The symbol table
+     * holds the name with its dot, so the dot stays part of the first segment, also where members
+     * and indices follow.
+     */
+    @Test
+    void aLeadingDotStaysPartOfTheSymbolName() {
+        AddressParser.AddressPart global = AddressParser.parse(".ISAYAC");
+        assertEquals(".ISAYAC", global.baseSegment());
+        assertTrue(global.arrayIndices().isEmpty());
+        assertNull(global.child());
+
+        AddressParser.AddressPart element = AddressParser.parse(".CURRENTPASSWORDS[1]");
+        assertEquals(".CURRENTPASSWORDS", element.baseSegment());
+        assertEquals(List.of(1), element.arrayIndices());
+
+        AddressParser.AddressPart member = AddressParser.parse(".GLOBALSTRUCT.MEMBER[2].VALUE");
+        assertEquals(".GLOBALSTRUCT", member.baseSegment());
+        assertEquals("MEMBER", member.child().baseSegment());
+        assertEquals(List.of(2), member.child().arrayIndices());
+        assertEquals("VALUE", member.child().child().baseSegment());
+    }
+
     @Test
     void emptyAddressRejected() {
         assertThrows(PlcInvalidTagException.class, () -> AddressParser.parse(""));

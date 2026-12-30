@@ -49,6 +49,31 @@ class SymbolicAdsTagTest {
         assertFalse(SymbolicAdsTag.matches("!!!"));
     }
 
+    /**
+     * TwinCAT 2 names a global variable with a leading dot and no list name; such an address was
+     * refused as invalid before a request was sent.
+     */
+    @Test
+    void acceptsTheLeadingDotOfATwinCat2Global() {
+        for (String address : new String[]{".ISAYAC", ".bBool7001", "._underscore", ".CURRENTPASSWORDS[1]",
+            ".CURRENTPASSWORDS[1..2]", ".CURRENTPASSWORDS[0;0]", ".GLOBALSTRUCT.MEMBER", ".FB.ARR[2].VALUE[3]"}) {
+            assertTrue(SymbolicAdsTag.matches(address), address);
+            assertEquals(address, SymbolicAdsTag.of(address).getSymbolicAddress());
+        }
+        assertEquals(2, SymbolicAdsTag.of(".CURRENTPASSWORDS[1..2]").getArrayInfo().get(0).getSize());
+        assertTrue(SymbolicAdsTag.of(".CURRENTPASSWORDS[1]").getArrayInfo().isEmpty());
+    }
+
+    /** One leading dot, followed by an identifier: nothing else that starts with a dot is an address. */
+    @Test
+    void refusesWhatIsNoAddressAroundALeadingDot() {
+        for (String address : new String[]{".", "..ISAYAC", ". ISAYAC", ".1ISAYAC", ".[1]", ".ISAYAC.",
+            ".A..B", " .ISAYAC", "MAIN..X", "MAIN.", "1MAIN.X", ".A[1..2].B", ".0x4040/0x3E:INT", "./ISAYAC"}) {
+            assertFalse(SymbolicAdsTag.matches(address), address);
+            assertThrows(PlcInvalidTagException.class, () -> SymbolicAdsTag.of(address), address);
+        }
+    }
+
     @Test
     void constructorRequiresAddress() {
         assertThrows(NullPointerException.class,

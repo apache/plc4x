@@ -39,8 +39,14 @@ import java.util.regex.Pattern;
  */
 public class SymbolicAdsTag implements AdsTag {
 
+    /**
+     * Identifiers joined by dots, each with optional bare indices. One leading dot is allowed:
+     * TwinCAT 2 names a global variable that way, without the name of its list
+     * ({@code .ISAYAC}, {@code .PASSWORDS[1]}), and the device's symbol table holds the name with
+     * the dot.
+     */
     private static final Pattern SYMBOLIC_ADDRESS_PATTERN = Pattern.compile(
-        "^[a-zA-Z_]\\w*(\\[\\d+\\])*(\\.[a-zA-Z_]\\w*(\\[\\d+\\])*)*$");
+        "^\\.?[a-zA-Z_]\\w*(\\[\\d+\\])*(\\.[a-zA-Z_]\\w*(\\[\\d+\\])*)*$");
 
     /**
      * A range has to be contiguous to be one read. Only the last dimension of the trailing
