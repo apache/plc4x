@@ -35,17 +35,20 @@ class CBusConfigurationTest {
     @Test
     void srchkRoundtripsAndToStringReflectsValue() {
         CBusConfiguration cfg = new CBusConfiguration();
-        assertThat(cfg.isSrchk()).isFalse();
-        assertThat(cfg.toString()).contains("srchk=false");
-
-        cfg.setSrchk(true);
         assertThat(cfg.isSrchk()).isTrue();
         assertThat(cfg.toString()).contains("srchk=true");
+
+        cfg.setSrchk(false);
+        assertThat(cfg.isSrchk()).isFalse();
+        assertThat(cfg.toString()).contains("srchk=false");
     }
 
     @Test
     void aConnectionStringSetsSrchk() {
-        assertThat(new ConfigurationFactory().createConfiguration(CBusConfiguration.class, "").isSrchk()).isFalse();
+        // The default is that of plc4go, which sets the PCI up with checksums.
+        assertThat(new ConfigurationFactory().createConfiguration(CBusConfiguration.class, "").isSrchk()).isTrue();
+        assertThat(new ConfigurationFactory().createConfiguration(CBusConfiguration.class, "srchk=false").isSrchk())
+            .isFalse();
         assertThat(new ConfigurationFactory().createConfiguration(CBusConfiguration.class, "srchk=true").isSrchk())
             .isTrue();
     }

@@ -28,9 +28,9 @@ import org.apache.plc4x.java.spi.config.annotations.defaults.BooleanDefaultValue
  */
 public class CBusConfiguration implements Configuration {
   @ConfigurationParameter("srchk")
-  @BooleanDefaultValue(false)
-  @Description("Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up and reads its messages with or without a checksum as this option says.")
-  private boolean srchk = false;
+  @BooleanDefaultValue(true)
+  @Description("Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up, so the PCI has to be set up as this option says (srchk=false for a PCI out of reset, which sends no checksums).")
+  private boolean srchk = true;
 
   public boolean isSrchk() {
     return srchk;

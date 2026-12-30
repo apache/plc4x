@@ -30,6 +30,7 @@ class CBusConnectionTest {
     @Test
     void theCodecChecksMessagesWhenSrchkIsSet() {
         CBusConfiguration configuration = new CBusConfiguration();
+        configuration.setSrchk(false);
         configuration.setSrchk(true);
 
         CBusOptions options = CBusConnection.codecOptions(configuration);
@@ -45,8 +46,17 @@ class CBusConnectionTest {
         assertThat(options.getPcn()).isFalse();
     }
 
+    // srchk has one default in every language, true, as plc4go sets the PCI up.
     @Test
-    void theCodecParsesWithoutChecksumsByDefault() {
-        assertThat(CBusConnection.codecOptions(new CBusConfiguration()).getSrchk()).isFalse();
+    void theCodecChecksMessagesByDefault() {
+        assertThat(CBusConnection.codecOptions(new CBusConfiguration()).getSrchk()).isTrue();
+    }
+
+    @Test
+    void theCodecParsesWithoutChecksumsWhenSrchkIsOff() {
+        CBusConfiguration configuration = new CBusConfiguration();
+        configuration.setSrchk(false);
+
+        assertThat(CBusConnection.codecOptions(configuration).getSrchk()).isFalse();
     }
 }

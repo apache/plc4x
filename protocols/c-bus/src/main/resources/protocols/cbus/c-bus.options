@@ -22,7 +22,8 @@
 //
 // plc4go sets the PCI up with these options when it connects (interface options 1 and 3, their power-up
 // settings and the application filter, see c-bus.mspec). plc4j does not set the PCI up: it reads the PCI's
-// messages as a PCI out of reset sends them, apart from the checksum, so it has srchk only.
+// messages as a PCI out of reset sends them, apart from the checksum, so it has srchk only, with the same
+// default as plc4go.
 
 // The languages whose configuration code is generated from this file and checked against it. PLC4C, PLC4Net and
 // PLC4Py have no C-Bus driver.
@@ -31,8 +32,7 @@
 [options c-bus default-transport tcp
     // InterfaceOptions1 and CBusOptions: srchk.
     [option 'srchk' boolean default 'true'
-        doc 'Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up and reads its messages with or without a checksum as this option says.'
-        [in plc4j default 'false' reason 'plc4j does not set the PCI up, so the option says how the PCI was set up, and a PCI out of reset sends no checksums; plc4go switches checksums on when it connects']
+        doc 'Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up, so the PCI has to be set up as this option says (srchk=false for a PCI out of reset, which sends no checksums).'
     ]
     // InterfaceOptions3 and CBusOptions: exstat.
     [option 'exstat' boolean default 'true'

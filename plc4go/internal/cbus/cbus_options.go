@@ -30,7 +30,7 @@ import (
 // CBusOptions are the connection options of c-bus.
 type CBusOptions struct {
 	// Srchk is srchk.
-	// Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up and reads its messages with or without a checksum as this option says.
+	// Checksums (SRCHK): the messages between the PCI and the driver carry a checksum, which is checked. The Go driver sets the PCI up with it when it connects; the Java driver does not set the PCI up, so the PCI has to be set up as this option says (srchk=false for a PCI out of reset, which sends no checksums).
 	Srchk bool
 
 	// Exstat is exstat.
