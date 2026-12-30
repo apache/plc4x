@@ -147,6 +147,22 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(240, connection.NegotiatedPduLength);
         }
 
+        [Theory]
+        // plc4j (S7DriverContext) and plc4go (NewDriverContext) ask a LOGO for 480 bytes when pdu-size is 1024.
+        [InlineData("&controller-type=LOGO", 480)]
+        [InlineData("&controller-type=LOGO&pdu-size=1024", 480)]
+        [InlineData("&controller-type=LOGO&pdu-size=960", 960)]
+        [InlineData("&controller-type=S7_200", 1024)]
+        [InlineData("&controller-type=S7_1500", 1024)]
+        public void A_LOGO_is_asked_for_a_small_PDU(string options, int pduLength)
+        {
+            var transport = Ready(240);
+
+            Connect(transport, S7Uri + options);
+
+            Assert.Equal(S7Frames.SetupRequest(1, (ushort)pduLength), Frames(transport.GetAllWrittenData())[1]);
+        }
+
         [Fact]
         public void The_job_counts_that_are_asked_for_come_from_the_connection_string()
         {
@@ -220,6 +236,10 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("pdu-size=70000")]
         [InlineData("max-amq-callee=many")]
         [InlineData("max-amq-callee=65536")]
+        // The controller types of plc4j and plc4go, written as they write them.
+        [InlineData("controller-type=logo")]
+        [InlineData("controller-type=S7-1200")]
+        [InlineData("controller-type=S7_1600")]
         [InlineData("read-timeout-ms=0")]
         [InlineData("read-timeout-ms=soon")]
         // strconv.ParseInt / ParseUint, as plc4go parses them: no blanks, no sign on an unsigned number
@@ -237,6 +257,13 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("cotp.remote-device-group=PG_OR_PC&cotp.local-device-group=OTHERS")]
         [InlineData("cotp.remote-tsap=0x0100&cotp.local-tsap=0x0200")]
         [InlineData("pdu-size=480&max-amq-caller=4&max-amq-callee=4&read-timeout-ms=2000")]
+        [InlineData("controller-type=ANY")]
+        [InlineData("controller-type=S7_200")]
+        [InlineData("controller-type=S7_300")]
+        [InlineData("controller-type=S7_400")]
+        [InlineData("controller-type=S7_1200")]
+        [InlineData("controller-type=S7_1500")]
+        [InlineData("controller-type=LOGO")]
         public void The_parameters_that_plc4j_knows_are_accepted(string parameters)
         {
             Assert.NotNull(new S7Connection(ConnectionString.Parse("s7://192.168.0.1?" + parameters), NewTransport()));
@@ -924,6 +951,38 @@ namespace org.apache.plc4net.drivers.s7.test
             Assert.Equal(new[] { 1, 7 }, numbers);
             Assert.Equal(S7Frames.Dt(S7Frames.UserData(2,
                 Hex("0001120411430200"), Hex("FF0900023041"))), cpu.Requests[0]);
+        }
+
+        [Theory]
+        [InlineData("S7_200")]
+        [InlineData("LOGO")]
+        public async Task A_controller_without_UserData_services_is_not_asked_for_them(string controllerType)
+        {
+            // As plc4go and plc4j: a controller type set to S7_200 or LOGO has no block list, alarms or cyclic
+            // subscriptions, so nothing is sent.
+            var transport = Ready();
+            var connection = ConnectQuietly(transport, S7Uri + "&controller-type=" + controllerType);
+
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.ListDataBlocksAsync());
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.QueryBufferedAlarmsAsync(QueryType.ALARM_S));
+            await Assert.ThrowsAsync<S7DriverException>(() => connection.SubscribeAlarmsAsync());
+            await Assert.ThrowsAsync<S7DriverException>(
+                () => connection.SubscribeCyclicAsync("%DB1.DBW0:INT", TimeSpan.FromSeconds(1)));
+
+            Assert.Empty(transport.GetAllWrittenData());
+        }
+
+        [Theory]
+        [InlineData(ControllerType.ANY, true)]
+        [InlineData(ControllerType.S7_200, false)]
+        [InlineData(ControllerType.S7_300, true)]
+        [InlineData(ControllerType.S7_400, true)]
+        [InlineData(ControllerType.S7_1200, true)]
+        [InlineData(ControllerType.S7_1500, true)]
+        [InlineData(ControllerType.LOGO, false)]
+        public void Which_controller_types_have_the_UserData_services(ControllerType controllerType, bool expected)
+        {
+            Assert.Equal(expected, S7Connection.HasUserDataServices(controllerType));
         }
 
         [Theory]

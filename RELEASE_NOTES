@@ -187,6 +187,16 @@ New Features
   as the client's endpoint, so a gateway behind a NAT router
   answers to the address and port the requests came from.
 
+- plc4net S7: the controller-type connection option (ANY, S7_200,
+  S7_300, S7_400, S7_1200, S7_1500, LOGO; default ANY) is read, as
+  in plc4j and plc4go; it was ignored with a warning. With LOGO the
+  driver asks for a PDU of 480 bytes when pdu-size is 1024, and
+  with S7_200 or LOGO it refuses the UserData services (block
+  list, buffered alarms, alarm and cyclic subscriptions) without
+  sending a request, as plc4j and plc4go do. plc4net does not
+  identify the controller, so with ANY those services stay
+  available and the CPU answers.
+
 Incompatible changes
 --------------------
 

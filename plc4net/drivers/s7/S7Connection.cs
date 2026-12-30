@@ -83,6 +83,9 @@ namespace org.apache.plc4net.drivers.s7
         private const int DefaultPduSize = 1024;
         private const int DefaultMaxAmq = 8;
 
+        // The PDU length plc4j and plc4go ask a LOGO for when pdu-size is the default.
+        private const int LogoPduSize = 480;
+
         // The smallest PDU length S7 CPUs negotiate (S7-200, LOGO and the smallest S7-300), plc4j's MIN_PDU_SIZE.
         private const int MinimumPduSize = 240;
 
@@ -108,6 +111,7 @@ namespace org.apache.plc4net.drivers.s7
         private readonly int _remoteTsap;
         private readonly int _localTsap;
         private readonly int _requestedPduSize;
+        private readonly ControllerType _controllerType;
         private readonly int _maxAmqCaller;
         private readonly int _maxAmqCallee;
         private readonly int _readTimeoutMs;
@@ -152,6 +156,13 @@ namespace org.apache.plc4net.drivers.s7
             _remoteTsap = TsapParameter(connectionString, "cotp.remote-tsap");
             _localTsap = TsapParameter(connectionString, "cotp.local-tsap");
             _requestedPduSize = NumberParameter(connectionString, "pdu-size", DefaultPduSize, 0, ushort.MaxValue);
+            _controllerType = ControllerTypeParameter(connectionString, "controller-type");
+            // A LOGO only works with a small PDU: plc4j and plc4go ask it for 480 bytes when pdu-size is the default
+            // length (also when it was written out).
+            if (_controllerType == ControllerType.LOGO && _requestedPduSize == DefaultPduSize)
+            {
+                _requestedPduSize = LogoPduSize;
+            }
             _maxAmqCaller = NumberParameter(connectionString, "max-amq-caller", DefaultMaxAmq, 0, ushort.MaxValue);
             _maxAmqCallee = NumberParameter(connectionString, "max-amq-callee", DefaultMaxAmq, 0, ushort.MaxValue);
             _readTimeoutMs = NumberParameter(connectionString, "read-timeout-ms", DefaultReadTimeoutMs, 1, int.MaxValue);
@@ -224,6 +235,44 @@ namespace org.apache.plc4net.drivers.s7
                 "OS" => 0x02,
                 _ => 0x03
             };
+        }
+
+        /// <summary>The controller type, written as plc4j and plc4go write it; <c>ANY</c> when it is not set.</summary>
+        private static ControllerType ControllerTypeParameter(ConnectionString connectionString, string name)
+        {
+            var raw = connectionString.GetParameter(name);
+            if (raw == null)
+            {
+                return ControllerType.ANY;
+            }
+            return OptionParsers.ParseEnum(name, raw, "ANY", "S7_200", "S7_300", "S7_400", "S7_1200", "S7_1500", "LOGO")
+                switch
+                {
+                    "S7_200" => ControllerType.S7_200,
+                    "S7_300" => ControllerType.S7_300,
+                    "S7_400" => ControllerType.S7_400,
+                    "S7_1200" => ControllerType.S7_1200,
+                    "S7_1500" => ControllerType.S7_1500,
+                    "LOGO" => ControllerType.LOGO,
+                    _ => ControllerType.ANY
+                };
+        }
+
+        /// <summary>
+        /// Whether the controller speaks the S7 UserData services (block list, alarms, cyclic subscriptions). As in
+        /// plc4go and plc4j, a controller type set to S7_200 or LOGO says it does not. plc4net does not identify the
+        /// controller, so with ANY it assumes the services are there and leaves the answer to the CPU.
+        /// </summary>
+        internal static bool HasUserDataServices(ControllerType controllerType)
+            => controllerType != ControllerType.S7_200 && controllerType != ControllerType.LOGO;
+
+        private void RequireUserDataServices()
+        {
+            if (!HasUserDataServices(_controllerType))
+            {
+                throw new S7DriverException(
+                    $"The S7 UserData services (block list, alarms, cyclic subscriptions) are not available on a {_controllerType} (controller-type).");
+            }
         }
 
         /// <summary>A TSAP, written in hexadecimal (<c>0x0300</c>); 0 when the parameter is absent.</summary>
@@ -369,6 +418,7 @@ namespace org.apache.plc4net.drivers.s7
         public async Task<IReadOnlyList<int>> ListBlocksOfTypeAsync(
             string blockType, CancellationToken cancellationToken = default)
         {
+            RequireUserDataServices();
             var code = blockType?.ToUpperInvariant() switch
             {
                 "OB" => 0x3038,
@@ -421,6 +471,7 @@ namespace org.apache.plc4net.drivers.s7
         public async Task<byte[]> QueryBufferedAlarmsAsync(
             QueryType queryType, CancellationToken cancellationToken = default)
         {
+            RequireUserDataServices();
             if (queryType != QueryType.ALARM_S && queryType != QueryType.ALARM_8)
                 throw new ArgumentOutOfRangeException(nameof(queryType));
             var reference = NextTpduReference();
@@ -460,6 +511,7 @@ namespace org.apache.plc4net.drivers.s7
         public async Task<S7AlarmSubscription> SubscribeAlarmsAsync(
             bool alarm8 = false, CancellationToken cancellationToken = default)
         {
+            RequireUserDataServices();
             await _alarmLifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -587,6 +639,7 @@ namespace org.apache.plc4net.drivers.s7
         public async Task<S7CyclicSubscription> SubscribeCyclicAsync(
             string address, TimeSpan interval, CancellationToken cancellationToken = default)
         {
+            RequireUserDataServices();
             var tag = S7Tag.Parse(address);
             if (tag.IsVariableString || tag.SizeInBytes > PduLength - AckSize - DataItemHeaderSize)
                 throw new ArgumentException("A cyclic tag must have a fixed size that fits one PDU.", nameof(address));
