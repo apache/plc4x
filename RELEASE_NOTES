@@ -463,10 +463,11 @@ Incompatible changes
   as before, and udp.local-port=0 binds an ephemeral port.
 
 - plc4go BACnet/IP: apdu-timeout-ms (default 3000, from 1) bounds
-  the wait for the answer to a read, a write or a COV subscription
-  that is not sent in segments; the driver waited up to a minute
-  whatever it said. The request is not sent again: a device that
-  answers more slowly needs a larger apdu-timeout-ms.
+  each attempt of a read, a write or a COV subscription that is not
+  sent in segments, retried up to apdu-retries times (default 3)
+  when an attempt times out; the driver waited up to a minute
+  whatever apdu-timeout-ms said. A device that answers more slowly
+  than apdu-timeout-ms needs a larger apdu-timeout-ms.
 
 - plc4go BACnet/IP: segmentation-supported takes effect: with
   no-segmentation or segmented-transmit the confirmed requests no
@@ -629,6 +630,24 @@ Bug Fixes
   (ours) or no-segmentation (the peer's). The values are taken in
   any case (Segmented-Transmit was taken for segmented-both, and a
   peer's SEGMENTED-BOTH for no-segmentation).
+
+- plc4go BACnet/IP: segmented confirmed requests count negative
+  and non-progressing SegmentAck replies against apdu-retries and
+  abort once exceeded, instead of retransmitting until the caller's
+  deadline.
+
+- plc4go BACnet/IP: confirmed-request reply matching accepts only
+  reply APDUs, so a confirmed request from the device carrying the
+  same invoke id is no longer taken as the reply.
+
+- plc4go BACnet/IP: Discoverer synchronizes reads and writes of
+  its discovery timeout between SetDiscoveryTimeout and Discover,
+  instead of accessing it without synchronization.
+
+- plc4go BACnet/IP: unsegmented confirmed reads, writes and
+  SubscribeCOV requests are resent up to apdu-retries times when
+  an apdu-timeout-ms attempt expires while the caller's context is
+  still active, instead of failing after the first attempt.
 
 - plc4j C-Bus: the srchk connection option was accepted and then
   ignored; the driver always read the PCI's messages without a

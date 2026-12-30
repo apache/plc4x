@@ -85,11 +85,10 @@ func startNakingDevice(t *testing.T) *nakingDevice {
 // (ApduRetries), and then gives the request up; it does not retransmit for as long as the caller
 // waits.
 func TestSegmentedWrite_endlessNegativeAcksEndTheRequest(t *testing.T) {
-	t.Skip("fails until the fix lands: segmentedRequestSender.send resets its retry count on every ack, negative ones included, so a device that only sends negative acks keeps the request retransmitting until the caller's deadline")
 	log := testutils.ProduceTestingLogger(t)
 	device := startNakingDevice(t)
 	conn := newSegmentedTestConnection(t, log, device.conn.LocalAddr().(*net.UDPAddr).Port,
-		"PeerMaxApduLengthAccepted=206&PeerSegmentationSupported=segmented-both")
+		"peer-max-apdu-length-accepted=206&peer-segmentation-supported=segmented-both")
 
 	start := time.Now()
 	_, err := executeLargeWrite(t, conn, 24)

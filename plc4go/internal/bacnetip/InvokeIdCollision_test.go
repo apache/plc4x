@@ -36,7 +36,6 @@ import (
 // read we are waiting for is a request of the device's, not the answer to the read: the read still
 // gets its ComplexAck.
 func TestNativeBacnetRead_aConfirmedRequestOfTheDeviceWithTheSameInvokeIdIsNotTheAnswer(t *testing.T) {
-	t.Skip("fails until the fix lands: the read's matcher takes any APDU with its invoke id, an APDUConfirmedRequest of the device included")
 	log := testutils.ProduceTestingLogger(t)
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	require.NoError(t, err)
@@ -73,7 +72,7 @@ func TestNativeBacnetRead_aConfirmedRequestOfTheDeviceWithTheSameInvokeIdIsNotTh
 		}
 	})
 	t.Cleanup(device.stop)
-	connection := connectFakeDevice(t, log, device, map[string][]string{"ApduTimeoutMs": {"1000"}})
+	connection := connectFakeDevice(t, log, device, map[string][]string{"apdu-timeout-ms": {"1000"}})
 	t.Cleanup(func() { _ = connection.Close() })
 
 	code, value, ok := readPresentValue(t, connection)

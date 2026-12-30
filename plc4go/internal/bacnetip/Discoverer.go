@@ -46,7 +46,8 @@ type Discoverer struct {
 	// discoveryTimeout caps both the WhoIs broadcast loop and the wait for IAm
 	// responses. Originally hardcoded to 60s; configurable via
 	// Configuration.DiscoveryTimeoutSeconds passed through NewDiscovererWithTimeout.
-	discoveryTimeout time.Duration
+	discoveryTimeoutMu sync.RWMutex
+	discoveryTimeout   time.Duration
 
 	passLogToModel bool
 	log            zerolog.Logger
@@ -69,7 +70,9 @@ func (d *Discoverer) SetDiscoveryTimeout(t time.Duration) {
 	if t <= 0 {
 		t = 5 * time.Second
 	}
+	d.discoveryTimeoutMu.Lock()
 	d.discoveryTimeout = t
+	d.discoveryTimeoutMu.Unlock()
 }
 
 func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.PlcDiscoveryItem), discoveryOptions ...options.WithDiscoveryOption) error {
@@ -96,7 +99,9 @@ func (d *Discoverer) Discover(ctx context.Context, callback func(event apiModel.
 		}
 	}()
 
+	d.discoveryTimeoutMu.RLock()
 	timeout := d.discoveryTimeout
+	d.discoveryTimeoutMu.RUnlock()
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}

@@ -33,7 +33,6 @@ import (
 // Every GetConnection of the driver sets the discoverer's timeout, and a discovery of the same
 // driver can run at the same time. Both must be safe together. This test fails under -race only.
 func TestDiscoverer_settingTheTimeoutWhileDiscoveringIsSafe(t *testing.T) {
-	t.Skip("fails until the fix lands: Discoverer.discoveryTimeout is written by SetDiscoveryTimeout and read by Discover without synchronisation (fails under -race)")
 	discoverer := NewDiscoverer(options.WithCustomLogger(testutils.ProduceTestingLogger(t)))
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()

@@ -45,12 +45,12 @@ type Configuration struct {
 	// segmented response. Default 16.
 	MaxSegmentsAccepted uint8
 
-	// ApduTimeout is how long a confirmed request that is not sent in segments waits
-	// for its answer (read, write, SubscribeCOV).
+	// ApduTimeout is how long each attempt of a confirmed request that is not sent
+	// in segments waits for its answer (read, write, SubscribeCOV).
 	ApduTimeout time.Duration
 
-	// ApduRetries is how often a segment of a segmented request is sent again when
-	// the device does not acknowledge it.
+	// ApduRetries is how often a confirmed request (or a segment of a segmented
+	// request) is sent again when the device does not answer or acknowledge it.
 	ApduRetries uint8
 
 	// CovLifetimeSeconds is the default SubscribeCOV lifetime (and refresh interval will

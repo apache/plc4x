@@ -133,27 +133,36 @@ func (s *segmentedRequestSender) send(ctx context.Context, invokeId uint8, paylo
 			segmenter.Rewind(uint8(lastAcked + 1))
 			continue
 		}
-		retries = 0
-
 		// The actual window size in the peer's ack is authoritative for the
 		// remainder of the transmission (capped at our own proposal).
 		if actual := ack.GetActualWindowSize(); actual > 0 {
 			window = min(actual, proposedSegmentWindowSize)
 		}
 
-		if ackSeq := int(ack.GetSequenceNumber()); ackSeq > lastAcked {
+		ackSeq := int(ack.GetSequenceNumber())
+		progressed := ackSeq > lastAcked
+		if progressed {
 			lastAcked = ackSeq
 		}
 
-		if lastAcked >= total-1 {
-			if !ack.GetNegativeAck() {
-				return nil
+		if lastAcked >= total-1 && !ack.GetNegativeAck() {
+			return nil
+		}
+
+		if ack.GetNegativeAck() || !progressed {
+			retries++
+			if retries > s.driverContext.configuration.ApduRetries {
+				return errors.Errorf("segmented request aborted after %d retries without progress", s.driverContext.configuration.ApduRetries)
 			}
-			// A NAK naming the final segment is a protocol oddity; resend just
-			// the final segment rather than looping forever.
-			segmenter.Rewind(uint8(total - 1))
-			lastAcked = total - 2
-			continue
+			if lastAcked >= total-1 {
+				// A NAK naming the final segment is a protocol oddity; resend just
+				// the final segment rather than looping forever.
+				segmenter.Rewind(uint8(total - 1))
+				lastAcked = total - 2
+				continue
+			}
+		} else {
+			retries = 0
 		}
 
 		// Resume right after the last segment the peer confirmed in order.

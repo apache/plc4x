@@ -48,8 +48,9 @@ func newRefreshSubscriber(t *testing.T, codec *captureCodec, lifetime uint32, is
 	return s, handle
 }
 
-// refreshOnce runs refreshDue at now and answers a SubscribeCOV it sends with
-// a SimpleAck (ack) or a timeout. It reports whether one was sent.
+// refreshOnce runs refreshDue at now and answers a SubscribeCOV (and any APDU
+// retries) it sends with a SimpleAck (ack) or a timeout. It reports whether
+// one was sent.
 func refreshOnce(t *testing.T, s *Subscriber, codec *captureCodec, now time.Time, ack bool) bool {
 	t.Helper()
 	done := make(chan struct{})
@@ -57,24 +58,22 @@ func refreshOnce(t *testing.T, s *Subscriber, codec *captureCodec, now time.Time
 		defer close(done)
 		s.refreshDue(testutils.TestContext(t), now)
 	}()
-	select {
-	case <-done:
-		return false
-	case h := <-codec.handlers:
-		if ack {
-			require.NoError(t, h.handleMessage(wrapAPDU(readWriteModel.NewAPDUSimpleAck(0, readWriteModel.BACnetConfirmedServiceChoice_SUBSCRIBE_COV), false, nil)))
-		} else {
-			require.NoError(t, h.handleError(errors.New("timeout")))
+	sent := false
+	for {
+		select {
+		case <-done:
+			return sent
+		case h := <-codec.handlers:
+			sent = true
+			if ack {
+				require.NoError(t, h.handleMessage(wrapAPDU(readWriteModel.NewAPDUSimpleAck(0, readWriteModel.BACnetConfirmedServiceChoice_SUBSCRIBE_COV), false, nil)))
+			} else {
+				require.NoError(t, h.handleError(errors.New("timeout")))
+			}
+		case <-time.After(time.Second):
+			t.Fatal("refreshDue neither returned nor sent a SubscribeCOV")
 		}
-	case <-time.After(time.Second):
-		t.Fatal("refreshDue neither returned nor sent a SubscribeCOV")
 	}
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("refreshDue did not return after the reply")
-	}
-	return true
 }
 
 // A device drops a COV subscription when its lifetime runs out, so the
