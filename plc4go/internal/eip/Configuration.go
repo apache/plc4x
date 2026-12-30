@@ -63,14 +63,16 @@ func ParseFromOptions(localLogger zerolog.Logger, options map[string][]string) (
 		configuration.slot = int8(parsedSlot)
 	}
 	if bigEndianString := getFromOptionsAliases(reader, "bigEndian", "big-endian"); bigEndianString != "" {
-		parsedBigEndian, err := strconv.ParseBool(bigEndianString)
+		// true or false in any case, as plc4j reads it: strconv.ParseBool also took 1, t, 0 and f,
+		// and plc4j reads a "1" as false.
+		parsedBigEndian, err := spiOptions.ParseBoolean("big-endian", bigEndianString)
 		if err != nil {
 			return Configuration{}, errors.Wrap(err, "Error parsing bigEndian")
 		}
 		configuration.bigEndian = parsedBigEndian
 	}
 	if forceUnconnectedString := getFromOptionsAliases(reader, "forceUnconnectedOperation", "force-unconnected-operation"); forceUnconnectedString != "" {
-		parsedForceUnconnected, err := strconv.ParseBool(forceUnconnectedString)
+		parsedForceUnconnected, err := spiOptions.ParseBoolean("force-unconnected-operation", forceUnconnectedString)
 		if err != nil {
 			return Configuration{}, errors.Wrap(err, "Error parsing forceUnconnectedOperation")
 		}

@@ -202,6 +202,12 @@ Bug Fixes
   over TCP or UDP default to port 502, as the drivers already
   advertised.
 
+- plc4go EIP, Logix: the boolean options big-endian and
+  force-unconnected-operation take true or false, in any case, as
+  in plc4j. 1, t, 0 and f were accepted before and are refused
+  now: plc4j reads a 1 as false, so big-endian=1 meant big-endian
+  in plc4go and little-endian in plc4j.
+
 - plc4go Modbus: a connection over UDP without a port uses 502,
   as over TCP; before, it failed with "no explicit or default
   port provided". request-timeout-ms above 2147483647 (about 25

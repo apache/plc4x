@@ -82,3 +82,22 @@ func TestParseFromOptionsBadBool(t *testing.T) {
 	})
 	require.Error(t, err)
 }
+
+// A boolean option is true or false, in any case, and nothing else, as plc4j reads it. strconv.ParseBool
+// also took 1, t, 0 and f here, and plc4j reads "1" as false, so the same connection string spoke big-endian
+// in one binding and little-endian in the other.
+func TestParseFromOptionsBooleansAreTrueOrFalse(t *testing.T) {
+	for _, name := range []string{"big-endian", "force-unconnected-operation"} {
+		for _, value := range []string{"1", "0", "t", "f", "T", "F", "yes"} {
+			_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{name: {value}})
+			assert.Error(t, err, "%s=%s", name, value)
+		}
+	}
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"big-endian":                  {"FALSE"},
+		"force-unconnected-operation": {"True"},
+	})
+	require.NoError(t, err)
+	assert.False(t, configuration.bigEndian)
+	assert.True(t, configuration.forceUnconnectedOperation)
+}
