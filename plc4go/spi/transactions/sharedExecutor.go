@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"github.com/rs/zerolog"
 
@@ -67,7 +68,9 @@ var sharedExecutors = &sharedExecutorRegistry{
 
 // sharedExecutorRegistry tracks the managers using the shared executor and the executor itself.
 //
-// A manager becomes a user with its first submission and stops being one when it closes. The executor of a
+// A manager becomes a user with its first submission and stops being one when it closes, or when it is garbage
+// collected without having been closed: users are held weakly, so a forgotten manager does not keep the
+// executor running for good. The executor of a
 // generation stops when its last user is gone; it first runs what was already submitted to it, so a request
 // that raced the close of its connection fails on the closed connection, as it would have with a running
 // executor, instead of never being answered.
@@ -78,7 +81,7 @@ type sharedExecutorRegistry struct {
 	newExecutor func() pool.Executor
 
 	mu      sync.Mutex
-	users   map[*requestTransactionManager]struct{}
+	users   map[weak.Pointer[requestTransactionManager]]struct{}
 	current *sharedExecutorGeneration
 	// stopping holds the retired generations whose executor did not stop yet.
 	stopping map[*sharedExecutorGeneration]struct{}
@@ -101,9 +104,15 @@ type sharedExecutorGeneration struct {
 func (s *sharedExecutorRegistry) submit(ctx context.Context, manager *requestTransactionManager, transaction *requestTransaction) pool.CompletionFuture {
 	s.mu.Lock()
 	if s.users == nil {
-		s.users = map[*requestTransactionManager]struct{}{}
+		s.users = map[weak.Pointer[requestTransactionManager]]struct{}{}
 	}
-	s.users[manager] = struct{}{}
+	user := weak.Make(manager)
+	if _, ok := s.users[user]; !ok {
+		s.users[user] = struct{}{}
+		// A manager that is dropped without Close stops being a user when it is collected. The cleanup does
+		// nothing after Close released the manager.
+		runtime.AddCleanup(manager, s.releaseUser, user)
+	}
 	generation := s.current
 	if generation == nil {
 		executor := s.newExecutor()
@@ -125,7 +134,7 @@ func (s *sharedExecutorRegistry) submit(ctx context.Context, manager *requestTra
 
 	operation := transaction.operation
 	completionFuture := generation.executor.Submit(ctx, transaction.transactionId, func(ctx context.Context) {
-		if !submission.claim() {
+		if !submission.claim(startedClaim) {
 			// Cancelled before a worker got to it.
 			return
 		}
@@ -137,12 +146,16 @@ func (s *sharedExecutorRegistry) submit(ctx context.Context, manager *requestTra
 // release removes the manager from the users. The executor stops once the last one is gone. The caller holds
 // none of the manager's locks; the manager is closed, so it does not submit again.
 func (s *sharedExecutorRegistry) release(manager *requestTransactionManager) {
+	s.releaseUser(weak.Make(manager))
+}
+
+func (s *sharedExecutorRegistry) releaseUser(user weak.Pointer[requestTransactionManager]) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.users[manager]; !ok {
+	if _, ok := s.users[user]; !ok {
 		return
 	}
-	delete(s.users, manager)
+	delete(s.users, user)
 	if len(s.users) == 0 && s.current != nil {
 		s.retireLocked()
 	}
@@ -180,7 +193,9 @@ func (s *sharedExecutorRegistry) shutdown(ctx context.Context) error {
 	}
 	users := make([]*requestTransactionManager, 0, len(s.users))
 	for user := range s.users {
-		users = append(users, user)
+		if manager := user.Value(); manager != nil {
+			users = append(users, manager)
+		}
 	}
 	generations := make([]*sharedExecutorGeneration, 0, len(s.stopping))
 	for generation := range s.stopping {
@@ -188,22 +203,18 @@ func (s *sharedExecutorRegistry) shutdown(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	// A user that is handing an operation to a retired executor holds its workLogMutex until the operation is
-	// pending there, so once failQueued got that lock, every submission to a retired executor is pending or
-	// started. A manager that is no user does not submit to a retired executor: it is closed, or it starts a
-	// fresh one.
-	for _, user := range users {
-		user.failQueued(ErrSharedExecutorShutdown)
-	}
-	for _, generation := range generations {
-		for _, submission := range generation.pendingSubmissions() {
-			if !submission.claim() {
-				// It started meanwhile.
-				continue
-			}
-			// Frees the transaction's slot and settles its future; an error only says it was ended already.
-			_ = submission.transaction.FailRequest(ErrSharedExecutorShutdown)
-		}
+	// Failing the waiting transactions takes the users' locks, which a user can hold for long: one blocked in
+	// handing an operation to a full executor queue, say. It runs on its own, so this call still returns when
+	// ctx ends.
+	failed := make(chan struct{})
+	go func() {
+		defer close(failed)
+		failWaiting(users, generations)
+	}()
+	select {
+	case <-failed:
+	case <-ctx.Done():
+		return errors.Wrap(ctx.Err(), "the shared executor did not stop in time")
 	}
 	for _, generation := range generations {
 		select {
@@ -218,6 +229,28 @@ func (s *sharedExecutorRegistry) shutdown(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// failWaiting fails the transactions of the users queued for a slot and the ones pending in the retired
+// generations.
+func failWaiting(users []*requestTransactionManager, generations []*sharedExecutorGeneration) {
+	// A user that is handing an operation to a retired executor holds its workLogMutex until the operation is
+	// pending there, so once failQueued got that lock, every submission to a retired executor is pending or
+	// started. A manager that is no user does not submit to a retired executor: it is closed, or it starts a
+	// fresh one.
+	for _, user := range users {
+		user.failQueued(ErrSharedExecutorShutdown)
+	}
+	for _, generation := range generations {
+		for _, submission := range generation.pendingSubmissions() {
+			if !submission.claim(&submissionClaim{err: ErrSharedExecutorShutdown}) {
+				// It started meanwhile.
+				continue
+			}
+			// Frees the transaction's slot and settles its future; an error only says it was ended already.
+			_ = submission.transaction.FailRequest(ErrSharedExecutorShutdown)
+		}
+	}
 }
 
 func (g *sharedExecutorGeneration) pendingSubmissions() []*sharedSubmission {
@@ -235,12 +268,21 @@ func (g *sharedExecutorGeneration) pendingSubmissions() []*sharedSubmission {
 type sharedSubmission struct {
 	generation  *sharedExecutorGeneration
 	transaction *requestTransaction
-	claimed     atomic.Bool
+	claimed     atomic.Pointer[submissionClaim]
 }
 
+// submissionClaim says who claimed a submission: startedClaim, or a cancellation with its error.
+type submissionClaim struct {
+	err error
+}
+
+var startedClaim = &submissionClaim{}
+
 // claim reports whether the caller is the first to claim the submission, and takes it out of the pending ones.
-func (s *sharedSubmission) claim() bool {
-	if !s.claimed.CompareAndSwap(false, true) {
+// A cancellation's error is published with the claim itself: the worker that loses the claim completes the
+// executor's future without an error, and a waiter woken by that must already see why the operation never ran.
+func (s *sharedSubmission) claim(claim *submissionClaim) bool {
+	if !s.claimed.CompareAndSwap(nil, claim) {
 		return false
 	}
 	generation := s.generation
@@ -261,6 +303,23 @@ type sharedCompletionFuture struct {
 }
 
 func (f *sharedCompletionFuture) Cancel(interrupt bool, err error) {
-	f.submission.claim()
+	claimErr := err
+	if claimErr == nil {
+		claimErr = pool.Canceled
+	}
+	f.submission.claim(&submissionClaim{err: claimErr})
 	f.CompletionFuture.Cancel(interrupt, err)
+}
+
+// AwaitCompletion reports the error of the cancellation that kept the operation from running, also when the
+// executor's future settled without one.
+func (f *sharedCompletionFuture) AwaitCompletion(ctx context.Context) error {
+	err := f.CompletionFuture.AwaitCompletion(ctx)
+	if err != nil {
+		return err
+	}
+	if claim := f.submission.claimed.Load(); claim != nil && claim != startedClaim {
+		return claim.err
+	}
+	return nil
 }

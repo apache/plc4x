@@ -297,9 +297,9 @@ func (c *Connection) Close() error {
 // defaultConnection.Invalidate calls d.Close(), and d is the embedded struct - Go resolves that to
 // defaultConnection.Close, not to the Close below, because embedding is not virtual dispatch. So
 // on the invalidation path, which is the common one when a connection breaks, the manager would
-// never be told. It holds no goroutines of its own (the executor is a package-level singleton), so
-// nothing leaks, but anything queued behind the permit would wait out its own context instead of
-// being failed immediately.
+// never be told. It holds no goroutines of its own, but it would count as a user of the shared
+// executor until it is collected, keeping that running, and anything queued behind the permit
+// would wait out its own context instead of being failed immediately.
 func (c *Connection) Invalidate() {
 	if tmErr := c.tm.Close(); tmErr != nil {
 		c.log.Warn().Err(tmErr).Msg("Error closing the request transaction manager")

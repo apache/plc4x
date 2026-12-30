@@ -54,7 +54,7 @@ type RequestTransactionManager interface {
 //
 // Without WithCustomExecutor the manager runs its operations on an executor shared by all such managers. That
 // executor starts with the first operation submitted to it and stops once every manager that used it is
-// closed. The package starts nothing at import and catches no signal: a library must not, as signal.Notify
+// closed (or, when nobody closed it, garbage collected). ShutdownSharedExecutor stops it at once. The package starts nothing at import and catches no signal: a library must not, as signal.Notify
 // turns off the signal's default action for the whole program.
 func NewRequestTransactionManager(numberOfConcurrentRequests int, _options ...options.WithOption) RequestTransactionManager {
 	extractTraceTransactionManagerTransactions, _ := options.ExtractTraceTransactionManagerTransactions(_options...)
@@ -65,6 +65,8 @@ func NewRequestTransactionManager(numberOfConcurrentRequests int, _options ...op
 		// note: the zero value is an empty list ready to use. Copying the result of list.New() would leave the
 		// sentinel pointing to the discarded original, which breaks PushBack and makes Front return the sentinel.
 		workLog: list.List{},
+
+		sharedExecutors: sharedExecutors,
 
 		traceTransactionManagerTransactions: extractTraceTransactionManagerTransactions || config.TraceTransactionManagerTransactions,
 
@@ -111,6 +113,10 @@ type requestTransactionManager struct {
 	workLogMutex sync.RWMutex
 
 	executor pool.Executor // the one from WithCustomExecutor; nil runs the operations on sharedExecutors
+
+	// sharedExecutors is the registry the manager uses when it has no executor of its own, fixed when it is
+	// created; nil uses the package's.
+	sharedExecutors *sharedExecutorRegistry `ignore:"true"`
 
 	shutdown atomic.Bool // Indicates it this rtm is in shutdown
 
@@ -197,11 +203,18 @@ func (r *requestTransactionManager) processWorklog() {
 		if r.executor != nil {
 			completionFuture = r.executor.Submit(r.ctx, next.transactionId, next.operation)
 		} else {
-			completionFuture = sharedExecutors.submit(r.ctx, r, next)
+			completionFuture = r.sharedExecutorRegistry().submit(r.ctx, r, next)
 		}
 		next.setCompletionFuture(completionFuture)
 		r.workLog.Remove(front)
 	}
+}
+
+func (r *requestTransactionManager) sharedExecutorRegistry() *sharedExecutorRegistry {
+	if r.sharedExecutors != nil {
+		return r.sharedExecutors
+	}
+	return sharedExecutors
 }
 
 // closedLocked reports whether closeLocked ran. The caller holds workLogMutex, which closeLocked holds while it
@@ -316,7 +329,7 @@ func (r *requestTransactionManager) CloseGraceful(timeout time.Duration) error {
 	failUnstarted(queued, errors.New("request transaction manager in shutdown"))
 	if r.executor == nil {
 		// The shared executor stops once its last user is closed.
-		sharedExecutors.release(r)
+		r.sharedExecutorRegistry().release(r)
 	}
 	r.log.Debug().Int("failedQueued", len(queued)).Msg("closed")
 	return nil

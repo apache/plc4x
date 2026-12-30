@@ -379,3 +379,46 @@ func Test_ShutdownSharedExecutor_concurrentWithManagers(t *testing.T) {
 	assert.Empty(t, registry.stopping)
 	registry.mu.Unlock()
 }
+
+func Test_sharedCompletionFuture_reportsTheCancellationThatKeptTheOperationFromRunning(t *testing.T) {
+	// The worker lost the claim to the cancellation and completed the executor's future without an error,
+	// before the canceller got to cancel that future.
+	generation := &sharedExecutorGeneration{pending: map[*sharedSubmission]struct{}{}}
+	submission := &sharedSubmission{generation: generation}
+	generation.pending[submission] = struct{}{}
+	future := &sharedCompletionFuture{CompletionFuture: &completedFuture{}, submission: submission}
+	require.True(t, submission.claim(&submissionClaim{err: ErrSharedExecutorShutdown}))
+	assert.False(t, submission.claim(startedClaim))
+	assert.ErrorIs(t, future.AwaitCompletion(t.Context()), ErrSharedExecutorShutdown)
+
+	started := &sharedSubmission{generation: generation}
+	generation.pending[started] = struct{}{}
+	require.True(t, started.claim(startedClaim))
+	assert.NoError(t, (&sharedCompletionFuture{CompletionFuture: &completedFuture{}, submission: started}).AwaitCompletion(t.Context()))
+}
+
+func Test_sharedExecutor_aCollectedManagerStopsBeingAUser(t *testing.T) {
+	registry := useTestSharedExecutors(t, 1)
+	func() {
+		forgotten := NewRequestTransactionManager(1, options.WithCustomLogger(produceTestingLogger(t)))
+		runTransaction(t, forgotten)
+	}()
+	generation := registry.currentGeneration()
+	require.NotNil(t, generation)
+
+	// The manager is dropped without Close; once it is collected, the executor stops.
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.After(10 * time.Second)
+	for {
+		runtime.GC()
+		select {
+		case <-generation.stopped:
+			assert.Zero(t, registry.numberOfUsers())
+			return
+		case <-ticker.C:
+		case <-deadline:
+			t.Fatal("the shared executor kept running for a manager nobody can reach")
+		}
+	}
+}
