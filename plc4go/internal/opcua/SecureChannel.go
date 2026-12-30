@@ -634,11 +634,18 @@ func (s *SecureChannel) onConnectActivateSessionRequest(ctx context.Context, con
 
 	if s.policyId == nil {
 		s.log.Error().Msg("Unable to find endpoint - " + endpoints[1])
-		connection.fireConnectionError(err, errChan)
+		// Not err: that is the (usually nil) result of parsing the host, and a nil error here
+		// would be reported to the caller as a successful connect.
+		connection.fireConnectionError(errors.New("the server offers no endpoint with a matching user token policy"), errChan)
 		return
 	}
 
-	userIdentityToken := s.getIdentityToken(s.tokenType, s.policyId.GetStringValue())
+	userIdentityToken, err := s.getIdentityToken(s.tokenType, s.policyId.GetStringValue())
+	if err != nil {
+		s.log.Debug().Err(err).Msg("no identity token")
+		connection.fireConnectionError(err, errChan)
+		return
+	}
 
 	requestHandle := s.getRequestHandle()
 
@@ -1513,8 +1520,13 @@ func (s *SecureChannel) hasIdentity(policies []readWriteModel.UserTokenPolicy) {
 // getIdentityToken creates an IdentityToken to authenticate with a server.
 //   - @param tokenType      the token type
 //   - @param policyId 	 	 the policy id
-//   - @return returns an ExtensionObject with an IdentityToken.
-func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType, policyId *string) readWriteModel.ExtensionObject {
+//   - @return returns an ExtensionObject with an IdentityToken, or an error when none may or can be built.
+//
+// A UserName token is refused unless allow-insecure-credentials is set: its password is encrypted
+// to the server certificate of the CreateSession response, which this driver does not verify, so
+// the encryption does not keep the password from whoever presented that certificate. The check
+// sits before the password is touched, so a refused token leaves nothing behind to send.
+func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType, policyId *string) (readWriteModel.ExtensionObject, error) {
 	switch tokenType {
 	case readWriteModel.UserTokenType_userTokenTypeAnonymous:
 		//If we aren't using authentication tell the server we would like to log in anonymously
@@ -1530,8 +1542,14 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 			extExpandedNodeId,
 			BINARY_ENCODING_MASK,
 			anonymousIdentityToken,
-		)
+		), nil
 	case readWriteModel.UserTokenType_userTokenTypeUserName:
+		if !s.configuration.AllowInsecureCredentials {
+			return nil, errInsecureCredentials
+		}
+		s.log.Warn().
+			Str("username", s.username).
+			Msg("allow-insecure-credentials is set: sending the password encrypted to a server certificate that is not verified")
 		//Encrypt the password using the server nonce and server public key
 		passwordBytes := []byte(s.password)
 		encodeableBuffer := new(bytes.Buffer)
@@ -1547,8 +1565,7 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 		s.log.Debug().Err(err).Int("n", n).Msg("read")
 		encryptedPassword, err := s.encryptionHandler.encryptPassword(encodeablePassword)
 		if err != nil {
-			s.log.Error().Err(err).Msg("error encrypting password")
-			return nil
+			return nil, errors.Wrap(err, "error encrypting password")
 		}
 		userNameIdentityToken := readWriteModel.NewUserNameIdentityToken(
 			readWriteModel.NewPascalString(policyId),
@@ -1566,9 +1583,9 @@ func (s *SecureChannel) getIdentityToken(tokenType readWriteModel.UserTokenType,
 			extExpandedNodeId,
 			BINARY_ENCODING_MASK,
 			userNameIdentityToken,
-		)
+		), nil
 	}
-	return nil
+	return nil, errors.Errorf("user token type %s is not supported", tokenType)
 }
 
 func (s *SecureChannel) getCurrentDateTime() int64 {

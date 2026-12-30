@@ -216,7 +216,8 @@ they support read, write and (polling- or natively) emulated subscriptions, but 
 registered by scanning the driver assembly (or registering the driver explicitly) rather
 than being picked up automatically, and they have seen less field use.
 * *OPC-UA* (Go) reads, writes and subscribes over an unencrypted channel, but that is where it ends:
-only `securityPolicy=None` actually works, browsing is not implemented, and messages are not
+only `securityPolicy=None` actually works, a `username` login needs `allow-insecure-credentials=true`
+because the server certificate is not verified, browsing is not implemented, and messages are not
 chunked, so a request or response larger than a single chunk fails. The Java driver implements the
 six security policies, browsing and chunking.
 * *Open-Protocol* (Java) is a skeleton that connects but implements no operations.

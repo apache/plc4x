@@ -191,7 +191,6 @@ var comparedDrivers = map[string]comparedDriver{
 			"tls.keystore-type":        "plc4go reads a PEM key store only, so there is no type to choose",
 			"generated-key-size":       "plc4go's generated client key is a fixed 4096-bit RSA key (CertificateGenerator.go)",
 			// Features plc4go's opcua does not have.
-			"allow-insecure-credentials":     "plc4go has no guard against sending credentials over an unsecured channel, so there is nothing to allow",
 			"browse-max-references-per-node": "plc4go's opcua has no browser",
 			"browse-max-total-nodes":         "plc4go's opcua has no browser",
 			"browse-max-depth":               "plc4go's opcua has no browser",

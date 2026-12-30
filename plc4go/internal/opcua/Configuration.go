@@ -61,6 +61,12 @@ type Configuration struct {
 	// The plc4go OPC UA secure-channel implementation does not verify server certificates or message
 	// signatures yet, so any other policy is refused unless this is set to true.
 	AllowUnverifiedSecurityPolicies bool
+	// AllowInsecureCredentials is an explicit opt-in for logging in with a username and password.
+	// The password is encrypted to the certificate the server presents in its CreateSession
+	// response, and this driver cannot verify that certificate: whoever answers the connection can
+	// present their own and decrypt the password. Without this, a connection configured with a
+	// username is refused before anything is sent. PLC4J declares the same option.
+	AllowInsecureCredentials bool
 
 	log zerolog.Logger
 }
@@ -85,6 +91,7 @@ var fieldForOption = map[string]string{
 	// taking a key store, so the name is this binding's own - in the shared spelling.
 	"cert-directory":                     "CertDirectory",
 	"allow-unverified-security-policies": "AllowUnverifiedSecurityPolicies",
+	"allow-insecure-credentials":         "AllowInsecureCredentials",
 }
 
 func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configuration, error) {
@@ -145,6 +152,9 @@ func ParseFromOptions(log zerolog.Logger, options map[string][]string) (Configur
 	if err := configuration.validateSecurityPolicy(); err != nil {
 		return Configuration{}, err
 	}
+	if err := configuration.validateCredentials(); err != nil {
+		return Configuration{}, err
+	}
 	return configuration, nil
 }
 
@@ -163,6 +173,23 @@ func (c *Configuration) validateSecurityPolicy() error {
 		Str("securityPolicy", c.SecurityPolicy).
 		Msg("allowUnverifiedSecurityPolicies is set: the requested security policy is used WITHOUT certificate or message-signature verification")
 	return nil
+}
+
+// errInsecureCredentials is why a login with a username is refused without the opt-in.
+var errInsecureCredentials = errors.New("refusing to send the username and password: the plc4go OPC UA driver " +
+	"does not verify the server certificate, so the certificate the password would be encrypted to " +
+	"may not be the server's and the encryption does not protect it. " +
+	"Connect anonymously, or set allow-insecure-credentials=true to send them anyway")
+
+// validateCredentials refuses a configured username unless allow-insecure-credentials is set. A
+// username selects the UserName identity token, which carries the password encrypted to a server
+// certificate this driver cannot verify (see AllowInsecureCredentials). Refusing here keeps the
+// connection from being opened at all; SecureChannel checks again before it builds the token.
+func (c *Configuration) validateCredentials() error {
+	if c.Username == "" || c.AllowInsecureCredentials {
+		return nil
+	}
+	return errInsecureCredentials
 }
 
 func (c *Configuration) openKeyStore() error {

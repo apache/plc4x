@@ -55,7 +55,10 @@ against.
 The Go driver works over an unencrypted channel by default (`security-policy=None`); other
 security policies are refused unless the explicit `allow-unverified-security-policies=true`
 option is set, in which case server certificates and message signatures are still not verified.
-It does not browse, and it does not chunk messages - a request or response that exceeds one
+Because it cannot verify the server certificate a password is encrypted to, it refuses a
+connection with a `username` unless `allow-insecure-credentials=true` is set (then it logs a
+warning); anonymous access needs no option. It supports anonymous and username/password logins
+only. It does not browse, and it does not chunk messages - a request or response that exceeds one
 chunk is discarded.
 
 == Connection String

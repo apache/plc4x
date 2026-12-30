@@ -173,6 +173,12 @@ Bug Fixes
   secured channel. Such logins without tls.trust-store or
   server-certificate-file now fail; allow-insecure-credentials=
   true sends them anyway. Anonymous access is unchanged.
+- plc4go OPC UA: a username/password login encrypted the password
+  to the server certificate of the CreateSession response, which
+  this driver does not verify. A connection string with a
+  username is now refused before connecting, unless
+  allow-insecure-credentials=true is set (then a warning is
+  logged). Anonymous access is unchanged.
 - plc4j TLS transport: for an address given as an IP address,
   the server certificate was checked against the name a reverse
   DNS lookup returned for it. It is now checked against the IP

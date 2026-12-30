@@ -21,6 +21,8 @@ package opcua
 
 import (
 	"bytes"
+	"context"
+	"net/url"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -28,7 +30,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
+	"github.com/apache/plc4x/plc4go/spi/transports"
 	_ "github.com/apache/plc4x/plc4go/spi/transports/tcp"
+	"github.com/apache/plc4x/plc4go/spi/transports/test"
 )
 
 // An option this driver does not know is reported and ignored, rather than refusing the
@@ -65,6 +69,7 @@ func TestParseFromOptions_readsTheDocumentedNames(t *testing.T) {
 		"tls.keystore":                       {"/etc/plc4x/client.p12"},
 		"tls.keystore-password":              {"hunter2"},
 		"username":                           {"operator"},
+		"allow-insecure-credentials":         {"true"},
 	})
 
 	require.NoError(t, err)
@@ -73,6 +78,7 @@ func TestParseFromOptions_readsTheDocumentedNames(t *testing.T) {
 	assert.Equal(t, "/etc/plc4x/client.p12", configuration.KeyStoreFile)
 	assert.Equal(t, "hunter2", configuration.KeyStorePassword)
 	assert.Equal(t, "operator", configuration.Username)
+	assert.True(t, configuration.AllowInsecureCredentials)
 	assert.NotContains(t, logged.String(), "not known", "every documented name is read")
 }
 
@@ -124,9 +130,10 @@ func TestConfiguration_NoSecretIsRendered(t *testing.T) {
 	const sentinel = "hunter2-sentinel-value"
 
 	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
-		"username":         {"operator"},
-		"password":         {sentinel},
-		"keyStorePassword": {sentinel},
+		"username":                   {"operator"},
+		"password":                   {sentinel},
+		"keyStorePassword":           {sentinel},
+		"allow-insecure-credentials": {"true"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, sentinel, configuration.Password, "the value is still available to the driver")
@@ -135,4 +142,62 @@ func TestConfiguration_NoSecretIsRendered(t *testing.T) {
 	assert.NotContains(t, rendered, sentinel, "no secret may appear in a rendering")
 	assert.Contains(t, rendered, "<redacted>", "and the reader is told a secret is configured")
 	assert.Contains(t, rendered, "operator", "the username is not a secret - it says who is connecting")
+}
+
+// A username selects the UserName token, whose password this driver can only encrypt to a server
+// certificate it does not verify. Without allow-insecure-credentials such a connection is refused
+// before it is opened, and the error names the option.
+func TestParseFromOptions_refusesAUsernameWithoutTheCredentialsOptIn(t *testing.T) {
+	_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"username": {"operator"},
+		"password": {"secret"},
+	})
+
+	require.ErrorIs(t, err, errInsecureCredentials)
+	assert.Contains(t, err.Error(), "allow-insecure-credentials=true")
+}
+
+func TestParseFromOptions_acceptsAUsernameWithTheCredentialsOptIn(t *testing.T) {
+	configuration, err := ParseFromOptions(zerolog.Nop(), map[string][]string{
+		"username":                   {"operator"},
+		"password":                   {"secret"},
+		"allow-insecure-credentials": {"true"},
+	})
+
+	require.NoError(t, err)
+	assert.True(t, configuration.AllowInsecureCredentials)
+	assert.Equal(t, "operator", configuration.Username)
+}
+
+// Anonymous access sends no secret and needs no opt-in. A password without a username is never
+// sent either: without a username the driver logs in anonymously.
+func TestParseFromOptions_anonymousNeedsNoCredentialsOptIn(t *testing.T) {
+	_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{})
+	require.NoError(t, err)
+
+	_, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"password": {"secret"}})
+	require.NoError(t, err)
+}
+
+// The driver logs the configuration it works with at debug level. That entry must go through the
+// redacting String(): logged as an Interface it was marshalled as JSON, with every exported field,
+// so the password and the key store password were written to the log in clear text.
+func TestDriver_GetConnection_logsNoSecret(t *testing.T) {
+	const sentinel = "hunter2-sentinel-value"
+	var logged bytes.Buffer
+	driver := NewDriver(spiOptions.WithCustomLogger(zerolog.New(&logged).Level(zerolog.DebugLevel)))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // stop at connecting: the configuration is logged before that
+
+	_, _ = driver.GetConnection(ctx, url.URL{Scheme: "test", Host: "127.0.0.1:4840"},
+		map[string]transports.Transport{"test": test.NewTransport()},
+		map[string][]string{
+			"username":                   {"operator"},
+			"password":                   {sentinel},
+			"tls.keystore-password":      {sentinel},
+			"allow-insecure-credentials": {"true"},
+		})
+
+	require.Contains(t, logged.String(), "working with configuration")
+	assert.NotContains(t, logged.String(), sentinel)
 }

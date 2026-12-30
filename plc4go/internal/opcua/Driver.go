@@ -133,7 +133,9 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		portAddition += ":" + transportPort
 	}
 	configuration.Endpoint = "opc." + transportCode + "://" + transportHost + portAddition + "" + transportEndpoint
-	connectionLog.Debug().Interface("configuration", &configuration).Msg("working with configuration")
+	// Stringer, not Interface: Interface marshals the struct as JSON, which writes every exported
+	// field - the password and key store password included - and bypasses the redacting String().
+	connectionLog.Debug().Stringer("configuration", &configuration).Msg("working with configuration")
 
 	if securityPolicy := configuration.SecurityPolicy; securityPolicy != "" && securityPolicy != "None" {
 		connectionLog.Trace().Str("securityPolicy", securityPolicy).Msg("working with security policy")
