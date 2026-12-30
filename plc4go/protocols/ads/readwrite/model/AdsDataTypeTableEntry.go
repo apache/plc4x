@@ -79,7 +79,6 @@ type AdsDataTypeTableEntry interface {
 	// GetFlagPersistent returns FlagPersistent (property field)
 	GetFlagPersistent() bool
 	// GetFlagPlcPointerType returns FlagPlcPointerType (property field)
-	// Byte 3
 	GetFlagPlcPointerType() bool
 	// GetFlagInitOnReset returns FlagInitOnReset (property field)
 	GetFlagInitOnReset() bool
@@ -96,7 +95,6 @@ type AdsDataTypeTableEntry interface {
 	// GetFlagAligned returns FlagAligned (property field)
 	GetFlagAligned() bool
 	// GetExtendedFlags returns ExtendedFlags (property field)
-	// Byte 4
 	GetExtendedFlags() bool
 	// GetFlagExtendedEnumInfos returns FlagExtendedEnumInfos (property field)
 	GetFlagExtendedEnumInfos() bool

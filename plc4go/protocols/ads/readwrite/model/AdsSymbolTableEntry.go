@@ -58,10 +58,6 @@ type AdsSymbolTableEntry interface {
 	// GetDataType returns DataType (property field)
 	GetDataType() uint32
 	// GetFlagMethodDeref returns FlagMethodDeref (property field)
-	// Start: Flags
-	// https://github.com/jisotalo/ads-client/blob/master/src/ads-commons.ts#L619
-	// Order of the bits if read Little-Endian and then accessing the bit flags
-	// 7 6 5 4 3 2 1 0  |  15 14 13 12 11 10 9 8
 	GetFlagMethodDeref() bool
 	// GetFlagItfMethodAccess returns FlagItfMethodAccess (property field)
 	GetFlagItfMethodAccess() bool
@@ -76,8 +72,6 @@ type AdsSymbolTableEntry interface {
 	// GetFlagPersistent returns FlagPersistent (property field)
 	GetFlagPersistent() bool
 	// GetFlagExtendedFlags returns FlagExtendedFlags (property field)
-	// Bits 15..8 as defined in TcAdsDef.h (ADSSYMBOLFLAG_*): bits 11..8 are not flags but a
-	// 4-bit task/context id (ADSSYMBOLFLAG_CONTEXTMASK 0x0F00).
 	GetFlagExtendedFlags() bool
 	// GetFlagInitOnReset returns FlagInitOnReset (property field)
 	GetFlagInitOnReset() bool
