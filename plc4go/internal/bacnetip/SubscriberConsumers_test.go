@@ -27,6 +27,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/bacnetip/readwrite/model"
@@ -139,4 +140,39 @@ func TestConnection_subscribeWhileNotificationsAreRouted(t *testing.T) {
 	close(start)
 	wg.Wait()
 	assert.Equal(t, int64(goroutines*rounds), delivered.Load(), "every notification reaches the subscriber")
+}
+
+// A COV notification reached every consumer registered with the subscriber, whatever handle it
+// had registered for, so a consumer of one tag got the values of the other tags of the same
+// subscription request as well. It now reaches only the consumers of its handle; a handle is
+// matched whether the consumer registered through the handle (handle.Register, what a
+// pre-registered consumer does) or with the handle the subscription response returned.
+func TestSubscriber_notificationReachesOnlyTheConsumersOfItsHandle(t *testing.T) {
+	s := newTestSubscriber(t)
+	s.log = zerolog.Nop()
+	objType := readWriteModel.BACnetObjectType_ANALOG_INPUT
+	newHandle := func(name string, processId, instance uint32) *SubscriptionHandle {
+		handle := NewSubscriptionHandle(s, name, &plcTag{ObjectId: objectId{ObjectIdType: &objType, ObjectIdInstance: instance}}, apiModel.SubscriptionChangeOfState, 0)
+		handle.subscriberProcessId = processId
+		s.storeHandle(handle)
+		return handle
+	}
+	first, second := newHandle("first", 1, 10), newHandle("second", 2, 20)
+
+	gotFirst, gotSecond, gotBoth := &captureConsumer{}, &captureConsumer{}, &captureConsumer{}
+	first.Register(gotFirst.consume)
+	s.Register(gotSecond.consume, []apiModel.PlcSubscriptionHandle{second.DefaultPlcSubscriptionHandle})
+	s.Register(gotBoth.consume, []apiModel.PlcSubscriptionHandle{first, second.DefaultPlcSubscriptionHandle})
+
+	s.HandleUnconfirmedCOVNotification(buildCOVNotification(1, 1234, objType, 10, 1.5))
+	require.Len(t, gotFirst.events, 1)
+	assert.InDelta(t, 1.5, gotFirst.events[0].GetValue("first").GetFloat32(), 1e-3)
+	assert.Empty(t, gotSecond.events, "the first tag's notification must not reach the second tag's consumer")
+	assert.Len(t, gotBoth.events, 1)
+
+	s.HandleUnconfirmedCOVNotification(buildCOVNotification(2, 1234, objType, 20, 2.5))
+	assert.Len(t, gotFirst.events, 1, "the second tag's notification must not reach the first tag's consumer")
+	require.Len(t, gotSecond.events, 1)
+	assert.InDelta(t, 2.5, gotSecond.events[0].GetValue("second").GetFloat32(), 1e-3)
+	assert.Len(t, gotBoth.events, 2)
 }

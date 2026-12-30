@@ -53,6 +53,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go BACnet/IP: a COV notification was delivered to every
+  consumer registered with the subscription request, whatever
+  tag it registered for, so a consumer of one tag also got the
+  values of the request's other tags. It now reaches only the
+  consumers registered for its tag's subscription handle.
 - plc4go BACnet/IP: the connection read its list of
   subscribers for every incoming COV notification without the
   lock that a new subscription takes to add to it, a data race

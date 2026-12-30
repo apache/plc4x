@@ -392,7 +392,7 @@ func objectIdentifierType(id readWriteModel.BACnetContextTagObjectIdentifier) ui
 
 // dispatchNotification converts the list of (property, value) pairs into a
 // PlcValue and pushes a SubscriptionEvent to every consumer that's registered
-// against this handle.
+// against this handle, and to no other.
 func (m *Subscriber) dispatchNotification(handle *SubscriptionHandle, listOfValues readWriteModel.BACnetPropertyValues) {
 	values := map[string]apiValues.PlcValue{}
 	propertyValues := listOfValues.GetData()
@@ -430,21 +430,42 @@ func (m *Subscriber) dispatchNotification(handle *SubscriptionHandle, listOfValu
 	types := map[string]apiModel.PlcSubscriptionType{handle.tagName: handle.subscriptionType}
 	intervals := map[string]time.Duration{handle.tagName: handle.interval}
 	event := NewSubscriptionEvent(tags, types, intervals, codes, map[string]string{}, map[string]string{}, values)
-	for _, consumer := range m.consumerSnapshot() {
+	for _, consumer := range m.consumerSnapshot(handle) {
 		consumer(&event)
 	}
 }
 
-// consumerSnapshot copies the registered consumers, so they are called without the lock held:
-// a consumer may (un)register consumers while it is called.
-func (m *Subscriber) consumerSnapshot() []apiModel.PlcSubscriptionEventConsumer {
+// consumerSnapshot copies the consumers registered for handle, so they are called without the
+// lock held: a consumer may (un)register consumers while it is called. A registration names the
+// handle either as the *SubscriptionHandle (handle.Register, which pre-registered consumers use)
+// or as the handle the subscription response returned, its embedded DefaultPlcSubscriptionHandle.
+func (m *Subscriber) consumerSnapshot(handle *SubscriptionHandle) []apiModel.PlcSubscriptionEventConsumer {
 	m.consumersMutex.RLock()
 	defer m.consumersMutex.RUnlock()
-	consumers := make([]apiModel.PlcSubscriptionEventConsumer, 0, len(m.consumers))
-	for _, consumer := range m.consumers {
-		consumers = append(consumers, consumer)
+	var consumers []apiModel.PlcSubscriptionEventConsumer
+	for registration, consumer := range m.consumers {
+		if registersFor(registration, handle) {
+			consumers = append(consumers, consumer)
+		}
 	}
 	return consumers
+}
+
+// registersFor reports whether registration lists handle.
+func registersFor(registration *spiModel.DefaultPlcConsumerRegistration, handle *SubscriptionHandle) bool {
+	for _, registered := range registration.GetSubscriptionHandles() {
+		switch registered := registered.(type) {
+		case *SubscriptionHandle:
+			if registered == handle {
+				return true
+			}
+		case *spiModel.DefaultPlcSubscriptionHandle:
+			if registered == handle.DefaultPlcSubscriptionHandle {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // storeHandle / removeHandle / lookupHandle / findHandle: process-id-indexed
