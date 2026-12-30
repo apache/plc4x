@@ -1445,4 +1445,50 @@ class LeasedPlcConnectionTest {
         // Close should still work
         leased.close();
     }
+
+    @Test
+    void chainedSubscriptionAndUnsubscriptionBuildersStayTracked() throws Exception {
+        // Real drivers' builders return themselves from every add/set call. A chained call on the cache's
+        // builder must keep going through the cache's wrapper, or build() hands out the driver's raw request
+        // and the subscription is neither recorded for a reconnect nor removed again on unsubscribe.
+        PlcSubscriptionRequest.Builder rawSubscriptionBuilder = mock(PlcSubscriptionRequest.Builder.class, RETURNS_SELF);
+        PlcSubscriptionHandle rawHandle = mock(PlcSubscriptionHandle.class);
+        PlcSubscriptionResponse rawResponse = mock(PlcSubscriptionResponse.class);
+        when(rawResponse.getTagNames()).thenReturn(List.of("tag1"));
+        when(rawResponse.getSubscriptionHandle("tag1")).thenReturn(rawHandle);
+        PlcSubscriptionRequest rawRequest = mock(PlcSubscriptionRequest.class);
+        when(rawRequest.getTagNames()).thenReturn(new java.util.LinkedHashSet<>(List.of("tag1")));
+        doReturn(CompletableFuture.completedFuture(rawResponse)).when(rawRequest).execute();
+        when(rawSubscriptionBuilder.build()).thenReturn(rawRequest);
+        when(mockDelegate.subscriptionRequestBuilder()).thenReturn(rawSubscriptionBuilder);
+
+        PlcUnsubscriptionRequest.Builder rawUnsubscriptionBuilder = mock(PlcUnsubscriptionRequest.Builder.class, RETURNS_SELF);
+        PlcUnsubscriptionRequest rawUnsubscriptionRequest = mock(PlcUnsubscriptionRequest.class);
+        when(rawUnsubscriptionRequest.getSubscriptionHandles()).thenReturn(List.of(rawHandle));
+        when(rawUnsubscriptionRequest.execute()).thenReturn(CompletableFuture.completedFuture(null));
+        when(rawUnsubscriptionBuilder.build()).thenReturn(rawUnsubscriptionRequest);
+        when(mockDelegate.unsubscriptionRequestBuilder()).thenReturn(rawUnsubscriptionBuilder);
+
+        ConnectionStateTracker tracker = new ConnectionStateTracker("test:tcp://localhost");
+        LeasedPlcConnection leased = new LeasedPlcConnection(
+            "test:tcp://localhost", mockDelegate, tracker, (conn, invalidated, leaseId) -> { });
+
+        PlcSubscriptionResponse response = leased.subscriptionRequestBuilder()
+            .setConsumer(event -> { })
+            .addChangeOfStateTagAddress("tag1", "address")
+            .build()
+            .execute()
+            .get();
+        assertEquals(1, tracker.getSubscriptionCount(), "a chained subscription must be recorded");
+
+        leased.unsubscriptionRequestBuilder()
+            .addHandles(response.getSubscriptionHandle("tag1"))
+            .build()
+            .execute()
+            .get();
+        assertEquals(0, tracker.getSubscriptionCount(), "a chained unsubscription must remove the record");
+        verify(rawUnsubscriptionBuilder).addHandles(rawHandle);
+
+        leased.close();
+    }
 }

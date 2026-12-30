@@ -859,6 +859,12 @@ Bug Fixes
   for values read by connect() and a getter always read the device.
   Both now note it under the looked-up name, and only after the
   read or write succeeded.
+- plc4j connection cache: a subscription or unsubscription built
+  with chained calls on a leased connection
+  (builder.addXxx(...).build()) went past the cache, so the
+  subscription was not re-established after the cache recreated
+  the connection, and an error did not invalidate it. Chained
+  calls now stay on the cache's builder.
 
 ==============================================================
 Apache PLC4X 1.0.0

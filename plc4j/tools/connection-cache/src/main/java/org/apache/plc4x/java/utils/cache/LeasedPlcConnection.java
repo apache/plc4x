@@ -663,6 +663,11 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         }
     }
 
+    /**
+     * Every add/set call returns this wrapper, not the driver's builder: a chained
+     * {@code builder.addXxx(...).build()} must reach {@link #build()} here, or the request bypasses the
+     * subscription recording and the error handling.
+     */
     private static class WrappedPlcSubscriptionRequestBuilder implements PlcSubscriptionRequest.Builder {
         private final PlcSubscriptionRequest.Builder delegate;
         private final ExceptionHandler exceptionHandler;
@@ -676,87 +681,104 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
 
         @Override
         public PlcSubscriptionRequest.Builder setConsumer(Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.setConsumer(consumer);
+            delegate.setConsumer(consumer);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addCyclicTagAddress(String name, String tagAddress, Duration pollingInterval) {
-            return delegate.addCyclicTagAddress(name, tagAddress, pollingInterval);
+            delegate.addCyclicTagAddress(name, tagAddress, pollingInterval);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addCyclicTagAddress(String name, String tagAddress, Duration pollingInterval, Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.addCyclicTagAddress(name, tagAddress, pollingInterval, consumer);
+            delegate.addCyclicTagAddress(name, tagAddress, pollingInterval, consumer);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addCyclicTag(String name, PlcTag tag, Duration pollingInterval) {
-            return delegate.addCyclicTag(name, tag, pollingInterval);
+            delegate.addCyclicTag(name, tag, pollingInterval);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addCyclicTag(String name, PlcTag tag, Duration pollingInterval, Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.addCyclicTag(name, tag, pollingInterval, consumer);
+            delegate.addCyclicTag(name, tag, pollingInterval, consumer);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTagAddress(String name, String tagAddress) {
-            return delegate.addChangeOfStateTagAddress(name, tagAddress);
+            delegate.addChangeOfStateTagAddress(name, tagAddress);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTagAddress(String name, String tagAddress, Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.addChangeOfStateTagAddress(name, tagAddress, consumer);
+            delegate.addChangeOfStateTagAddress(name, tagAddress, consumer);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTagAddress(String name, String tagAddress, Duration duration) {
-            return delegate.addChangeOfStateTagAddress(name, tagAddress, duration);
+            delegate.addChangeOfStateTagAddress(name, tagAddress, duration);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTagAddress(String name, String tagAddress, Consumer<PlcSubscriptionEvent> consumer, Duration duration) {
-            return delegate.addChangeOfStateTagAddress(name, tagAddress, consumer, duration);
+            delegate.addChangeOfStateTagAddress(name, tagAddress, consumer, duration);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTag(String name, PlcTag tag) {
-            return delegate.addChangeOfStateTag(name, tag);
+            delegate.addChangeOfStateTag(name, tag);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTag(String name, PlcTag tag, Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.addChangeOfStateTag(name, tag, consumer);
+            delegate.addChangeOfStateTag(name, tag, consumer);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTag(String name, PlcTag tag, Duration duration) {
-            return delegate.addChangeOfStateTag(name, tag, duration);
+            delegate.addChangeOfStateTag(name, tag, duration);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addChangeOfStateTag(String name, PlcTag tag, Consumer<PlcSubscriptionEvent> consumer, Duration duration) {
-            return delegate.addChangeOfStateTag(name, tag, consumer, duration);
+            delegate.addChangeOfStateTag(name, tag, consumer, duration);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addEventTagAddress(String name, String tagAddress) {
-            return delegate.addEventTagAddress(name, tagAddress);
+            delegate.addEventTagAddress(name, tagAddress);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addEventTagAddress(String name, String tagAddress, Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.addEventTagAddress(name, tagAddress, consumer);
+            delegate.addEventTagAddress(name, tagAddress, consumer);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addEventTag(String name, PlcTag tag) {
-            return delegate.addEventTag(name, tag);
+            delegate.addEventTag(name, tag);
+            return this;
         }
 
         @Override
         public PlcSubscriptionRequest.Builder addEventTag(String name, PlcTag tag, Consumer<PlcSubscriptionEvent> consumer) {
-            return delegate.addEventTag(name, tag, consumer);
+            delegate.addEventTag(name, tag, consumer);
+            return this;
         }
 
         @Override
@@ -956,6 +978,7 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
         }
     }
 
+    /** Returns itself from every addHandles call, for the reason given on the subscription builder wrapper. */
     private static class WrappedPlcUnsubscriptionRequestBuilder implements PlcUnsubscriptionRequest.Builder {
         private final PlcUnsubscriptionRequest.Builder delegate;
         private final ExceptionHandler exceptionHandler;
@@ -978,7 +1001,8 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
 
         @Override
         public PlcUnsubscriptionRequest.Builder addHandles(PlcSubscriptionHandle plcSubscriptionHandle) {
-            return delegate.addHandles(current(plcSubscriptionHandle));
+            delegate.addHandles(current(plcSubscriptionHandle));
+            return this;
         }
 
         @Override
@@ -987,7 +1011,8 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
             for (int i = 0; i < plcSubscriptionHandles.length; i++) {
                 mapped[i] = current(plcSubscriptionHandles[i]);
             }
-            return delegate.addHandles(current(plcSubscriptionHandle1), mapped);
+            delegate.addHandles(current(plcSubscriptionHandle1), mapped);
+            return this;
         }
 
         @Override
@@ -996,7 +1021,8 @@ public class LeasedPlcConnection implements PlcConnection, EventPlcConnection, A
             for (PlcSubscriptionHandle handle : plcSubscriptionHandles) {
                 mapped.add(current(handle));
             }
-            return delegate.addHandles(mapped);
+            delegate.addHandles(mapped);
+            return this;
         }
 
         @Override
