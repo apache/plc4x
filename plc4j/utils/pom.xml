@@ -43,6 +43,8 @@
     <!-- Utilities for building tests -->
     <subproject>test-generator</subproject>
     <subproject>test-utils</subproject>
+    <!-- Tests of the code generated from an options specification -->
+    <subproject>options-test</subproject>
   </subprojects>
 
 </project>
