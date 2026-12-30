@@ -190,6 +190,14 @@ class OptionsParserTest {
         an option name with a leading digit | [option '2nd-try' int doc 'A.']                                         | is not lower case words
         an enum value that is no name      | [option 'a' enum E values 'big-endian' doc 'A.']                         | enum value 'big-endian' is not a name
         two options with one identifier    | [option 'a-b' int doc 'A.'] [option 'a.b' int doc 'B.']                  | would get the same name 'aB'
+        a Java keyword as a field          | [option 'class' string doc 'A.']                                            | would get the name 'class'
+        the name of the Go String() method | [option 'string' string doc 'A.']                                           | would get the name 'string'
+        a leading zero in a default        | [option 'a' int default '010' doc 'A.']                                     | '010' is not a whole number
+        a leading zero in a double default | [option 'a' double default '01.5' doc 'A.']                                 | '01.5' is not a decimal number
+        a string default spelled otherwise | [option 'a' string values 'low' 'high' default 'LOW' doc 'A.']              | 'LOW' is not one of [low, high], written as listed
+        a language default when required   | [option 'a' string required doc 'A.' [in plc4j default 'x' reason 'r']]     | a required option has no default
+        a language default for a file      | [option 'a' file doc 'A.' [in plc4go default '/x' reason 'r']]              | a file option has no default
+        values given twice in a language   | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go values 'X' values 'Y' reason 'r']] | 'values' is given twice
         a declared test transport          | [transport test]                                                         | the 'test' transport is supported by every driver
         other values for an option without | [option 'a' int doc 'A.' [in plc4go values '1' reason 'x']]              | only an option with values
         other values without the default   | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go values 'Y' reason 'x']] | give that language its own 'default'

@@ -82,8 +82,9 @@ func ParseBoolean(name, value string) (bool, error) {
 }
 
 // decimal is how the specification writes a double: digits, optionally a fraction, optionally a sign.
-// strconv.ParseFloat alone would also take "1e5", "0x1p-2", "Inf" and "NaN", which plc4j's
-// Double.parseDouble reads differently or not at all.
+// strconv.ParseFloat alone would also take "1e5", "0x1p-2", "Inf" and "NaN". plc4j does not enforce the
+// spelling yet (Double.parseDouble takes "1e5" and "NaN", and turns a number too large into Infinity
+// where this refuses it); see the options specification page.
 var decimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
 // ParseDouble parses a decimal number with an optional fraction.

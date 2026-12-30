@@ -54,6 +54,7 @@ class GeneratedConfigurationTest {
         assertThat(configuration.getOffset()).isEqualTo(-5);
         assertThat(configuration.getCounter()).isEqualTo(10_000_000_000L);
         assertThat(configuration.getScale()).isEqualTo(1.5);
+        assertThat(configuration.getLimit()).isEqualTo(3_000_000_000.0);
         assertThat(configuration.isEnabled()).isTrue();
         assertThat(configuration.getName()).isNull();
         assertThat(configuration.getPassword()).isNull();

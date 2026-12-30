@@ -30,6 +30,13 @@ def test_the_default_transport_and_port():
 
 
 @pytest.mark.asyncio
+async def test_tcp_is_accepted_in_any_case():
+    # Gets past the transport check and fails only when connecting to a port nothing listens on.
+    with pytest.raises(OSError):
+        await ModbusConnection.create("modbus:TCP://127.0.0.1:1")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("transport", ["udp", "serial", "tls"])
 async def test_a_transport_the_driver_does_not_have_is_refused(transport):
     # plc4py has only a TCP transport: a connection string that asks for another one must not

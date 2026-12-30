@@ -58,6 +58,7 @@ func TestTheDefaults(t *testing.T) {
 	assert.Equal(t, int32(-5), parsed.Offset)
 	assert.Equal(t, int64(10_000_000_000), parsed.Counter)
 	assert.Equal(t, 1.5, parsed.Scale)
+	assert.Equal(t, 3_000_000_000.0, parsed.Limit)
 	assert.True(t, parsed.Enabled)
 	assert.Empty(t, parsed.Name)
 	assert.Empty(t, parsed.Password)
@@ -102,7 +103,7 @@ func TestReadsEveryType(t *testing.T) {
 	parsed, err, _ := parse(t, map[string][]string{
 		"host": {"plc"}, "request-timeout-ms": {"250"}, "unit": {"200"}, "offset": {"-42"},
 		"counter": {"12345678901"}, "scale": {"-0.25"}, "enabled": {"FALSE"}, "name": {"line-1"},
-		"password": {"hunter2"}, "key-file": {"/etc/key.pem"}, "level": {"HIGH"}, "mode": {"DEBUG"},
+		"password": {"hunter2"}, "key-file": {"/etc/key.pem"}, "level": {"MID"}, "mode": {"DEBUG"},
 		"retries": {"0"}, "go-only": {"true"},
 	})
 	require.NoError(t, err)
@@ -116,7 +117,7 @@ func TestReadsEveryType(t *testing.T) {
 	assert.Equal(t, "line-1", parsed.Name)
 	assert.Equal(t, "hunter2", parsed.Password)
 	assert.Equal(t, "/etc/key.pem", parsed.KeyFile)
-	assert.Equal(t, "high", parsed.Level, "a string with values is compared without regard to case")
+	assert.Equal(t, "mid", parsed.Level, "'in plc4go values' adds mid; compared without regard to case")
 	assert.Equal(t, TestMode_DEBUG, parsed.Mode, "'in plc4go values' adds DEBUG for Go")
 	assert.Equal(t, uint8(0), parsed.Retries)
 	assert.True(t, parsed.GoOnly)
@@ -136,6 +137,7 @@ func TestRefusesWhatTheSpecificationDoesNotAllow(t *testing.T) {
 		"scale":              "1e5",
 		"enabled":            "yes",
 		"level":              "medium",
+		"limit":              "1e10",
 		"mode":               "debug",
 		"retries":            "11",
 	} {
@@ -158,6 +160,7 @@ func TestNeverShowsASecret(t *testing.T) {
 	parsed, err, _ := parse(t, map[string][]string{"host": {"plc"}, "password": {"hunter2"}})
 	require.NoError(t, err)
 
+	// %#v and encoding/json do not call String(): log the options with %v or String().
 	for _, shown := range []string{parsed.String(), fmt.Sprintf("%v", parsed), fmt.Sprintf("%+v", parsed), fmt.Sprint(&parsed)} {
 		assert.NotContains(t, shown, "hunter2")
 		assert.Contains(t, shown, "Password: <redacted>")
@@ -171,7 +174,7 @@ func TestTheDeclarations(t *testing.T) {
 	for _, declaration := range TestDeviceOptionsDeclarations {
 		declarations[declaration.Name] = declaration
 	}
-	assert.Len(t, declarations, 16, "every option, also the ones plc4go does not read")
+	assert.Len(t, declarations, 17, "every option, also the ones plc4go does not read")
 	assert.Equal(t, spiOptions.Declaration{Name: "password", Type: "string", Secret: true}, declarations["password"])
 	assert.Equal(t, spiOptions.Declaration{Name: "host", Type: "string", Required: true}, declarations["host"])
 	assert.Equal(t, "FAST", declarations["mode"].Default, "the default plc4go uses")

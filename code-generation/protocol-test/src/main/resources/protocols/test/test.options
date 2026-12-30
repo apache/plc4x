@@ -34,6 +34,8 @@
         doc 'A long.']
     [option 'scale' double default '1.5'
         doc 'A double.']
+    [option 'limit' double default '3000000000'
+        doc 'A double with a whole default that is no int.']
     [option 'enabled' boolean default 'true'
         doc 'A boolean.']
     [option 'name' string
@@ -45,7 +47,8 @@
     [option 'key-file' file
         doc 'A file.']
     [option 'level' string values 'low' 'high' default 'low'
-        doc 'A string with values, compared without regard to case.' 'Second line of the description.']
+        doc 'A string with values, compared without regard to case.' 'Second line of the description.'
+        [in plc4go values 'low' 'mid' 'high' reason 'plc4go also has a middle level']]
     [option 'mode' enum TestMode values 'FAST' 'SAFE' default 'SAFE'
         doc 'An enum.'
         [in plc4go values 'FAST' 'SAFE' 'DEBUG' default 'FAST' reason 'plc4go also has a debug mode, and is fast by default']]

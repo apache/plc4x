@@ -26,6 +26,7 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpec.Type;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.options.OptionsSpecException.Problem;
 
+import javax.lang.model.SourceVersion;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.InputStream;
@@ -58,8 +59,9 @@ public class OptionsParser {
     // An enum value becomes a constant of the generated code in every language.
     private static final Pattern ENUM_VALUE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
     private static final Pattern RANGE = Pattern.compile("(-?[0-9]+)?\\.\\.(-?[0-9]+)?");
-    private static final Pattern INTEGER = Pattern.compile("-?[0-9]+");
-    private static final Pattern DECIMAL = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
+    // Defaults become literals of the generated code: no leading zero, which Java and Go read as octal.
+    private static final Pattern INTEGER = Pattern.compile("-?(0|[1-9][0-9]*)");
+    private static final Pattern DECIMAL = Pattern.compile("-?(0|[1-9][0-9]*)(\\.[0-9]+)?");
     private static final Pattern VERSION = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+");
 
     public OptionsSpec parse(InputStream inputStream, String sourceName) {
@@ -422,7 +424,12 @@ public class OptionsParser {
                     while (peek().kind() == TokenKind.WORD && !peek().isWord("reason")) {
                         Token keyword = next();
                         switch (keyword.text()) {
-                            case "values" -> values = strings("at least one value");
+                            case "values" -> {
+                                if (!values.isEmpty()) {
+                                    throw new SyntaxError(keyword, "'values' is given twice");
+                                }
+                                values = strings("at least one value");
+                            }
                             case "default" -> defaultValue = once(defaultValue, keyword, expect(TokenKind.STRING, "the default value"));
                             default -> throw new SyntaxError(keyword, "expected 'values', 'default' or 'reason', found " + keyword.describe());
                         }
@@ -580,6 +587,13 @@ public class OptionsParser {
                         + (driver.extendsCode() != null ? " (use 'override' to change the doc of an inherited option)" : ""));
                     continue;
                 }
+                // The generated code names a field after the option: it must be a name the languages allow (Java
+                // field 'class'), and it must not be the name of a generated method (Go String()).
+                if (SourceVersion.isKeyword(option.identifier()) || "String".equals(option.upperIdentifier())) {
+                    problem(rawOption.name(), "option '" + option.name() + "' would get the name '"
+                        + option.identifier() + "' in the generated code, which a language reserves");
+                    continue;
+                }
                 // The generated code names a field after the option; two options must not end up with one name.
                 Option clash = options.values().stream()
                     .filter(other -> other.identifier().equals(option.identifier())).findFirst().orElse(null);
@@ -681,7 +695,7 @@ public class OptionsParser {
                 problem(raw.name(), "only a string or a file can be a secret");
             }
             List<Deviation> deviations = checkDeviations(raw.deviations(), new OptionContext(type, values, range,
-                raw.defaultValue() == null ? null : raw.defaultValue().text()));
+                raw.defaultValue() == null ? null : raw.defaultValue().text(), raw.required()));
             if (problems.size() > problemsBefore) {
                 return null;
             }
@@ -690,7 +704,8 @@ public class OptionsParser {
                 texts(raw.doc()), deviations);
         }
 
-        private record OptionContext(Type type, List<String> values, Range range, String defaultValue) {
+        private record OptionContext(Type type, List<String> values, Range range, String defaultValue,
+                                     boolean required) {
         }
 
         private List<Deviation> checkDeviations(List<RawDeviation> rawDeviations, OptionContext option) {
@@ -727,6 +742,12 @@ public class OptionsParser {
                     }
                     List<String> effectiveValues = values.isEmpty() ? option.values() : values;
                     if (raw.defaultValue() != null) {
+                        if (option.required()) {
+                            problem(raw.defaultValue(), "a required option has no default");
+                        }
+                        if (option.type() == Type.FILE) {
+                            problem(raw.defaultValue(), "a file option has no default");
+                        }
                         checkValue(raw.defaultValue(), option.type(), effectiveValues, option.range());
                     } else if (!values.isEmpty() && option.defaultValue() != null && !values.contains(option.defaultValue())) {
                         problem(raw.kind(), "the default '" + option.defaultValue() + "' is not one of the values of '"
@@ -810,8 +831,10 @@ public class OptionsParser {
                     }
                 }
                 case STRING -> {
-                    if (!values.isEmpty() && values.stream().noneMatch(allowed -> allowed.equalsIgnoreCase(value))) {
-                        problem(token, "'" + value + "' is not one of " + values);
+                    // A connection string may spell a value in any case; the default is written as it is listed,
+                    // so every language starts from the same text.
+                    if (!values.isEmpty() && !values.contains(value)) {
+                        problem(token, "'" + value + "' is not one of " + values + ", written as listed");
                     }
                 }
                 case FILE -> {

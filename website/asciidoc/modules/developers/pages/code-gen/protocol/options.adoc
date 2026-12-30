@@ -120,8 +120,10 @@ One block per driver code (the protocol code of the connection string: `modbus-t
 renamed by this file: it starts from the names that exist.
 |type |See <<types>>.
 |`default` |The value used when the connection string does not set the option. Written as it would be written
-in a connection string, and checked against the type and range. Without a default and without `required`, the
-option is unset (Java `null` or `0`, Go the zero value) and the driver decides.
+in a connection string, and checked against the type and range; a number has no leading zero, and a value of
+a list is written as listed. Without a default and without `required`, the option is unset (Java `null` or
+`0`, Go the zero value) and the driver decides. A `required` or `file` option has no default, also not
+through `in`.
 |`required` |A connection string without it is refused. Excludes `default`.
 |`secret` |The value never reaches a log line, an audit log, an exception message or a `toString()`. Java:
 `@Secret` and `<redacted>` in the generated `toString()`; Go: `Secret` in the generated declaration table.
@@ -211,8 +213,9 @@ where PLC4J takes a key store). The other languages treat it as `not-in` with th
 other allowed values (of an `enum` or a `string` with `values`), another default, or, with neither, a behaviour
 difference users should know of (Go's Modbus driver lowers an oversized `max-coils-per-request` to 2000 instead
 of passing it on). The generated code of that language uses its values and its default: Java in the
-`@...DefaultValue` and the `..._VALUES` list, Go in the default, the parser, the enum constants and the
-declaration table.
+`@...DefaultValue` and, for an enum, the `..._VALUES` list (Java does not check the values of a string, so
+`in plc4j values` on a string has no effect there yet), Go in the default, the parser, the enum constants and
+the declaration table.
 
 Rules, checked by the parser:
 
@@ -223,6 +226,8 @@ Rules, checked by the parser:
 * `in` values and defaults are checked against the option's type; only an option with values can have other
   values; an `in` default must be one of the `in` values when there are any, and `in` values without an `in`
   default must contain the shared default.
+* An option name must give a field name every language allows: not a Java keyword (`class`), not `string`
+  (Go's `String()` method).
 * An option is in at least one language; `only` and `not-in` do not mix on one option; `in` does not name a
   language the option is not in.
 * Names are matched exactly. Two drivers in Go (OPC UA, BACnet) match option names regardless of case today;
@@ -318,7 +323,8 @@ directory of its execution in `plc4go/pom.xml` (Modbus: `plc4go/internal/modbus/
   `ParseModbusTcpOptions(reader *spiOptions.OptionReader) (ModbusTcpOptions, error)`, which reads every declared
   name through the reader and applies type, range and values with the helpers in `spi/options`
   (`ParseUnsigned`, `ParseSigned`, `ParseDouble`, `ParseBoolean`, `ParseChoice`, `ParseEnum`), and a
-  `String()` that shows a `secret` option as `<redacted>`, so the options can be logged;
+  `String()` that shows a `secret` option as `<redacted>`, so the options can be logged with `%v`, `%s` or
+  `String()` (not with `%#v` or `encoding/json`, which do not call it);
 * `ModbusTcpOptionsDeclarations`, the table of every declared option (name, type, default, required, secret,
   and the reason when PLC4Go does not read it), used by `configparity`;
 * `ModbusTcpDefaultTransport` and `ModbusTcpDefaultPortOptions()`, the driver options that give the transports

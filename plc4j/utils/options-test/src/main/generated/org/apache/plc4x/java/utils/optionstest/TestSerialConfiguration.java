@@ -67,6 +67,11 @@ public class TestSerialConfiguration implements Configuration {
   @Description("A double.")
   private double scale;
 
+  @ConfigurationParameter("limit")
+  @DoubleDefaultValue(3000000000.0)
+  @Description("A double with a whole default that is no int.")
+  private double limit;
+
   @ConfigurationParameter("enabled")
   @BooleanDefaultValue(true)
   @Description("A boolean.")
@@ -160,6 +165,14 @@ public class TestSerialConfiguration implements Configuration {
 
   public void setScale(double scale) {
     this.scale = scale;
+  }
+
+  public double getLimit() {
+    return limit;
+  }
+
+  public void setLimit(double limit) {
+    this.limit = limit;
   }
 
   public boolean isEnabled() {
@@ -258,6 +271,7 @@ public class TestSerialConfiguration implements Configuration {
         + ", offset=" + offset
         + ", counter=" + counter
         + ", scale=" + scale
+        + ", limit=" + limit
         + ", enabled=" + enabled
         + ", name=" + name
         + ", password=<redacted>"

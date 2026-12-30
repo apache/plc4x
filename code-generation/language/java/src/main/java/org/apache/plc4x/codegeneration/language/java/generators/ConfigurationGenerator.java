@@ -317,8 +317,9 @@ public class ConfigurationGenerator {
                 .addMember("value", "$L", value).build();
             case LONG -> AnnotationSpec.builder(ClassName.get(DEFAULTS, "LongDefaultValue"))
                 .addMember("value", "$LL", value).build();
+            // '3000000000' is not an int literal: a whole number is written as a double one.
             case DOUBLE -> AnnotationSpec.builder(ClassName.get(DEFAULTS, "DoubleDefaultValue"))
-                .addMember("value", "$L", value).build();
+                .addMember("value", "$L", value.contains(".") ? value : value + ".0").build();
             case STRING, FILE, ENUM -> AnnotationSpec.builder(ClassName.get(DEFAULTS, "StringDefaultValue"))
                 .addMember("value", "$S", value).build();
         };
