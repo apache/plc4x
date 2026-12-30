@@ -84,7 +84,7 @@ public class SlmpWriteRequest extends SlmpRequestData implements Message {
   }
 
   public static SlmpRequestDataBuilder staticParseSlmpRequestDataBuilder(ReadBuffer readBuffer,
-      int command) throws BufferException {
+      int command, int subCommand) throws BufferException {
     readBuffer.pushContext(WithOption.WithName("SlmpWriteRequest"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
@@ -98,7 +98,7 @@ public class SlmpWriteRequest extends SlmpRequestData implements Message {
     int numberOfPoints = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedInt(readBuffer, 16), WithOption.WithName("numberOfPoints"));
 
     // Array Field: writeData
-    byte[] writeData = readBuffer.readBits(Math.toIntExact(((numberOfPoints) * (2)) * 8), WithOption.WithName("writeData"));
+    byte[] writeData = readBuffer.readBits(Math.toIntExact(((((subCommand) == (1)) ? (((numberOfPoints) + (1))) / (2) : (numberOfPoints) * (2))) * 8), WithOption.WithName("writeData"));
 
     readBuffer.popContext();
     return new SlmpRequestDataBuilderImpl(headDeviceNumber, deviceCode, numberOfPoints, writeData);

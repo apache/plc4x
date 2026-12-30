@@ -39,21 +39,25 @@ public abstract class SlmpRequestData implements Message {
   protected abstract void serializeSlmpRequestDataChild(WriteBuffer writeBuffer) throws
       BufferException;
 
-  public static SlmpRequestData staticParse(ReadBuffer readBuffer, int command) throws
-      BufferException {
+  public static SlmpRequestData staticParse(ReadBuffer readBuffer, int command, int subCommand)
+      throws BufferException {
     readBuffer.pushContext(WithOption.WithName("SlmpRequestData"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Switch Field
     SlmpRequestDataBuilder builder = null;
     if (EvaluationHelper.equals(command, (int) (0x0401))) {
-      builder = SlmpReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command);
+      builder = SlmpReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
     } else if (EvaluationHelper.equals(command, (int) (0x0403))) {
-      builder = SlmpRandomReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command);
+      builder = SlmpRandomReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
     } else if (EvaluationHelper.equals(command, (int) (0x0406))) {
-      builder = SlmpMultiBlockReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command);
+      builder = SlmpMultiBlockReadRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
     } else if (EvaluationHelper.equals(command, (int) (0x1401))) {
-      builder = SlmpWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command);
+      builder = SlmpWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
+    } else if (EvaluationHelper.equals(command, (int) (0x1402))) {
+      builder = SlmpRandomWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
+    } else if (EvaluationHelper.equals(command, (int) (0x1406))) {
+      builder = SlmpMultiBlockWriteRequest.staticParseSlmpRequestDataBuilder(readBuffer, command, subCommand);
     }
     if (builder == null) {
       throw new BufferException("Unsupported case for discriminated type parameters parameters [command]");

@@ -85,7 +85,7 @@ public class SlmpMultiBlockReadRequest extends SlmpRequestData implements Messag
   }
 
   public static SlmpRequestDataBuilder staticParseSlmpRequestDataBuilder(ReadBuffer readBuffer,
-      int command) throws BufferException {
+      int command, int subCommand) throws BufferException {
     readBuffer.pushContext(WithOption.WithName("SlmpMultiBlockReadRequest"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
