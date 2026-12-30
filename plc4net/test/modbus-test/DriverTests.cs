@@ -152,6 +152,39 @@ namespace org.apache.plc4net.drivers.modbus.test
             }, logger.Warnings);
         }
 
+        [Theory]
+        [InlineData("max-coils-per-request=0",
+            "Option max-coils-per-request is 0: a per-request ceiling of zero would read nothing, so the default 2000 is used")]
+        [InlineData("max-coils-per-request=2001",
+            "Option max-coils-per-request is 2001: a per-request ceiling beyond what one Modbus request can carry is clamped to 2000")]
+        [InlineData("max-registers-per-request=0",
+            "Option max-registers-per-request is 0: a per-request ceiling of zero would read nothing, so the default 125 is used")]
+        [InlineData("max-registers-per-request=65535",
+            "Option max-registers-per-request is 65535: a per-request ceiling beyond what one Modbus request can carry is clamped to 125")]
+        public void A_per_request_ceiling_that_is_moved_is_reported_as_plc4go_reports_it(string option, string warning)
+        {
+            var (manager, _) = NewManager();
+            var logger = new WarningLogger();
+            var driver = new ModbusTcpDriver(manager) { Logger = logger };
+
+            using var connection = driver.Connect("modbus-tcp:test://device?allow-unsupported-transport=true&" + option);
+
+            Assert.Equal(new[] { warning }, logger.Warnings);
+        }
+
+        [Fact]
+        public void A_per_request_ceiling_within_the_limits_is_taken_without_a_word()
+        {
+            var (manager, _) = NewManager();
+            var logger = new WarningLogger();
+            var driver = new ModbusRtuDriver(manager) { Logger = logger };
+
+            using var connection = driver.Connect(
+                "modbus-rtu:test://device?allow-unsupported-transport=true&max-coils-per-request=2000&max-registers-per-request=1");
+
+            Assert.Empty(logger.Warnings);
+        }
+
         [Fact]
         public void Every_option_of_modbus_options_is_read_and_none_is_reported()
         {

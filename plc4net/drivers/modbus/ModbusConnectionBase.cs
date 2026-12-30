@@ -68,12 +68,18 @@ namespace org.apache.plc4net.drivers.modbus
         };
 
         private protected ModbusConnectionBase(
-            ConnectionString connectionString, ITransportInstance transport, ModbusSettings settings)
+            ConnectionString connectionString, ITransportInstance transport, ModbusSettings settings, ILogger? logger)
             : base(connectionString, transport)
         {
+            if (logger != null)
+            {
+                Logger = logger;
+            }
             Settings = settings;
-            _maxCoilsPerRequest = ReadLimit(settings.MaxCoilsPerRequest, 2000);
-            _maxRegistersPerRequest = ReadLimit(settings.MaxRegistersPerRequest, 125);
+            _maxCoilsPerRequest = ReadLimit(
+                OptionName(nameof(ModbusSettings.MaxCoilsPerRequest)), settings.MaxCoilsPerRequest, 2000, 2000);
+            _maxRegistersPerRequest = ReadLimit(
+                OptionName(nameof(ModbusSettings.MaxRegistersPerRequest)), settings.MaxRegistersPerRequest, 125, 125);
             _defaultByteOrder = settings.DefaultPayloadByteOrder;
             _singleCoilWrite = settings.SingleCoilWrite;
             _pingTag = ModbusTag.Parse(settings.PingAddress, _defaultByteOrder);
@@ -214,7 +220,32 @@ namespace org.apache.plc4net.drivers.modbus
         /// A request limit as plc4go applies it: 0 means the protocol's ceiling, and a larger value than the
         /// ceiling is cut to it (modbus.options says so for plc4net and plc4go).
         /// </summary>
-        private static int ReadLimit(ushort value, int ceiling) => value == 0 ? ceiling : Math.Min(value, ceiling);
+        // The option a generated property stands for (MaxCoilsPerRequest: max-coils-per-request), so the name is
+        // spelled once, in modbus.options.
+        private static string OptionName(string property)
+            => System.Text.RegularExpressions.Regex.Replace(property, "(?<!^)([A-Z])", "-$1").ToLowerInvariant();
+
+        // plc4go's clampPerRequest: modbus.options takes 0 to 65535 (plc4j passes the value on unchecked), but
+        // zero would read nothing and one request carries no more than the ceiling, so both ends are pinned to
+        // something usable and the reason is logged.
+        private int ReadLimit(string option, ushort value, int defaultValue, int ceiling)
+        {
+            if (value == 0)
+            {
+                Logger.LogWarning(
+                    "Option {Option} is {Value}: a per-request ceiling of zero would read nothing, so the default {Using} is used",
+                    option, value, defaultValue);
+                return defaultValue;
+            }
+            if (value > ceiling)
+            {
+                Logger.LogWarning(
+                    "Option {Option} is {Value}: a per-request ceiling beyond what one Modbus request can carry is clamped to {Using}",
+                    option, value, ceiling);
+                return ceiling;
+            }
+            return value;
+        }
 
         private (int Count, ushort Registers) PlanReadBlock(
             List<(string Name, ModbusTag Tag)> work, int start)

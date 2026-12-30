@@ -48,7 +48,7 @@ namespace org.apache.plc4net.drivers.modbus
             ConnectionString connectionString, ITransportInstance transportInstance,
             IPlcAuthentication? authentication)
         {
-            var connection = new ModbusAsciiConnection(connectionString, transportInstance);
+            var connection = new ModbusAsciiConnection(connectionString, transportInstance, Logger);
             connection.Authentication = authentication;
             return connection;
         }

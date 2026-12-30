@@ -51,8 +51,14 @@ namespace org.apache.plc4net.drivers.modbus
         private ModbusRtuADU? _response;
 
         public ModbusRtuConnection(ConnectionString connectionString, ITransportInstance transport)
+            : this(connectionString, transport, null)
+        {
+        }
+
+        /// <param name="logger">Where the connection logs, also while it reads its options; null for none.</param>
+        public ModbusRtuConnection(ConnectionString connectionString, ITransportInstance transport, ILogger? logger)
             : base(connectionString, transport,
-                ModbusSettings.From(ModbusRtuOptions.Parse(new OptionReader(connectionString))))
+                ModbusSettings.From(ModbusRtuOptions.Parse(new OptionReader(connectionString))), logger)
         {
             UnitIdentifier = Settings.DefaultUnitIdentifier;
             _requestTimeoutMs = Settings.RequestTimeoutMs;
