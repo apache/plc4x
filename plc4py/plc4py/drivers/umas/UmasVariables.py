@@ -18,7 +18,7 @@
 #
 import re
 from dataclasses import dataclass, field
-from typing import AnyStr, Dict, List, Optional, Pattern, Set, Union
+from typing import Dict, List, Optional, Pattern, Set, Union
 
 from plc4py.api.value.PlcValue import PlcValue
 from plc4py.api.exceptions.exceptions import PlcDataTypeNotFoundException
@@ -273,6 +273,12 @@ MAX_VARIABLE_TREE_COST = 512 << 20
 _STRUCT_CLASS_IDENTIFIER = 2
 _ARRAY_CLASS_IDENTIFIER = 4
 
+# The name the dictionary gives an array type, such as "ARRAY[1..10] OF INT". The bounds are
+# integers of at most ten digits, which may be negative, separated by two dots.
+_ARRAY_COMPILED: Pattern[str] = re.compile(
+    r"^ARRAY\[(?P<start_number>-?[0-9]{1,10})\.\.(?P<end_number>-?[0-9]{1,10})\] OF (?P<data_type>[a-zA-Z0-9_]*)"
+)
+
 
 @dataclass
 class VariableTreeWalk:
@@ -335,11 +341,6 @@ class UmasVariableBuilder:
             self.walk = VariableTreeWalk()
         self.walk.index(self.data_type_references)
         variable: UmasVariable = None
-        _ARRAY_REGEX: str = (
-            r"^ARRAY\[(?P<start_number>[0-9]*)..(?P<end_number>[0-9]*)\] OF (?P<data_type>[a-zA-Z0-9_]*)"
-        )
-        _ARRAY_COMPILED: Pattern[AnyStr] = re.compile(_ARRAY_REGEX)
-
         if self.block == -1:
             self.block = self.tag_reference.block
 
@@ -367,6 +368,11 @@ class UmasVariableBuilder:
                     )
                 elif data_type_reference.class_identifier == _ARRAY_CLASS_IDENTIFIER:
                     match = _ARRAY_COMPILED.match(data_type_reference.value)
+                    if match is None:
+                        raise PlcDataTypeNotFoundException(
+                            f"Could not read the bounds of array type "
+                            f"{data_type_reference.value!r} for tag {self.tag_name}"
+                        )
                     data_type = None
                     if hasattr(UmasDataType, match.group("data_type")):
                         data_type = UmasDataType[match.group("data_type")].value

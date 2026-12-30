@@ -17,8 +17,11 @@
 # under the License.
 #
 import logging
+
+import pytest
 from typing import Dict, List
 
+from plc4py.api.exceptions.exceptions import PlcDataTypeNotFoundException
 from plc4py.drivers.umas.UmasConfiguration import UmasConfiguration
 from plc4py.drivers.umas.UmasDevice import UmasDevice
 from plc4py.drivers.umas.UmasVariables import (
@@ -27,6 +30,7 @@ from plc4py.drivers.umas.UmasVariables import (
     UmasCustomVariable,
     UmasElementryVariable,
     UmasVariable,
+    UmasVariableBuilder,
 )
 from plc4py.protocols.umas.readwrite.UmasDatatypeReference import (
     UmasDatatypeReference,
@@ -160,3 +164,53 @@ def test_an_array_member_costs_its_dimension_too():
     assert all(
         isinstance(child, UmasArrayVariable) for child in tree["S"].children.values()
     )
+
+
+def array_symbol_tree(type_name: str) -> UmasVariable:
+    types = [
+        UmasDatatypeReference(
+            20, 0, ARRAY_CLASS, FIRST_CUSTOM_TYPE, len(type_name), type_name
+        )
+    ]
+    tree = device()._generate_variable_tree(
+        {"A": symbol("A", FIRST_CUSTOM_TYPE)}, types, {}
+    )
+    return tree["A"]
+
+
+def test_an_array_type_name_gives_its_bounds():
+    array = array_symbol_tree("ARRAY[1..10] OF INT")
+    assert isinstance(array, UmasArrayVariable)
+    assert (array.start_index, array.end_index) == (1, 10)
+
+
+def test_an_array_type_name_may_start_below_zero():
+    array = array_symbol_tree("ARRAY[-2..3] OF INT")
+    assert (array.start_index, array.end_index) == (-2, 3)
+
+
+@pytest.mark.parametrize(
+    "type_name",
+    [
+        "ARRAY[1xx10] OF INT",
+        "ARRAY[..] OF INT",
+        "STRUCT_ONE",
+        "ARRAY[0.." + "9" * 5000 + "] OF INT",
+    ],
+)
+def test_an_array_type_name_without_bounds_is_rejected(type_name):
+    types = [
+        UmasDatatypeReference(
+            20, 0, ARRAY_CLASS, FIRST_CUSTOM_TYPE, len(type_name), type_name
+        )
+    ]
+    builder = UmasVariableBuilder(
+        "A", symbol("A", FIRST_CUSTOM_TYPE), types, {}, base_offset=0
+    )
+    with pytest.raises(PlcDataTypeNotFoundException, match="array type"):
+        builder.build()
+    # In the tree, the symbol is left out and the others stay.
+    tree = device()._generate_variable_tree(
+        {"A": symbol("A", FIRST_CUSTOM_TYPE), "B": symbol("B", INT)}, types, {}
+    )
+    assert set(tree) == {"B"}

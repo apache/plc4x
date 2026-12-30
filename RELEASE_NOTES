@@ -59,6 +59,13 @@ Bug Fixes
   again. Such an element now ends the parse with an error that
   names the array, as in plc4j and plc4go.
 
+- plc4py UMAS: an array type name was read with a pattern whose
+  ".." matched any two characters and whose bounds could be
+  empty, so a malformed name gave wrong bounds or failed with an
+  unrelated error, and a negative lower bound was not read. The
+  bounds are now integers separated by "..", and a name without
+  them fails with an error that names the type.
+
 - plc4py UMAS: the variable tree built from the data dictionary
   listed every path through the struct types, so a struct that
   contains itself recursed until Python gave up, and structs
