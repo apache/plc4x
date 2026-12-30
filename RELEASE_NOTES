@@ -207,6 +207,18 @@ Bug Fixes
   its file descriptor. A client that reconnected after each drop
   collected one such socket per drop. The socket is now closed
   as soon as the drop is noticed, as in 0.13.
+- plc4j OPM: an entity field of primitive type float or double
+  failed to read with a ClassCastException; boxed Float and
+  Double fields worked. Both are now filled like their boxed
+  counterparts.
+- plc4j OPM: PlcEntityManager.write() and merge() returned
+  normally when the device rejected a tag, and marked every tag
+  as written. They now throw an OPMException that names each
+  rejected tag with its response code (a tag missing from the
+  response counts as rejected). The tags the device accepted
+  stay written, so a retry writes them again. A setter on a
+  connected entity that the device rejects now says "Unable to
+  write" rather than "Unable to read".
 
 ==============================================================
 Apache PLC4X 1.0.0

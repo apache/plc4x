@@ -207,8 +207,7 @@ public class PlcEntityManagerTest implements WithAssertions {
 
             assertThatThrownBy(() -> entityManager.write(BoxedEntity.class, "mock:test", entity))
                 .isInstanceOf(OPMException.class)
-                .hasMessage("Unexpected error during processing")
-                .hasStackTraceContaining("Unable to write specified tag '" + BoxedEntity.class.getName()
+                .hasMessageContaining("Unable to write specified tag '" + BoxedEntity.class.getName()
                     + ".pressure', response code was 'INVALID_ADDRESS'");
             verify(mockDevice, times(1)).write(eq("pressure"), any());
         }

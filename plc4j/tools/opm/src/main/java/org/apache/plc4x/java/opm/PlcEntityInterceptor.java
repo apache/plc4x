@@ -71,6 +71,8 @@ public class PlcEntityInterceptor {
     private static final Configuration CONF = new SystemConfiguration();
     private static final long READ_TIMEOUT = CONF.getLong("org.apache.plc4x.java.opm.entity_manager.read_timeout", 1_000);
 
+    private static final String WRITE_REJECTED_MESSAGE = "Unable to write specified tag '%s', response code was '%s'";
+
     private PlcEntityInterceptor() {
         throw new UnsupportedOperationException("This class is not to be instantiated");
     }
@@ -278,6 +280,7 @@ public class PlcEntityInterceptor {
                 OpmUtils.getOrResolveAddress(registry, field.getAnnotation(PlcTag.class).value());
             }
         }
+        List<String> rejected = new ArrayList<>();
         try (PlcConnection connection = connectionFactory.getConnection(address)) {
             // Catch the exception, if no reader present (see below)
             // Build the query
@@ -300,19 +303,28 @@ public class PlcEntityInterceptor {
 
             PlcWriteResponse response = getPlcWriteResponse(request);
 
-            // Fill all requested tags
-            for (String fieldName : response.getTagNames()) {
-                if (response.getResponseCode(fieldName) != PlcResponseCode.OK) {
-                    throw new PlcRuntimeException(String.format("Unable to write specified tag '%s', response code was '%s'",
-                        fieldName, response.getResponseCode(fieldName)));
+            // Only a tag the device confirmed counts as written. A tag without a response code
+            // (missing from the response) was not confirmed either.
+            for (String tagName : request.getTagNames()) {
+                PlcResponseCode responseCode = response.getResponseCode(tagName);
+                if (responseCode == PlcResponseCode.OK) {
+                    lastWritten.put(tagName, Instant.now());
+                } else if (responseCode == null) {
+                    rejected.add(String.format("Unable to write specified tag '%s', the response has no response code for it", tagName));
+                } else {
+                    rejected.add(String.format(WRITE_REJECTED_MESSAGE, tagName, responseCode));
                 }
-                // Fill into Cache
-                lastWritten.put(fieldName, Instant.now());
             }
         } catch (PlcConnectionException e) {
             throw new OPMException("Problem during processing", e);
         } catch (Exception e) {
             throw new OPMException("Unexpected error during processing", e);
+        }
+        // Thrown after all tags were looked at, so the ones the device accepted are cached, and
+        // outside the try, so it is not wrapped as an unexpected error. The accepted tags stay
+        // written: a retry of the whole entity writes them again.
+        if (!rejected.isEmpty()) {
+            throw new OPMException(String.join("; ", rejected));
         }
     }
 
@@ -442,8 +454,7 @@ public class PlcEntityInterceptor {
 
             LOGGER.debug("getTyped clazz: {}, response: {}, tagName: {}", m.getParameters()[0].getType(), response, fqn);
             if (response.getResponseCode(fqn) != PlcResponseCode.OK) {
-                throw new PlcRuntimeException(String.format("Unable to read specified tag '%s', response code was '%s'",
-                    fqn, response.getResponseCode(fqn)));
+                throw new PlcRuntimeException(String.format(WRITE_REJECTED_MESSAGE, fqn, response.getResponseCode(fqn)));
             }
             callable.call();
             return null;
@@ -591,6 +602,10 @@ public class PlcEntityInterceptor {
                 return response.getInteger(sourceFieldName);
             } else if (clazz == long.class) {
                 return response.getLong(sourceFieldName);
+            } else if (clazz == float.class) {
+                return response.getFloat(sourceFieldName);
+            } else if (clazz == double.class) {
+                return response.getDouble(sourceFieldName);
             }
         }
 
