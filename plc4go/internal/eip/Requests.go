@@ -117,28 +117,40 @@ func sendTransactedRequestAndWait(
 	transaction := tm.StartTransaction(name)
 	transaction.Submit(name+"Operation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
 		requestCtx, cancel := withRequestTimeout(ctx, requestTimeout)
-		context.AfterFunc(transactionContext, cancel)
+		stopAfter := context.AfterFunc(transactionContext, cancel)
+		finish := func() {
+			stopAfter()
+			cancel()
+		}
 		if err := codec.SendRequest(requestCtx, name, request, accepts, func(message spi.Message) error {
 			select {
 			case messageChan <- message:
 			default:
 			}
-			cancel()
+			finish()
 			return transaction.EndRequest()
 		}, func(err error) error {
 			fail(err)
-			cancel()
+			finish()
 			return transaction.EndRequest()
 		}); err != nil {
-			cancel()
+			finish()
 			fail(errors.Wrapf(err, "error sending %s request", name))
 			if failErr := transaction.FailRequest(err); failErr != nil {
 				log.Debug().Err(failErr).Msg("error failing request")
 			}
 		}
 	})
+	// A transaction failed without running (for example when the transaction manager closes while
+	// it is queued) never invokes the runnable above; AwaitCompletion surfaces its error.
+	go func() {
+		if err := transaction.AwaitCompletion(ctx); err != nil {
+			fail(err)
+		}
+	}()
 	select {
 	case <-ctx.Done():
+		_ = transaction.FailRequest(ctx.Err())
 		return nil, errors.Wrapf(ctx.Err(), "%s aborted", name)
 	case err := <-errChan:
 		return nil, errors.Wrapf(err, "error waiting for %s response", name)

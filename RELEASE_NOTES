@@ -514,6 +514,19 @@ Bug Fixes
 - plc4go KNXnet/IP: tunneling sequence counters wrap atomically
   across 255, so concurrent requests no longer receive duplicate
   counters.
+- plc4go EIP, Logix: connected reads and writes match replies by
+  their echoed connected sequence count, dropping late answers to
+  earlier timed-out requests instead of returning them for a later
+  request.
+- plc4go EIP, Logix: unconnected and connected reads and writes
+  check the encapsulation header status and fail on non-zero
+  status instead of reporting OK.
+- plc4go EIP, Logix: CIP STRING decoding reads the full 32-bit
+  length and returns an error when the payload is shorter than
+  declared, instead of truncating the length to 16 bits.
+- plc4go EIP, Logix: requests queued in the transaction manager
+  end with an error when the manager closes instead of waiting
+  indefinitely.
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.

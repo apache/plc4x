@@ -152,7 +152,6 @@ func readOneTag(t *testing.T, reader *Reader, address string) apiModel.PlcReadRe
 // must not take it as its own answer. On the connected channel every answer echoes the sequence
 // count of its request, so the two can be told apart.
 func TestConnectedRead_aLateAnswerToAnEarlierRequestIsNotReturnedAsTheValue(t *testing.T) {
-	t.Skip("fails until the fix lands: a connected read takes any SendUnitData of the session as its answer, whatever sequence count it echoes")
 	var firstSequenceCount uint16
 	device := &scriptedDevice{answer: func(index int, request readWriteModel.EipPacket) []readWriteModel.EipPacket {
 		switch index {
@@ -183,7 +182,6 @@ func TestConnectedRead_aLateAnswerToAnEarlierRequestIsNotReturnedAsTheValue(t *t
 // An encapsulation header with an error status says the request failed; the read must not be
 // reported as OK because a CIP service follows the header.
 func TestUnconnectedRead_anEncapsulationErrorStatusIsNotReportedAsOk(t *testing.T) {
-	t.Skip("fails until the fix lands: the read paths never look at the status of the CipRRData header")
 	device := &scriptedDevice{answer: func(_ int, _ readWriteModel.EipPacket) []readWriteModel.EipPacket {
 		return []readWriteModel.EipPacket{readWriteModel.NewCipRRData(scriptedSessionHandle, 0x64 /* invalid session handle */, []byte(DefaultSenderContext), 0,
 			EmptyInterfaceHandle, 0,

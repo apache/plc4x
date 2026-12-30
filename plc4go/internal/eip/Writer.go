@@ -129,6 +129,10 @@ func (m *Writer) writeWithoutMessageRouter(ctx context.Context, writeRequest api
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
 			continue
 		}
+		if cipRRData, ok := message.(readWriteModel.CipRRData); !ok || cipRRData.GetStatus() != uint32(readWriteModel.CIPStatus_Success) {
+			responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_ERROR
+			continue
+		}
 		responseService, ok := unconnectedService(message)
 		if !ok {
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
@@ -167,6 +171,11 @@ func (m *Writer) writeWithoutConnectionManager(ctx context.Context, writeRequest
 	if err != nil {
 		return nil, err
 	}
+	if cipRRData, ok := message.(readWriteModel.CipRRData); !ok {
+		return nil, errors.Errorf("unexpected write response type %T", message)
+	} else if cipRRData.GetStatus() != uint32(readWriteModel.CIPStatus_Success) {
+		return nil, errors.Errorf("write response carries encapsulation error status %#x", cipRRData.GetStatus())
+	}
 	service, ok := unconnectedService(message)
 	if !ok {
 		return nil, errors.New("write response contains no unconnected data item")
@@ -180,22 +189,25 @@ func (m *Writer) writeWithConnectionManager(ctx context.Context, writeRequest ap
 	if err != nil {
 		return nil, err
 	}
+	sequenceCount := m.sessionState.nextSequenceCount()
 	request := readWriteModel.NewSendUnitData(
 		m.sessionState.sessionHandle, uint32(readWriteModel.CIPStatus_Success), m.sessionState.senderContext, 0, 0,
 		[]readWriteModel.TypeId{
 			readWriteModel.NewConnectedAddressItem(m.sessionState.connectionId),
-			readWriteModel.NewConnectedDataItem(m.sessionState.nextSequenceCount(), outerService),
+			readWriteModel.NewConnectedDataItem(sequenceCount, outerService),
 		},
 	)
 	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "write", request,
 		func(message spi.Message) bool {
-			sendUnitData, ok := message.(readWriteModel.SendUnitData)
-			return ok && sendUnitData.GetSessionHandle() == m.sessionState.sessionHandle
+			return acceptsSendUnitData(message, m.sessionState.sessionHandle, sequenceCount)
 		})
 	if err != nil {
 		return nil, err
 	}
 	sendUnitData := message.(readWriteModel.SendUnitData)
+	if sendUnitData.GetStatus() != uint32(readWriteModel.CIPStatus_Success) {
+		return nil, errors.Errorf("connected write response carries encapsulation error status %#x", sendUnitData.GetStatus())
+	}
 	if len(sendUnitData.GetTypeIds()) < 2 {
 		return nil, errors.New("write response contains no connected data item")
 	}

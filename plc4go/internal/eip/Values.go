@@ -240,15 +240,15 @@ func parseStructured(tag PlcTag, rawData []byte, dataType readWriteModel.CIPData
 		return nil, errors.Errorf("structured payload for tag '%s' too short: %d bytes", tag.GetTag(), len(rawData))
 	}
 	structuredType := binary.LittleEndian.Uint16(rawData[0:])
-	structuredLen := int(binary.LittleEndian.Uint16(rawData[stringLenOffset:]))
+	structuredLen := binary.LittleEndian.Uint32(rawData[stringLenOffset:])
 	if structuredType != uint16(readWriteModel.CIPStructTypeCode_STRING) {
 		return nil, errors.Errorf("unsupported structured type %#x for tag '%s'", structuredType, tag.GetTag())
 	}
-	if len(rawData) < stringDataOffset+structuredLen {
+	if uint64(len(rawData)-stringDataOffset) < uint64(structuredLen) {
 		return nil, errors.Errorf("string payload for tag '%s' too short: %d bytes for length %d",
 			tag.GetTag(), len(rawData), structuredLen)
 	}
-	return spiValues.NewPlcSTRING(string(rawData[stringDataOffset : stringDataOffset+structuredLen])), nil
+	return spiValues.NewPlcSTRING(string(rawData[stringDataOffset : stringDataOffset+int(structuredLen)])), nil
 }
 
 // encodeValue serializes a single value for a CIP write. Like plc4j it encodes

@@ -32,7 +32,6 @@ import (
 // A CIP STRING carries a 32-bit length. A length that does not fit the 16 bits the driver reads
 // must not be cut down to its low half and returned as a good, shorter string.
 func TestParsePlcValue_aStringLengthAbove16BitsIsNotTruncated(t *testing.T) {
-	t.Skip("fails until the fix lands: parseStructured reads only the low 16 bits of the 4-byte STRING length")
 	tag, err := NewTagHandler().ParseTag("%s:STRING")
 	require.NoError(t, err)
 	raw := make([]byte, stringDataOffset+4)

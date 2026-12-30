@@ -122,6 +122,10 @@ func (m *Reader) readWithoutMessageRouter(ctx context.Context, readRequest apiMo
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
 			continue
 		}
+		if cipRRData, ok := message.(readWriteModel.CipRRData); !ok || cipRRData.GetStatus() != uint32(readWriteModel.CIPStatus_Success) {
+			responseCodes[tagName] = apiModel.PlcResponseCode_REMOTE_ERROR
+			continue
+		}
 		service, ok := unconnectedService(message)
 		if !ok {
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
@@ -166,6 +170,11 @@ func (m *Reader) readWithoutConnectionManager(ctx context.Context, readRequest a
 	if err != nil {
 		return nil, err
 	}
+	if cipRRData, ok := message.(readWriteModel.CipRRData); !ok {
+		return nil, errors.Errorf("unexpected read response type %T", message)
+	} else if cipRRData.GetStatus() != uint32(readWriteModel.CIPStatus_Success) {
+		return nil, errors.Errorf("read response carries encapsulation error status %#x", cipRRData.GetStatus())
+	}
 	service, ok := unconnectedService(message)
 	if !ok {
 		return nil, errors.New("read response contains no unconnected data item")
@@ -179,22 +188,25 @@ func (m *Reader) readWithConnectionManager(ctx context.Context, readRequest apiM
 	if err != nil {
 		return nil, err
 	}
+	sequenceCount := m.sessionState.nextSequenceCount()
 	request := readWriteModel.NewSendUnitData(
 		m.sessionState.sessionHandle, uint32(readWriteModel.CIPStatus_Success), m.sessionState.senderContext, 0, 0,
 		[]readWriteModel.TypeId{
 			readWriteModel.NewConnectedAddressItem(m.sessionState.connectionId),
-			readWriteModel.NewConnectedDataItem(m.sessionState.nextSequenceCount(), outerService),
+			readWriteModel.NewConnectedDataItem(sequenceCount, outerService),
 		},
 	)
 	message, err := sendTransactedRequestAndWait(ctx, m.log, m.messageCodec, m.tm, m.configuration.requestTimeout, "read", request,
 		func(message spi.Message) bool {
-			sendUnitData, ok := message.(readWriteModel.SendUnitData)
-			return ok && sendUnitData.GetSessionHandle() == m.sessionState.sessionHandle
+			return acceptsSendUnitData(message, m.sessionState.sessionHandle, sequenceCount)
 		})
 	if err != nil {
 		return nil, err
 	}
 	sendUnitData := message.(readWriteModel.SendUnitData)
+	if sendUnitData.GetStatus() != uint32(readWriteModel.CIPStatus_Success) {
+		return nil, errors.Errorf("connected read response carries encapsulation error status %#x", sendUnitData.GetStatus())
+	}
 	if len(sendUnitData.GetTypeIds()) < 2 {
 		return nil, errors.New("read response contains no connected data item")
 	}
@@ -224,6 +236,23 @@ func (m *Reader) buildReadService(readRequest apiModel.PlcReadRequest) (readWrit
 func (m *Reader) acceptsCipRRData(message spi.Message) bool {
 	cipRRData, ok := message.(readWriteModel.CipRRData)
 	return ok && cipRRData.GetSessionHandle() == m.sessionState.sessionHandle
+}
+
+// acceptsSendUnitData matches a SendUnitData belonging to sessionHandle whose echoed connected
+// sequence count matches the request's, so a late answer to an earlier timed-out request is dropped.
+func acceptsSendUnitData(message spi.Message, sessionHandle uint32, sequenceCount uint16) bool {
+	sendUnitData, ok := message.(readWriteModel.SendUnitData)
+	if !ok || sendUnitData.GetSessionHandle() != sessionHandle {
+		return false
+	}
+	typeIds := sendUnitData.GetTypeIds()
+	if len(typeIds) >= 2 {
+		if dataItem, ok := typeIds[1].(readWriteModel.ConnectedDataItem); ok {
+			return dataItem.GetSequenceCount() == sequenceCount
+		}
+	}
+	// An encapsulation error reply may omit the connected data item; let the caller fail on status.
+	return sendUnitData.GetStatus() != uint32(readWriteModel.CIPStatus_Success)
 }
 
 // unconnectedService extracts the CipService from a CipRRData's second type id.

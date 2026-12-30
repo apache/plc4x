@@ -183,7 +183,6 @@ func TestAHandshakeRequestIsBoundByTheRequestTimeout(t *testing.T) {
 // Closing the driver fails the requests still queued in its transaction manager. A read queued
 // there must end then, also when its caller gave it no deadline.
 func TestSendTransactedRequestAndWait_aQueuedRequestEndsWhenTheTransactionManagerCloses(t *testing.T) {
-	t.Skip("fails until the fix lands: sendTransactedRequestAndWait only waits for the runnable, which a closed manager never runs")
 	tm := transactions.NewRequestTransactionManager(1)
 	codec := &silentCodec{deadlines: make(chan time.Time, 2)}
 	log := zerolog.Nop()
