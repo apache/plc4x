@@ -48,7 +48,6 @@ namespace org.apache.plc4net.transports.udp
 
         /// <param name="defaultPort">
         /// Port to use when the connection string omits one (e.g. 3671 for KNXnet/IP).
-        /// A <c>default-port</c> connection-string parameter still overrides it.
         /// </param>
         public UdpTransport(int defaultPort)
         {
@@ -59,6 +58,13 @@ namespace org.apache.plc4net.transports.udp
 
         public string TransportName => "UDP Datagram Transport";
 
+        /// <inheritdoc />
+        public IReadOnlyCollection<string> OptionNames { get; } = new[]
+        {
+            TransportOptions.Name("udp", "local-address"), TransportOptions.Name("udp", "local-port"),
+            TransportOptions.Name("udp", "receive-buffer-size")
+        };
+
         public ITransportConfiguration CreateConfiguration(IReadOnlyDictionary<string, string> parameters)
         {
             var configuration = new UdpTransportConfiguration { DefaultPort = _defaultPort };
@@ -67,12 +73,10 @@ namespace org.apache.plc4net.transports.udp
                 return configuration;
             }
 
-            // Options may be written bare or prefixed with the transport code, matching
-            // the TCP transport and the Java ConfigurationFactory convention.
-            configuration.DefaultPort = GetInt(parameters, "default-port", configuration.DefaultPort);
-            configuration.LocalAddress = GetString(parameters, "local-address", configuration.LocalAddress);
-            configuration.LocalPort = GetInt(parameters, "local-port", configuration.LocalPort);
-            configuration.ReceiveBufferSize = GetInt(parameters, "receive-buffer-size", configuration.ReceiveBufferSize);
+            // Options carry the transport code as their prefix, with plc4j's UdpTransportConfiguration names.
+            configuration.LocalAddress = TransportOptions.Get(parameters, TransportCode, "local-address") ?? configuration.LocalAddress;
+            configuration.LocalPort = TransportOptions.GetInt(parameters, TransportCode, "local-port", configuration.LocalPort);
+            configuration.ReceiveBufferSize = TransportOptions.GetInt(parameters, TransportCode, "receive-buffer-size", configuration.ReceiveBufferSize);
 
             if (configuration.DefaultPort != -1
                 && (configuration.DefaultPort < 1 || configuration.DefaultPort > 65535))
@@ -224,31 +228,5 @@ namespace org.apache.plc4net.transports.udp
                 throw new TransportException($"Unable to resolve host '{host}'.", e);
             }
         }
-
-        private static string GetString(IReadOnlyDictionary<string, string> p, string key, string fallback)
-        {
-            if (p.TryGetValue("udp." + key, out var prefixed))
-            {
-                return prefixed;
-            }
-            return p.TryGetValue(key, out var plain) ? plain : fallback;
-        }
-
-        private static int GetInt(IReadOnlyDictionary<string, string> p, string key, int fallback)
-        {
-            string? raw = p.TryGetValue("udp." + key, out var prefixed)
-                ? prefixed
-                : p.TryGetValue(key, out var plain) ? plain : null;
-            if (raw == null)
-            {
-                return fallback;
-            }
-            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
-            {
-                throw new TransportException($"'{raw}' is not a valid integer for {key}.");
-            }
-            return value;
-        }
-
     }
 }

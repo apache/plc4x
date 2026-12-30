@@ -40,6 +40,13 @@ namespace org.apache.plc4net.spi.transports
         ITransportConfiguration CreateConfiguration(IReadOnlyDictionary<string, string> parameters);
 
         /// <summary>
+        /// The connection-string options this transport reads, as a connection string writes them: with the
+        /// transport code as prefix (<c>tcp.connect-timeout-ms</c>). A driver does not report them as unknown
+        /// on a connection that uses this transport, and reports them as misdirected on one that uses another.
+        /// </summary>
+        IReadOnlyCollection<string> OptionNames => Array.Empty<string>();
+
+        /// <summary>
         /// Opens a connection.
         /// </summary>
         /// <param name="transportConfig">the address portion of the URL, e.g. "192.168.0.1:102"</param>

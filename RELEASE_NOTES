@@ -200,6 +200,28 @@ Bug Fixes
   certificate names the host the client connected to (DNS name or IP
   address in its subject alternative names), and server-certificate-file
   remains enforced on every channel also when tls.trust-store is set.
+- plc4net transports: their options have the names, prefix,
+  values and defaults of plc4go and plc4j. An option is written
+  with the code of the transport in use as its prefix and is not
+  read without it: tcp.connect-timeout-ms (was connect-timeout),
+  tcp.no-delay (was tcp-no-delay), tcp.keep-alive,
+  tcp.send-buffer-size, tcp.receive-buffer-size,
+  tcp.local-address, tcp.local-port; the same under tls. and,
+  for S7, under cotp. (the TCP connection under COTP read tcp.
+  before); udp.local-address, udp.local-port,
+  udp.receive-buffer-size; serial.baud-rate, serial.data-bits,
+  serial.stop-bits (1 or 2), serial.parity (none, odd, even,
+  mark, space), serial.flow-control (none, rts-cts, xon-xoff;
+  was handshake), serial.read-timeout-ms and
+  serial.write-timeout-ms (were read-timeout and write-timeout;
+  0 now waits without a limit). default-port and the serial
+  receive-buffer-size and send-buffer-size are no longer read.
+  The serial defaults are 9600 baud, 8 data bits, no parity, 1
+  stop bit and 1000 ms timeouts (were 19200, even parity, 2000
+  ms), the TCP connect timeout is plc4go's 1000 ms (was 5000;
+  plc4j's is 5000). A value an option does not accept is an
+  error naming the option, where it was taken as the default.
+
 - plc4net: a connection string's options are read as plc4go and
   plc4j read them. An option name matches only in its own case
   (Remote-Slot is not remote-slot), a bare name (?pdu-size) or an

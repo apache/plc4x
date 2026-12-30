@@ -102,7 +102,7 @@ namespace org.apache.plc4net.spi.test.transports
             var transport = new UdpTransport();
 
             var exception = Assert.Throws<TransportException>(() => transport.CreateConfiguration(
-                new System.Collections.Generic.Dictionary<string, string> { ["local-port"] = localPort }));
+                new System.Collections.Generic.Dictionary<string, string> { ["udp.local-port"] = localPort }));
 
             Assert.Contains("local-port", exception.Message);
         }
@@ -123,6 +123,26 @@ namespace org.apache.plc4net.spi.test.transports
             Assert.Equal("127.0.0.1", configuration.LocalAddress);
             Assert.Equal(12345, configuration.LocalPort);
             Assert.Equal(65535, configuration.ReceiveBufferSize);
+        }
+
+        [Fact]
+        public void Only_the_prefixed_options_are_read_and_they_are_declared()
+        {
+            // plc4j and plc4go read a transport option only under the transport's code; default-port was an
+            // option of this port alone.
+            var transport = new UdpTransport(3671);
+            var configuration = Assert.IsType<UdpTransportConfiguration>(transport.CreateConfiguration(
+                new System.Collections.Generic.Dictionary<string, string>
+                {
+                    ["local-port"] = "12345",
+                    ["default-port"] = "1",
+                    ["udp.default-port"] = "1"
+                }));
+
+            Assert.Equal(3671, configuration.DefaultPort);
+            Assert.Equal(0, configuration.LocalPort);
+            Assert.Equal(new[] { "udp.local-address", "udp.local-port", "udp.receive-buffer-size" },
+                transport.OptionNames);
         }
     }
 }

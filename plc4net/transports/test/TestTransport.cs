@@ -39,6 +39,9 @@ namespace org.apache.plc4net.transports.test
 
         public string TransportName => "Test Transport (in-memory)";
 
+        /// <inheritdoc />
+        public IReadOnlyCollection<string> OptionNames { get; } = new[] { "test.receive-buffer-size" };
+
         public ITransportConfiguration CreateConfiguration(IReadOnlyDictionary<string, string> parameters)
         {
             var configuration = new TestTransportConfiguration();
@@ -47,11 +50,9 @@ namespace org.apache.plc4net.transports.test
                 return configuration;
             }
 
-            if (parameters.TryGetValue("receive-buffer-size", out var raw) &&
-                int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size) && size > 0)
-            {
-                configuration.ReceiveBufferSize = size;
-            }
+            // test.receive-buffer-size, the name plc4j's TestTransportConfiguration has under the transport's prefix.
+            configuration.ReceiveBufferSize = TransportOptions.GetInt(
+                parameters, TransportCode, "receive-buffer-size", configuration.ReceiveBufferSize, 1);
 
             return configuration;
         }

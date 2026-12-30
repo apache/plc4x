@@ -131,7 +131,7 @@ namespace org.apache.plc4net.drivers.modbus.test
             listener.Start();
             using var cancellation = new System.Threading.CancellationTokenSource();
             var driver = new ModbusTcpDriver(new org.apache.plc4net.spi.transports.DefaultTransportManager());
-            var pending = driver.DiscoverAsync($"modbus-tcp:tls://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}?connect-timeout=0", cancellation.Token);
+            var pending = driver.DiscoverAsync($"modbus-tcp:tls://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}?tls.connect-timeout-ms=0", cancellation.Token);
             using var peer = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
             var clientHelloHeader = new byte[9];
             await peer.GetStream().ReadExactlyAsync(clientHelloHeader.AsMemory()).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -174,8 +174,8 @@ namespace org.apache.plc4net.drivers.modbus.test
             var configuration = (org.apache.plc4net.transports.tcp.TcpTransportConfiguration)
                 transport.CreateConfiguration(new Dictionary<string, string>
                 {
-                    ["tls.connect-timeout"] = "321",
-                    ["tcp.connect-timeout"] = "999"
+                    ["tls.connect-timeout-ms"] = "321",
+                    ["tcp.connect-timeout-ms"] = "999"
                 });
             Assert.True(configuration.Tls);
             Assert.Equal(802, configuration.DefaultPort);

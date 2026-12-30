@@ -17,7 +17,9 @@
 // under the License.
 //
 
+using System.Linq;
 using org.apache.plc4net.spi.drivers;
+using org.apache.plc4net.spi.transports;
 using org.apache.plc4net.transports.tcp;
 using Xunit;
 
@@ -27,22 +29,19 @@ namespace org.apache.plc4net.spi.test.transports
     /// Covers how the TCP transport reads its options out of a connection string.
     /// </summary>
     /// <remarks>
-    /// The prefixing rule comes from the Java side: the transport declares its
-    /// options via <c>@ConfigurationParameter</c> and
-    /// <c>ConfigurationFactory.createPrefixedConfiguration</c> builds the prefix from
-    /// the transport code, then strips it before matching. So an option named
-    /// "tcp-no-delay" is addressed as "tcp.tcp-no-delay" in a connection string - the
-    /// repetition is the transport code meeting an option name that happens to start
-    /// with the same word, not a typo. The option names themselves are this port's
-    /// own; the Java SPI3 transport spells them "no-delay" and "connect-timeout-ms".
+    /// The names and the prefix are those of plc4j and plc4go: the option is written with the code of the
+    /// transport in use as its prefix (tcp.connect-timeout-ms; cotp.connect-timeout-ms when COTP runs over TCP),
+    /// with plc4j's TcpTransportConfiguration names. Neither reads the unprefixed name, so it is not read here.
     /// </remarks>
     public class TcpTransportConfigurationTests
     {
         private static TcpTransportConfiguration Configure(string connectionString)
+            => Configure(new TcpTransport(), connectionString);
+
+        private static TcpTransportConfiguration Configure(ITransport transport, string connectionString)
         {
             var parsed = ConnectionString.Parse(connectionString);
-            return Assert.IsType<TcpTransportConfiguration>(
-                new TcpTransport().CreateConfiguration(parsed.Parameters));
+            return Assert.IsType<TcpTransportConfiguration>(transport.CreateConfiguration(parsed.Parameters));
         }
 
         [Fact]
@@ -52,88 +51,93 @@ namespace org.apache.plc4net.spi.test.transports
 
             Assert.True(config.TcpNoDelay);
             Assert.True(config.KeepAlive);
-            Assert.Equal(5000, config.ConnectTimeout);
+            // plc4go's default; plc4j's is 5000.
+            Assert.Equal(1000, config.ConnectTimeout);
             Assert.Equal(81920, config.ReceiveBufferSize);
             Assert.Equal(-1, config.DefaultPort);
         }
 
         [Fact]
-        public void The_transport_prefixed_form_is_read()
-        {
-            var config = Configure("modbus-tcp://10.0.0.9:502?tcp.tcp-no-delay=false");
-
-            Assert.False(config.TcpNoDelay);
-        }
-
-        [Fact]
-        public void The_unprefixed_form_is_read_too()
-        {
-            // Not something Java accepts, but harmless and convenient for drivers that
-            // only ever speak over one transport.
-            var config = Configure("modbus-tcp://10.0.0.9:502?tcp-no-delay=false");
-
-            Assert.False(config.TcpNoDelay);
-        }
-
-        [Fact]
-        public void The_prefixed_form_wins_over_the_unprefixed_one()
+        public void The_options_have_the_names_of_plc4j_and_plc4go()
         {
             var config = Configure(
-                "modbus-tcp://10.0.0.9:502?tcp-no-delay=true&tcp.tcp-no-delay=false");
-
-            Assert.False(config.TcpNoDelay);
-        }
-
-        [Theory]
-        [InlineData("?tcp.connect-timeout=1234")]
-        [InlineData("?connect-timeout=1234")]
-        public void Numeric_options_are_read_in_either_form(string parameters)
-        {
-            var config = Configure("modbus-tcp://10.0.0.9:502" + parameters);
-
-            Assert.Equal(1234, config.ConnectTimeout);
-        }
-
-        [Fact]
-        public void Several_options_are_read_from_one_connection_string()
-        {
-            var config = Configure(
-                "s7:tcp://10.0.0.5:102?tcp.connect-timeout=250&tcp.keep-alive=false" +
-                "&tcp.send-buffer-size=4096&tcp.local-address=127.0.0.1&tcp.local-port=9000");
+                "s7:tcp://10.0.0.5:102?tcp.connect-timeout-ms=250&tcp.no-delay=false&tcp.keep-alive=false" +
+                "&tcp.send-buffer-size=4096&tcp.receive-buffer-size=1024&tcp.local-address=127.0.0.1&tcp.local-port=9000");
 
             Assert.Equal(250, config.ConnectTimeout);
+            Assert.False(config.TcpNoDelay);
             Assert.False(config.KeepAlive);
             Assert.Equal(4096, config.SendBufferSize);
+            Assert.Equal(1024, config.ReceiveBufferSize);
             Assert.Equal("127.0.0.1", config.LocalAddress);
             Assert.Equal(9000, config.LocalPort);
         }
 
-        [Fact]
-        public void An_unparseable_value_falls_back_to_the_default()
+        [Theory]
+        // Unprefixed, and the names this transport had before; plc4j and plc4go read none of them.
+        [InlineData("?connect-timeout-ms=250&no-delay=false")]
+        [InlineData("?tcp.connect-timeout=250&tcp.tcp-no-delay=false")]
+        [InlineData("?connect-timeout=250&tcp-no-delay=false")]
+        [InlineData("?tcp.default-port=503&default-port=503")]
+        public void Other_names_are_not_read(string parameters)
         {
-            // A bad value must not take down the connection attempt before the driver
-            // has had a chance to report anything more useful.
-            var config = Configure("modbus-tcp://10.0.0.9:502?tcp.connect-timeout=soon");
+            var config = Configure("modbus-tcp://10.0.0.9:502" + parameters);
 
-            Assert.Equal(5000, config.ConnectTimeout);
+            Assert.Equal(1000, config.ConnectTimeout);
+            Assert.True(config.TcpNoDelay);
+            Assert.Equal(-1, config.DefaultPort);
         }
 
         [Fact]
-        public void A_zero_receive_buffer_size_falls_back_to_the_default()
+        public void The_prefix_is_the_code_of_the_transport_in_use()
         {
-            // A non-positive value would crash the RingBuffer constructor, which
-            // requires a positive capacity.
-            var config = Configure("modbus-tcp://10.0.0.9:502?tcp.receive-buffer-size=0");
+            var tls = Configure(new TlsTransport(), "modbus-tcp:tls://h?tcp.connect-timeout-ms=250&tls.no-delay=false");
+            Assert.Equal(1000, tls.ConnectTimeout);
+            Assert.False(tls.TcpNoDelay);
 
-            Assert.Equal(81920, config.ReceiveBufferSize);
+            var cotp = Configure(new org.apache.plc4net.transports.cotp.CotpTransport(102),
+                "s7://h?tcp.connect-timeout-ms=250&cotp.keep-alive=false");
+            Assert.Equal(1000, cotp.ConnectTimeout);
+            Assert.False(cotp.KeepAlive);
         }
 
         [Fact]
-        public void A_negative_receive_buffer_size_falls_back_to_the_default()
+        public void The_transports_declare_the_options_they_read()
         {
-            var config = Configure("modbus-tcp://10.0.0.9:502?tcp.receive-buffer-size=-100");
+            Assert.Equal(new[]
+            {
+                "tcp.connect-timeout-ms", "tcp.keep-alive", "tcp.local-address", "tcp.local-port", "tcp.no-delay",
+                "tcp.receive-buffer-size", "tcp.send-buffer-size"
+            }, new TcpTransport().OptionNames.OrderBy(name => name));
+            Assert.Contains("tls.trust-store", new TlsTransport().OptionNames);
+            Assert.Contains("tls.connect-timeout-ms", new TlsTransport().OptionNames);
+            Assert.DoesNotContain(new TcpTransport().OptionNames, name => name.Contains("trust-store"));
+            Assert.Equal(new TcpTransport().OptionNames.Select(name => name.Replace("tcp.", "cotp.")).OrderBy(name => name),
+                new org.apache.plc4net.transports.cotp.CotpTransport().OptionNames.OrderBy(name => name));
+        }
 
-            Assert.Equal(81920, config.ReceiveBufferSize);
+        [Theory]
+        [InlineData("tcp.connect-timeout-ms=soon")]
+        [InlineData("tcp.connect-timeout-ms=-1")]
+        [InlineData("tcp.receive-buffer-size=0")]
+        [InlineData("tcp.receive-buffer-size=-100")]
+        [InlineData("tcp.local-port=65536")]
+        [InlineData("tcp.no-delay=yes")]
+        public void A_value_that_is_not_valid_is_an_error_that_names_the_option(string parameter)
+        {
+            // plc4go refuses a tcp.connect-timeout-ms that is no number instead of taking the default.
+            var error = Assert.Throws<TransportException>(() => Configure("modbus-tcp://10.0.0.9:502?" + parameter));
+
+            Assert.Contains(parameter.Substring(0, parameter.IndexOf('=')), error.Message);
+        }
+
+        [Fact]
+        public void An_empty_value_means_the_default()
+        {
+            var config = Configure("modbus-tcp://10.0.0.9:502?tcp.connect-timeout-ms=&tcp.no-delay");
+
+            Assert.Equal(1000, config.ConnectTimeout);
+            Assert.True(config.TcpNoDelay);
         }
 
         [Fact]
@@ -141,7 +145,7 @@ namespace org.apache.plc4net.spi.test.transports
         {
             var config = Configure("modbus-tcp://10.0.0.9:502?serial.baud-rate=9600");
 
-            Assert.Equal(5000, config.ConnectTimeout);
+            Assert.Equal(1000, config.ConnectTimeout);
             Assert.True(config.TcpNoDelay);
         }
     }

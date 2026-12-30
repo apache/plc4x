@@ -48,7 +48,19 @@ namespace org.apache.plc4net.transports.cotp
         /// <param name="defaultPort">Port to use when the connection string omits one (102 for S7).</param>
         public CotpTransport(int defaultPort)
         {
-            _tcp = new TcpTransport(defaultPort);
+            _tcp = new CotpTcpTransport(defaultPort);
+        }
+
+        // The TCP connection under COTP reads its options under "cotp.", the code of the transport the
+        // connection string names (plc4j's CotpTransportConfiguration extends its TcpTransportConfiguration and
+        // is read under the COTP transport's prefix).
+        private sealed class CotpTcpTransport : TcpTransport
+        {
+            public CotpTcpTransport(int defaultPort) : base(defaultPort)
+            {
+            }
+
+            public override string TransportCode => "cotp";
         }
 
         public string TransportCode => "cotp";
@@ -60,6 +72,9 @@ namespace org.apache.plc4net.transports.cotp
         {
             return _tcp.CreateConfiguration(parameters);
         }
+
+        /// <inheritdoc />
+        public IReadOnlyCollection<string> OptionNames => _tcp.OptionNames;
 
         public ITransportInstance CreateTransportInstance(
             string transportConfig, ITransportConfiguration configuration)

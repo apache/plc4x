@@ -23,13 +23,13 @@ using org.apache.plc4net.spi.transports;
 namespace org.apache.plc4net.transports.serial
 {
     /// <summary>
-    /// RS-232 / RS-485 transport settings.  Defaults match the most common
-    /// Modbus RTU convention: 19200-8-E-1.
+    /// RS-232 / RS-485 transport settings. The defaults are those of plc4go and plc4j: 9600 baud, 8 data
+    /// bits, no parity, 1 stop bit, no flow control, 1000 ms read and write timeouts.
     /// </summary>
     public class SerialTransportConfiguration : ITransportConfiguration
     {
         /// <summary>Baud rate: 9600, 19200, 38400, 57600, 115200 …</summary>
-        public int BaudRate { get; set; } = 19200;
+        public int BaudRate { get; set; } = 9600;
 
         /// <summary>Data bits: 5, 6, 7, or 8.</summary>
         public int DataBits { get; set; } = 8;
@@ -38,16 +38,16 @@ namespace org.apache.plc4net.transports.serial
         public StopBits StopBits { get; set; } = StopBits.One;
 
         /// <summary>Parity: <see cref="System.IO.Ports.Parity"/>.</summary>
-        public Parity Parity { get; set; } = Parity.Even;
+        public Parity Parity { get; set; } = Parity.None;
 
         /// <summary>Handshake: <see cref="System.IO.Ports.Handshake"/>.</summary>
         public Handshake Handshake { get; set; } = Handshake.None;
 
         /// <summary>Read timeout in milliseconds.</summary>
-        public int ReadTimeout { get; set; } = 2000;
+        public int ReadTimeout { get; set; } = 1000;
 
         /// <summary>Write timeout in milliseconds.</summary>
-        public int WriteTimeout { get; set; } = 2000;
+        public int WriteTimeout { get; set; } = 1000;
 
         /// <summary>Size of the ring buffer between the receive thread and the codec.</summary>
         public int ReceiveBufferSize { get; set; } = 81920;

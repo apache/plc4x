@@ -19,7 +19,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
+using System.Linq;
 using System.IO.Ports;
 using org.apache.plc4net.spi.transports;
 
@@ -30,19 +30,29 @@ namespace org.apache.plc4net.transports.serial
     ///
     /// Connection string examples:
     /// <code>
-    ///   modbus:serial://COM1?baud-rate=19200&amp;data-bits=8&amp;parity=Even&amp;stop-bits=One
-    ///   modbus:serial:///dev/ttyUSB0?baud-rate=115200
+    ///   modbus-rtu:serial://COM1?serial.baud-rate=19200&amp;serial.parity=even
+    ///   modbus-rtu:serial:///dev/ttyUSB0?serial.baud-rate=115200
     /// </code>
     ///
-    /// Parameters (all optional; defaults are the Modbus RTU convention):
-    ///   baud-rate, data-bits, stop-bits, parity, handshake,
-    ///   read-timeout, write-timeout, receive-buffer-size, send-buffer-size.
+    /// Options, with the names, values and defaults of plc4go's serial transport (plc4j's
+    /// SerialTransportConfiguration has the same names and defaults): serial.baud-rate (9600),
+    /// serial.data-bits (5 to 8, 8), serial.stop-bits (1 or 2, 1), serial.parity (none, odd, even, mark,
+    /// space; none), serial.flow-control (none, rts-cts, xon-xoff; none), serial.read-timeout-ms and
+    /// serial.write-timeout-ms (1000; 0 waits without a limit). A value that is not valid is an error.
     /// </summary>
     public class SerialTransport : ITransport
     {
-        public string TransportCode => "serial";
+        private const string Code = "serial";
+
+        public string TransportCode => Code;
 
         public string TransportName => "Serial Port Transport (RS-232 / RS-485)";
+
+        /// <inheritdoc />
+        public IReadOnlyCollection<string> OptionNames { get; } = new[]
+        {
+            "baud-rate", "data-bits", "stop-bits", "parity", "flow-control", "read-timeout-ms", "write-timeout-ms"
+        }.Select(option => TransportOptions.Name(Code, option)).ToArray();
 
         public ITransportConfiguration CreateConfiguration(
             IReadOnlyDictionary<string, string> parameters)
@@ -50,20 +60,38 @@ namespace org.apache.plc4net.transports.serial
             var config = new SerialTransportConfiguration();
             if (parameters == null) return config;
 
-            config.BaudRate = GetInt(parameters, "baud-rate", config.BaudRate);
-            config.DataBits = GetInt(parameters, "data-bits", config.DataBits);
-            config.ReadTimeout = GetInt(parameters, "read-timeout", config.ReadTimeout);
-            config.WriteTimeout = GetInt(parameters, "write-timeout", config.WriteTimeout);
-            config.ReceiveBufferSize = GetInt(parameters, "receive-buffer-size", config.ReceiveBufferSize);
-            config.SendBufferSize = GetInt(parameters, "send-buffer-size", config.SendBufferSize);
-
-            config.Parity = GetEnum(parameters, "parity", config.Parity);
-            config.StopBits = GetEnum(parameters, "stop-bits", config.StopBits);
-            config.Handshake = GetEnum(parameters, "handshake", config.Handshake);
-
-            Validate(config);
-
+            config.BaudRate = TransportOptions.GetInt(parameters, Code, "baud-rate", config.BaudRate, 1);
+            config.DataBits = TransportOptions.GetInt(parameters, Code, "data-bits", config.DataBits, 5, 8);
+            config.ReadTimeout = Timeout(TransportOptions.GetInt(parameters, Code, "read-timeout-ms", config.ReadTimeout, 0));
+            config.WriteTimeout = Timeout(TransportOptions.GetInt(parameters, Code, "write-timeout-ms", config.WriteTimeout, 0));
+            config.StopBits = Choice(parameters, "stop-bits", config.StopBits, "1 or 2",
+                ("1", StopBits.One), ("2", StopBits.Two));
+            config.Parity = Choice(parameters, "parity", config.Parity, "must be one of none, odd, even, mark, space",
+                ("none", Parity.None), ("odd", Parity.Odd), ("even", Parity.Even), ("mark", Parity.Mark),
+                ("space", Parity.Space));
+            config.Handshake = Choice(parameters, "flow-control", config.Handshake,
+                "must be one of none, rts-cts, xon-xoff",
+                ("none", Handshake.None), ("rts-cts", Handshake.RequestToSend), ("xon-xoff", Handshake.XOnXOff));
             return config;
+        }
+
+        // plc4go waits without a limit for 0; SerialPort writes that as InfiniteTimeout and rejects a write
+        // timeout of 0.
+        private static int Timeout(int milliseconds) => milliseconds == 0 ? SerialPort.InfiniteTimeout : milliseconds;
+
+        // A value of a list, in any case and with '_' for '-', as plc4go's normalizeEnum reads it.
+        private static T Choice<T>(IReadOnlyDictionary<string, string> parameters, string option, T fallback,
+            string requirement, params (string Name, T Value)[] values)
+        {
+            var raw = TransportOptions.Get(parameters, Code, option);
+            if (raw == null) return fallback;
+            var normalized = raw.ToLowerInvariant().Replace('_', '-');
+            foreach (var (name, value) in values)
+            {
+                if (name == normalized) return value;
+            }
+            throw TransportOptions.Invalid(TransportOptions.Name(Code, option), raw,
+                requirement.StartsWith("must", StringComparison.Ordinal) ? requirement : "must be " + requirement);
         }
 
         public ITransportInstance CreateTransportInstance(
@@ -79,75 +107,6 @@ namespace org.apache.plc4net.transports.serial
 
             // The transport config is the port name (COM1, /dev/ttyUSB0, …).
             return new SerialTransportInstance(transportConfig, serialConfig);
-        }
-
-        private static int GetInt(IReadOnlyDictionary<string, string> parameters,
-            string key, int fallback)
-        {
-            var raw = GetValue(parameters, key);
-            if (raw == null) return fallback;
-            return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture,
-                       out var value) ? value : fallback;
-        }
-
-        private static T GetEnum<T>(IReadOnlyDictionary<string, string> parameters,
-            string key, T fallback) where T : struct
-        {
-            var raw = GetValue(parameters, key);
-            if (raw == null) return fallback;
-            return Enum.TryParse<T>(raw, ignoreCase: true, out var value)
-                   && Enum.IsDefined(typeof(T), value)
-                ? value
-                : fallback;
-        }
-
-        // ConnectionString keeps all query parameters. Follow the transport convention
-        // used by TCP: serial.baud-rate takes precedence, while baud-rate remains
-        // convenient for a driver that only supports serial links.
-        private static string? GetValue(IReadOnlyDictionary<string, string> parameters, string key)
-        {
-            if (parameters.TryGetValue("serial." + key, out var prefixed))
-            {
-                return prefixed;
-            }
-
-            return parameters.TryGetValue(key, out var plain) ? plain : null;
-        }
-
-        private static void Validate(SerialTransportConfiguration config)
-        {
-            if (config.BaudRate <= 0)
-            {
-                throw new TransportException($"baud-rate must be positive, but was {config.BaudRate}.");
-            }
-
-            if (config.DataBits < 5 || config.DataBits > 8)
-            {
-                throw new TransportException($"data-bits must be between 5 and 8, but was {config.DataBits}.");
-            }
-
-            if (config.ReadTimeout < -1)
-            {
-                throw new TransportException("read-timeout must be -1 (infinite) or non-negative.");
-            }
-
-            // SerialPort.WriteTimeout is stricter than ReadTimeout: it takes a positive value or
-            // -1 and rejects 0. Fail here rather than as an unrelated ArgumentOutOfRangeException
-            // when the port is opened.
-            if (config.WriteTimeout == 0 || config.WriteTimeout < -1)
-            {
-                throw new TransportException("write-timeout must be -1 (infinite) or positive.");
-            }
-
-            if (config.ReceiveBufferSize <= 0 || config.SendBufferSize < 0)
-            {
-                throw new TransportException("receive-buffer-size must be positive and send-buffer-size must be non-negative.");
-            }
-
-            if (config.StopBits == StopBits.None)
-            {
-                throw new TransportException("stop-bits must not be None.");
-            }
         }
     }
 }
