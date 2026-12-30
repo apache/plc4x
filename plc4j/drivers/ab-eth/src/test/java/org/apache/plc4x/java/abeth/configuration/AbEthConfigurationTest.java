@@ -18,7 +18,12 @@
  */
 package org.apache.plc4x.java.abeth.configuration;
 
+import org.apache.plc4x.java.abeth.AbEthDriver;
+import org.apache.plc4x.java.spi.config.ConfigurationFactory;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,13 +32,37 @@ class AbEthConfigurationTest {
     @Test
     void stationAndRequestTimeoutRoundtrip() {
         AbEthConfiguration cfg = new AbEthConfiguration();
-        // Fresh instance — defaults aren't applied without the Configuration framework.
+        // The generated fields start with the declared defaults.
         assertThat(cfg.getStation()).isZero();
-        assertThat(cfg.getRequestTimeout()).isZero();
+        assertThat(cfg.getRequestTimeout()).isEqualTo(10_000);
 
         cfg.setStation(7);
         cfg.setRequestTimeout(5_000);
         assertThat(cfg.getStation()).isEqualTo(7);
         assertThat(cfg.getRequestTimeout()).isEqualTo(5_000);
+    }
+
+    @Test
+    void defaultsAndOverridesAreParsed() {
+        AbEthConfiguration defaults = new ConfigurationFactory().createConfiguration(AbEthConfiguration.class, "");
+        assertThat(defaults.getStation()).isZero();
+        assertThat(defaults.getRequestTimeout()).isEqualTo(10_000);
+
+        AbEthConfiguration cfg = new ConfigurationFactory()
+            .createConfiguration(AbEthConfiguration.class, "station=5&request-timeout-ms=2500");
+        assertThat(cfg.getStation()).isEqualTo(5);
+        assertThat(cfg.getRequestTimeout()).isEqualTo(2_500);
+        assertThat(cfg.toString()).isEqualTo("AbEthConfiguration{station=5, requestTimeout=2500}");
+    }
+
+    @Test
+    void transportsAreTheDeclaredOnes() {
+        AbEthDriver driver = new AbEthDriver();
+        assertThat(driver.getDefaultTransportCode()).contains("tcp");
+        assertThat(driver.getSupportedTransportCodes()).isEqualTo(List.of("tcp", "test"));
+        assertThat(driver.defaultPorts("tcp")).isEqualTo(Set.of(AbEthDriver.AB_ETH_PORT));
+        assertThat(driver.defaultPorts("udp")).isEmpty();
+        assertThat(AbEthTransports.configurationClass("tcp")).isEqualTo(AbEthTcpTransportConfiguration.class);
+        assertThat(AbEthTransports.configurationClass("udp")).isNull();
     }
 }

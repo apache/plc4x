@@ -19,7 +19,7 @@
 package org.apache.plc4x.java.abeth;
 
 import org.apache.plc4x.java.abeth.configuration.AbEthConfiguration;
-import org.apache.plc4x.java.abeth.configuration.AbEthTcpTransportConfiguration;
+import org.apache.plc4x.java.abeth.configuration.AbEthTransports;
 import org.apache.plc4x.java.abeth.tag.AbEthTag;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
@@ -29,13 +29,16 @@ import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 public class AbEthDriver extends DriverBase {
 
+    /**
+     * The port an AB-ETH interface listens on; ab-eth.options declares it as the default port of the tcp
+     * transport, which the driver and its transport configuration take from the generated code.
+     */
     public static final int AB_ETH_PORT = 2222;
 
     @Override
@@ -55,28 +58,24 @@ public class AbEthDriver extends DriverBase {
 
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return AbEthTcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            AbEthTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return AbEthTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "test");
+        return AbEthTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(AB_ETH_PORT);
-        }
-        return Collections.emptySet();
+        return AbEthTransports.defaultPorts(transportCode);
     }
 
     @Override

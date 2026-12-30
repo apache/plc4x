@@ -223,6 +223,25 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/ab-eth/.../ab-eth.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>ab-eth</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <configurationPackages>
+                      <ab-eth>org.apache.plc4x.java.abeth.configuration</ab-eth>
+                    </configurationPackages>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

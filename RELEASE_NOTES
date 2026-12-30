@@ -76,6 +76,12 @@ New Features
   BOOL, REAL and the like) resolve instead of failing with a
   NullPointerException.
 
+- plc4j AB-ETH: the configuration classes are generated from
+  ab-eth.options. An AbEthConfiguration created with new has the
+  declared default request-timeout-ms 10000 instead of 0, and
+  has a toString(). Option names, defaults, parsing and the
+  website table are unchanged.
+
 - plc4go UMAS: the connection options are read by code generated
   from umas.options, as in plc4j. request-timeout-ms ends at
   2147483647 ms, as plc4j's int does; it took up to 4294967295
