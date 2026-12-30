@@ -33,7 +33,6 @@ import (
 // model/DataItem.go: LDATE, LTIME_OF_DAY, LDATE_AND_TIME). The constructors they call lose the value: the read
 // reports OK with a different date or time than the device sent.
 func TestLongTemporalValues_keepTheNanosecondsTheDeviceSent(t *testing.T) {
-	t.Skip("fails until the fix lands: the 64-bit date and time constructors drop or misread the nanosecond count")
 	instant := time.Date(2024, time.May, 6, 7, 8, 9, 123456789, time.UTC)
 	nanosecondsSinceEpoch := uint64(instant.UnixNano())
 	nanosecondsSinceMidnight := uint64(7*time.Hour + 8*time.Minute + 9*time.Second + 123456789*time.Nanosecond)

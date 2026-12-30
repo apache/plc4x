@@ -373,7 +373,7 @@ func TestReadBuffer_ReadFloat32(t *testing.T) {
 		{
 			name: "read it",
 			fields: fields{
-				bits: NewReadBitBuffer([]byte{0x0}),
+				bits: NewReadBitBuffer([]byte{0x0, 0x0}),
 			},
 		},
 		{

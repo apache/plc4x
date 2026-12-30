@@ -74,9 +74,9 @@ func plcValueToApplicationTag(v apiValues.PlcValue, hint encodingHint) (model.BA
 		return model.CreateBACnetApplicationTagCharacterString(model.BACnetCharacterEncoding_ISO_10646, v.GetString()), nil
 	case apiValues.RAW_BYTE_ARRAY:
 		return model.CreateBACnetApplicationTagOctetString(v.GetRaw()), nil
-	case apiValues.DATE:
+	case apiValues.DATE, apiValues.LDATE:
 		return dateToApplicationTag(v.GetDate())
-	case apiValues.TIME_OF_DAY:
+	case apiValues.TIME_OF_DAY, apiValues.LTIME_OF_DAY:
 		return timeOfDayToApplicationTag(v.GetTime()), nil
 	default:
 		return nil, errors.Errorf("PlcValue type %v cannot be encoded as a BACnet ApplicationTag", v.GetPlcValueType())

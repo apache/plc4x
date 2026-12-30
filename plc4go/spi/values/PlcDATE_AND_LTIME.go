@@ -45,9 +45,9 @@ func NewPlcDATA_AND_LTIMEFromSegments(year, month, day, hour, minutes, seconds, 
 }
 
 func NewPlcDATA_AND_LTIMEFromNanosecondsSinceEpoch(nanosecondsSinceEpoch uint64) PlcDATE_AND_LTIME {
-	timeStamp := time.Time{}
-	timeStamp.Add(time.Duration(nanosecondsSinceEpoch) * time.Nanosecond)
-	return NewPlcDATE_AND_LTIME(timeStamp)
+	seconds := nanosecondsSinceEpoch / 1_000_000_000
+	nanoseconds := nanosecondsSinceEpoch % 1_000_000_000
+	return NewPlcDATE_AND_LTIME(time.Unix(int64(seconds), int64(nanoseconds)).UTC())
 }
 
 func (m PlcDATE_AND_LTIME) IsRaw() bool {

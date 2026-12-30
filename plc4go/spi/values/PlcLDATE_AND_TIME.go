@@ -41,13 +41,12 @@ func NewPlcLDATE_AND_TIME(value any) PlcLDATE_AND_TIME {
 		timeValue = value.(time.Time)
 	case uint64:
 		castedValue := value.(uint64)
-		seconds := castedValue / 1000000
-		nanoseconds := castedValue % 1000000
-		timeValue = time.Unix(int64(seconds), int64(nanoseconds))
+		seconds := castedValue / 1_000_000_000
+		nanoseconds := castedValue % 1_000_000_000
+		timeValue = time.Unix(int64(seconds), int64(nanoseconds)).UTC()
 	}
-	safeValue := time.Date(timeValue.Year(), timeValue.Month(), timeValue.Day(), 0, 0, 0, 0, timeValue.Location())
 	return PlcLDATE_AND_TIME{
-		value: safeValue,
+		value: timeValue,
 	}
 }
 
@@ -80,8 +79,16 @@ func (m PlcLDATE_AND_TIME) GetString() string {
 	return m.GetDate().Format("2006-01-02")
 }
 
+func (m PlcLDATE_AND_TIME) IsDateTime() bool {
+	return true
+}
+
+func (m PlcLDATE_AND_TIME) GetDateTime() time.Time {
+	return m.value
+}
+
 func (m PlcLDATE_AND_TIME) GetPlcValueType() apiValues.PlcValueType {
-	return apiValues.DATE
+	return apiValues.LDATE_AND_TIME
 }
 
 func (m PlcLDATE_AND_TIME) Serialize() ([]byte, error) {

@@ -28,7 +28,6 @@ import (
 // The short (KNX layout) float reads a sign, a 5-bit exponent and a 10-bit mantissa. The error of the mantissa
 // read is dropped: with fewer bits left than the mantissa needs, the value 0 comes back without an error.
 func TestReadBufferByteBased_ReadFloat32OfATruncatedShortFloatIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: ReadFloat32 drops the error of the mantissa read and returns 0")
 	// One byte: sign and exponent fit, the mantissa does not.
 	readBuffer := NewReadBufferByteBased([]byte{0x12})
 	value, err := readBuffer.ReadFloat32("value", 16)

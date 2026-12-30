@@ -29,7 +29,6 @@ import (
 // ReadBigFloat hands the float64 it read to big.NewFloat, which panics with big.ErrNaN on a NaN. A NaN is eight
 // bytes a device can send like any other.
 func TestReadBufferByteBased_ReadBigFloatOfANaNIsNoPanic(t *testing.T) {
-	t.Skip("fails until the fix lands: ReadBigFloat panics on a NaN read from the buffer")
 	readBuffer := NewReadBufferByteBased([]byte{0x7F, 0xF8, 0, 0, 0, 0, 0, 0})
 	require.NotPanics(t, func() {
 		_, err := readBuffer.ReadBigFloat("value", 64)

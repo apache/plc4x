@@ -596,6 +596,24 @@ Bug Fixes
   the context error instead of succeeding with a nil error and an
   empty response.
 
+- plc4go SPI: the box-based write buffer now escapes line breaks in
+  box labels and guards short lines in unwrap, instead of panicking
+  when rendering a context name containing an empty line.
+
+- plc4go SPI: ReadBufferByteBased.ReadBigFloat now returns an error
+  when the read float64 is NaN, instead of panicking in
+  big.NewFloat.
+
+- plc4go SPI: ReadBufferByteBased.ReadFloat32 now returns the error
+  from reading the 10-bit mantissa of a short float, instead of
+  ignoring it and returning 0 without an error on truncated input.
+
+- plc4go SPI: the 64-bit date and time value constructors
+  (DATE_AND_LTIME, LDATE, LTIME_OF_DAY, LDATE_AND_TIME) now decode
+  nanoseconds since epoch or midnight in UTC, preserve the time of
+  day on LDATE_AND_TIME, and report each value's own PlcValueType
+  instead of losing the timestamp or reporting DATE/TIME_OF_DAY.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

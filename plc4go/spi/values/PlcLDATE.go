@@ -42,9 +42,9 @@ func NewPlcLDATE(value any) PlcLDATE {
 	case uint64:
 		// Interpreted as "nanoseconds since epoch"
 		castedValue := value.(uint64)
-		seconds := castedValue / 1000000
-		nanoseconds := castedValue % 1000000
-		timeValue = time.Unix(int64(seconds), int64(nanoseconds))
+		seconds := castedValue / 1_000_000_000
+		nanoseconds := castedValue % 1_000_000_000
+		timeValue = time.Unix(int64(seconds), int64(nanoseconds)).UTC()
 	}
 	safeValue := time.Date(timeValue.Year(), timeValue.Month(), timeValue.Day(), 0, 0, 0, 0, timeValue.Location())
 	return PlcLDATE{
@@ -52,8 +52,8 @@ func NewPlcLDATE(value any) PlcLDATE {
 	}
 }
 
-func NewPlcLDATEFromNanosecondsSinceEpoch(nanosecondsSinceEpoch uint64) PlcDATE {
-	return NewPlcDATE(nanosecondsSinceEpoch)
+func NewPlcLDATEFromNanosecondsSinceEpoch(nanosecondsSinceEpoch uint64) PlcLDATE {
+	return NewPlcLDATE(nanosecondsSinceEpoch)
 }
 
 func (m PlcLDATE) IsRaw() bool {
@@ -82,7 +82,7 @@ func (m PlcLDATE) GetString() string {
 }
 
 func (m PlcLDATE) GetPlcValueType() apiValues.PlcValueType {
-	return apiValues.DATE
+	return apiValues.LDATE
 }
 
 func (m PlcLDATE) Serialize() ([]byte, error) {

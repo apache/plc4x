@@ -267,19 +267,19 @@ func (a *asciiBoxWriter) boxString(data string, options ...func(*BoxOptions)) As
 	for _, opt := range options {
 		opt(&opts)
 	}
-	name := opts.Name
+	name := sanitizeBoxBorderText(opts.Name)
 	nameLength := countChars(name)
 	if name != "" {
 		name = a.namePrinter(name)
 	}
 
-	header := opts.Header
+	header := sanitizeBoxBorderText(opts.Header)
 	if name != "" && header != "" {
 		header = opts.BoxSet.HorizontalLine + opts.BoxSet.HorizontalLine + a.headerPrinter(header) + opts.BoxSet.HorizontalLine // Lazy manipulation to trick calculation below (adds a spacing between name and header)
 	}
 	headerLength := countChars(header)
 
-	footer := opts.Footer
+	footer := sanitizeBoxBorderText(opts.Footer)
 	if footer != "" {
 		footer = a.footerPrinter(footer) + opts.BoxSet.HorizontalLine
 	}
@@ -322,8 +322,21 @@ func (a *asciiBoxWriter) boxString(data string, options ...func(*BoxOptions)) As
 		boxedString.WriteRune(a.newLine)
 	}
 	bottomPadding := namePadding + nameLength + a.extraNameCharIndent + headerLength - footerLength
+	if bottomPadding < 0 {
+		bottomPadding = 0
+	}
 	boxedString.WriteString(opts.BoxSet.LowerLeftCorner + strings.Repeat(opts.BoxSet.HorizontalLine, bottomPadding) + footer + opts.BoxSet.LowerRightCorner)
 	return AsciiBox{boxedString.String(), a, opts.BoxSet.compressBoxSet()}
+}
+
+// sanitizeBoxBorderText keeps border labels (name, header, footer) on one line so a wire-supplied
+// name containing line breaks cannot split the top/bottom border and break unwrap.
+func sanitizeBoxBorderText(s string) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r", `\r`)
+	return strings.ReplaceAll(s, "\n", `\n`)
 }
 
 func (a *asciiBoxWriter) getBoxName(box AsciiBox) string {
@@ -453,6 +466,9 @@ func (a *asciiBoxWriter) unwrap(box AsciiBox) AsciiBox {
 		return box
 	}
 	originalLines := box.Lines()
+	if len(originalLines) < 2 {
+		return box
+	}
 	newLines := make([]string, len(originalLines)-2)
 	completeBoxSet := a.defaultBoxSet.contributeToCompressedBoxSet(box)
 	for i, line := range originalLines {
@@ -466,7 +482,10 @@ func (a *asciiBoxWriter) unwrap(box AsciiBox) AsciiBox {
 		}
 		runes := []rune(line)
 		// Strip the vertical Lines and trim the padding
-		unwrappedLine := string(runes[1 : len(runes)-1])
+		var unwrappedLine string
+		if len(runes) >= 2 {
+			unwrappedLine = string(runes[1 : len(runes)-1])
+		}
 		if !strings.ContainsAny(unwrappedLine, strings.ReplaceAll(completeBoxSet, ",", "")) {
 			// only trim boxes witch don't contain other boxes
 			unwrappedLine = strings.Trim(unwrappedLine, a.emptyPadding)

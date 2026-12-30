@@ -468,6 +468,9 @@ func (rb *byteReadBuffer) ReadFloat32(logicalName string, bitLength uint8, reade
 			return 0.0, errors.Wrap(err, "error reading exponent")
 		}
 		mantissa, err := rb.ReadUint32(logicalName, 10)
+		if err != nil {
+			return 0.0, errors.Wrap(err, "error reading mantissa")
+		}
 		// In the mantissa notation actually the first bit is omitted, we need to add it back
 		f := (0.01 * float64(mantissa)) * math.Pow(float64(2), float64(exp))
 		if sign {
@@ -498,6 +501,9 @@ func (rb *byteReadBuffer) ReadBigFloat(logicalName string, bitLength uint8, _ ..
 	readFloat64, err := rb.ReadFloat64(logicalName, bitLength)
 	if err != nil {
 		return nil, errors.Wrap(err, "Error reading float64")
+	}
+	if math.IsNaN(readFloat64) {
+		return nil, errors.New("cannot represent NaN as big.Float")
 	}
 	return big.NewFloat(readFloat64), nil
 }

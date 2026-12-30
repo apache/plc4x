@@ -42,13 +42,14 @@ func NewPlcLTIME_OF_DAY(value any) PlcLTIME_OF_DAY {
 		safeValue = time.Date(0, 0, 0, castedValue.Hour(), castedValue.Minute(), castedValue.Second(),
 			castedValue.Nanosecond(), castedValue.Location())
 	case uint64:
-		// Interpreted as nanoseconds since midnight
+		// Interpreted as nanoseconds since midnight. The offset carries no timezone,
+		// so the components are derived arithmetically in UTC instead of resolving in
+		// the host's local zone.
 		castedValue := value.(uint64)
-		seconds := castedValue / 1000000
-		nanoseconds := castedValue % 1000000
-		epochTime := time.Unix(int64(seconds), int64(nanoseconds))
-		safeValue = time.Date(0, 0, 0, epochTime.Hour(), epochTime.Minute(), epochTime.Second(),
-			epochTime.Nanosecond(), epochTime.Location())
+		seconds := castedValue / 1_000_000_000
+		nanoseconds := castedValue % 1_000_000_000
+		safeValue = time.Date(0, 0, 0, int(seconds/3600), int(seconds%3600/60),
+			int(seconds%60), int(nanoseconds), time.UTC)
 	}
 
 	return PlcLTIME_OF_DAY{
@@ -70,8 +71,10 @@ func (m PlcLTIME_OF_DAY) GetRaw() []byte {
 }
 
 func (m PlcLTIME_OF_DAY) GetNanosecondsSinceMidnight() uint64 {
-	midnight := time.Date(0, 0, 0, 0, 0, 0, 0, m.value.Location())
-	return uint64(m.value.UnixNano() - midnight.UnixNano())
+	return uint64(m.value.Hour())*uint64(time.Hour) +
+		uint64(m.value.Minute())*uint64(time.Minute) +
+		uint64(m.value.Second())*uint64(time.Second) +
+		uint64(m.value.Nanosecond())
 }
 
 func (m PlcLTIME_OF_DAY) IsTime() bool {
@@ -87,7 +90,7 @@ func (m PlcLTIME_OF_DAY) GetString() string {
 }
 
 func (m PlcLTIME_OF_DAY) GetPlcValueType() apiValues.PlcValueType {
-	return apiValues.TIME_OF_DAY
+	return apiValues.LTIME_OF_DAY
 }
 
 func (m PlcLTIME_OF_DAY) Serialize() ([]byte, error) {

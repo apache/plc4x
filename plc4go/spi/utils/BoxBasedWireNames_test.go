@@ -30,7 +30,6 @@ import (
 // a PlcStruct keyed by the names the PLC reports). A name with an empty line in it leaves a header line without
 // border runes, and unwrap slices runes[1:len-1] of it.
 func TestWriteBufferBoxBased_aContextNameWithAnEmptyLineDoesNotPanic(t *testing.T) {
-	t.Skip("fails until the fix lands: a box name containing an empty line panics in unwrap")
 	writeBuffer := NewWriteBufferBoxBased(WithWriteBufferBoxBasedMergeSingleBoxes(), WithWriteBufferBoxBasedOmitEmptyBoxes())
 	require.NotPanics(t, func() {
 		require.NoError(t, writeBuffer.PushContext("outer"))
