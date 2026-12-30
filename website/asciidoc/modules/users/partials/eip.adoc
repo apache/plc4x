@@ -36,6 +36,8 @@
 |Supported Transports 4+|
  - `tcp`
 5+|Config options:
+|`backplane` |INT |1| |Without using routing information the backplane defaults to 1. This is overridden if communication-path is provided.
+|`slot` |INT |0| |The slot within the backplane the CPU is located.
 |`big-endian` |BOOLEAN |true| |Configure if the connection should be set to transport data in Big-Endian format, or not.
 |`connection-serial-number` |INT |0| |Connection serial number to use in Forward_Open. CIP wants this unique per connection, so the default of 0 means 'pick a random one per connection'. Set it explicitly only when the exchange has to be reproducible, e.g. in recorded tests. +
 *Since: 1.0.0*

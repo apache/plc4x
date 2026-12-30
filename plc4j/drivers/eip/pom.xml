@@ -307,6 +307,31 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/eip/.../eip.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>eip</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <configurationPackages>
+                      <eip>org.apache.plc4x.java.eip.base.configuration</eip>
+                      <logix>org.apache.plc4x.java.eip.base.configuration</logix>
+                    </configurationPackages>
+                    <!-- Both drivers share the configuration class they had before the specification. -->
+                    <configurationClassNames>
+                      <eip>EIPConfiguration</eip>
+                      <logix>EIPConfiguration</logix>
+                    </configurationClassNames>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

@@ -20,9 +20,8 @@ package org.apache.plc4x.java.eip.logix;
 
 import org.apache.plc4x.java.eip.base.EipTcpConnection;
 import org.apache.plc4x.java.eip.base.configuration.EIPConfiguration;
-import org.apache.plc4x.java.eip.base.configuration.EipTcpTransportConfiguration;
+import org.apache.plc4x.java.eip.base.configuration.LogixTransports;
 import org.apache.plc4x.java.eip.base.tag.EipTag;
-import org.apache.plc4x.java.eip.readwrite.Constants;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
 import org.apache.plc4x.java.spi.drivers.DriverBase;
@@ -31,7 +30,6 @@ import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -64,28 +62,24 @@ public class LogixDriver extends DriverBase {
 
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return EipTcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            LogixTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return LogixTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "test");
+        return LogixTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.EIPTCPDEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return LogixTransports.defaultPorts(transportCode);
     }
 
     @Override
