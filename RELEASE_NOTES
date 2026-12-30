@@ -387,6 +387,11 @@ Bug Fixes
   (remote-rack, ...) are no longer read; they are reported as
   unknown.
 
+- plc4net S7: cotp.local-device-group and cotp.remote-device-group
+  take PG_OR_PC, OS or OTHERS, written exactly so, as in plc4j and
+  plc4go. The short forms PG and OTHER, another case (os) and a
+  number (0x02) are refused; they were accepted.
+
 - plc4net transports: their options have the names, prefix,
   values and defaults of plc4go and plc4j. An option is written
   with the code of the transport in use as its prefix and is not

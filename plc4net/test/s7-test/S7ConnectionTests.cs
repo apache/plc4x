@@ -78,7 +78,6 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("s7://192.168.0.1?cotp.remote-rack=2&cotp.remote-slot=3", 0x01, 0x23)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OTHERS", 0x03, 0x01)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=OS", 0x02, 0x01)]
-        [InlineData("s7://192.168.0.1?cotp.remote-rack=0&cotp.remote-slot=1&cotp.remote-device-group=0x02", 0x02, 0x01)]
         [InlineData("s7://192.168.0.1?cotp.remote-rack=3&cotp.remote-slot=4&cotp.remote-tsap=0x0300", 0x03, 0x00)] // wins over rack and slot
         public void The_remote_TSAP_comes_from_the_rack_slot_and_device_group_or_from_the_parameter(
             string uri, int high, int low)
@@ -185,6 +184,13 @@ namespace org.apache.plc4net.drivers.s7.test
         [InlineData("cotp.local-tsap=-5")]
         [InlineData("cotp.remote-device-group=BANANA")]
         [InlineData("cotp.local-device-group=256")]
+        // The device groups are written as plc4j and plc4go write them: no other case, no short form, no number.
+        [InlineData("cotp.remote-device-group=os")]
+        [InlineData("cotp.remote-device-group=PG")]
+        [InlineData("cotp.local-device-group=OTHER")]
+        [InlineData("cotp.local-device-group=0x03")]
+        [InlineData("cotp.remote-device-group=1")]
+        [InlineData("cotp.remote-device-group=%20OS")]
         [InlineData("pdu-size=0")]
         [InlineData("pdu-size=70000")]
         [InlineData("max-amq-caller=0")]

@@ -36,6 +36,7 @@ using org.apache.plc4net.spi.drivers;
 using org.apache.plc4net.spi.drivers.functions;
 using org.apache.plc4net.spi.drivers.messages;
 using org.apache.plc4net.spi.drivers.messages.items;
+using org.apache.plc4net.spi.drivers.options;
 using org.apache.plc4net.spi.drivers.subscriptions;
 using org.apache.plc4net.spi.generation;
 using org.apache.plc4net.spi.model.values;
@@ -204,7 +205,10 @@ namespace org.apache.plc4net.drivers.s7
             return value;
         }
 
-        /// <summary>A device group: plc4j's names (<c>PG_OR_PC</c>, <c>OS</c>, <c>OTHERS</c>) or a byte value.</summary>
+        /// <summary>
+        /// A device group, written as plc4j and plc4go write it: <c>PG_OR_PC</c>, <c>OS</c> or <c>OTHERS</c>, in
+        /// that case.
+        /// </summary>
         private static int DeviceGroupParameter(ConnectionString connectionString, string name, int defaultValue)
         {
             var raw = connectionString.GetParameter(name);
@@ -212,28 +216,12 @@ namespace org.apache.plc4net.drivers.s7
             {
                 return defaultValue;
             }
-            switch (raw.Trim().ToUpperInvariant())
+            return OptionParsers.ParseEnum(name, raw, "PG_OR_PC", "OS", "OTHERS") switch
             {
-                case "PG_OR_PC":
-                case "PG":
-                    return 0x01;
-                case "OS":
-                    return 0x02;
-                case "OTHERS":
-                case "OTHER":
-                    return 0x03;
-            }
-
-            var hex = raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
-            if (int.TryParse(hex ? raw.Substring(2) : raw,
-                    hex ? NumberStyles.HexNumber : NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out var value)
-                && value >= 0 && value <= 0xFF)
-            {
-                return value;
-            }
-            throw new PlcConnectionException(
-                $"{name} must be PG_OR_PC, OS, OTHERS or a byte value, but was '{raw}'.");
+                "PG_OR_PC" => 0x01,
+                "OS" => 0x02,
+                _ => 0x03
+            };
         }
 
         /// <summary>A TSAP, written in hexadecimal (<c>0x0300</c>); 0 when the parameter is absent.</summary>
