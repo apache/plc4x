@@ -82,6 +82,11 @@ class UmasConnection(
         :return UmasConnection: instance using the configuration from the url provided
         """
         config = UmasConfiguration(url)
+        # plc4py has only a TCP transport: refuse another one rather than connect over TCP
+        if config.transport.lower() != "tcp":
+            raise ValueError(
+                f"The transport '{config.transport}' is not supported by the plc4py UMAS driver, only 'tcp' is."
+            )
         loop = asyncio.get_running_loop()
         connection_future = loop.create_future()
         try:
