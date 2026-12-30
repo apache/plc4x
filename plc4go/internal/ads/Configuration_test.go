@@ -17,7 +17,7 @@
  * under the License.
  */
 
-package model
+package ads
 
 import (
 	"bytes"
@@ -29,6 +29,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/apache/plc4x/plc4go/internal/ads/model"
+	readWriteModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi/testutils"
 )
 
@@ -45,7 +47,7 @@ func requiredOptions() map[string][]string {
 func TestParseFromOptions_requestTimeoutDefaultsWhenNotGiven(t *testing.T) {
 	configuration, err := ParseFromOptions(testutils.ProduceTestingLogger(t), requiredOptions())
 	require.NoError(t, err)
-	assert.Equal(t, DefaultRequestTimeout, configuration.RequestTimeout)
+	assert.Equal(t, DefaultAdsOptions().RequestTimeout, configuration.RequestTimeout)
 }
 
 func TestParseFromOptions_requestTimeoutIsTakenFromTheOptions(t *testing.T) {
@@ -124,7 +126,7 @@ func TestParseFromOptions_loadSymbolAndDataTypeTablesTakesOnlyTrueOrFalse(t *tes
 
 // parseLogging parses the options and returns what was logged as well, which is where an
 // option nothing read is reported.
-func parseLogging(t *testing.T, options map[string][]string) (Configuration, string, error) {
+func parseLogging(t *testing.T, options map[string][]string) (model.Configuration, string, error) {
 	t.Helper()
 	var logged bytes.Buffer
 	configuration, err := ParseFromOptions(zerolog.New(&logged), options)
@@ -140,7 +142,7 @@ func TestParseFromOptions_anUnknownOptionIsReported(t *testing.T) {
 	configuration, logged, err := parseLogging(t, options)
 
 	require.NoError(t, err)
-	assert.Equal(t, DefaultRequestTimeout, configuration.RequestTimeout)
+	assert.Equal(t, DefaultAdsOptions().RequestTimeout, configuration.RequestTimeout)
 	assert.Contains(t, logged, "request-timeout")
 	assert.Contains(t, logged, "not known")
 	assert.Contains(t, logged, "request-timeout-ms", "the likely meant option is suggested")
@@ -177,8 +179,8 @@ func TestParseFromOptions_knownOptionsAreNotReported(t *testing.T) {
 	}
 }
 
-// The options are all read before any is checked, so an option after a missing or malformed one
-// is not reported as unknown when the parse gives up.
+// A declared option is not reported as unknown when the parse gives up because a required option is
+// missing.
 func TestParseFromOptions_aFailedParseStillReadsEveryOption(t *testing.T) {
 	_, logged, err := parseLogging(t, map[string][]string{"max-data-type-table-depth": {"10"}})
 
@@ -189,7 +191,7 @@ func TestParseFromOptions_aFailedParseStillReadsEveryOption(t *testing.T) {
 func TestParseFromOptions_maxDataTypeTableDepth(t *testing.T) {
 	configuration, err := ParseFromOptions(testutils.ProduceTestingLogger(t), requiredOptions())
 	require.NoError(t, err)
-	assert.Equal(t, DefaultMaxDataTypeTableDepth, configuration.MaxDataTypeTableDepth)
+	assert.Equal(t, DefaultAdsOptions().MaxDataTypeTableDepth, configuration.MaxDataTypeTableDepth)
 
 	options := requiredOptions()
 	options["max-data-type-table-depth"] = []string{"5"}
@@ -248,4 +250,75 @@ func TestParseFromOptions_errorsNameTheDocumentedOption(t *testing.T) {
 			assert.Contains(t, err.Error(), testCase.named)
 		})
 	}
+}
+
+// The defaults of ads.options are plc4j's, and the configuration they give is what a connection
+// string with only the required options gives.
+func TestTheDefaultsAreThoseOfTheSpecification(t *testing.T) {
+	defaults := DefaultAdsOptions()
+	assert.Equal(t, 4*time.Second, defaults.RequestTimeout)
+	assert.Equal(t, uint16(20), defaults.MaxDataTypeTableDepth)
+	assert.True(t, defaults.LoadSymbolAndDataTypeTables)
+	assert.Equal(t, "tcp", AdsDefaultTransport)
+	assert.Equal(t, map[string][]string{"defaultTcpPort": {"48898"}}, AdsDefaultPortOptions())
+
+	configuration, err := ParseFromOptions(zerolog.Nop(), requiredOptions())
+	require.NoError(t, err)
+	assert.Equal(t, defaults.RequestTimeout, configuration.RequestTimeout)
+	assert.Equal(t, defaults.MaxDataTypeTableDepth, configuration.MaxDataTypeTableDepth)
+	assert.False(t, configuration.SkipSymbolAndDataTypeTables)
+	assert.Equal(t, uint16(851), configuration.TargetAmsPort)
+	assert.Equal(t, uint16(65534), configuration.SourceAmsPort)
+	assert.Equal(t, readWriteModel.NewAmsNetId(192, 168, 23, 20, 1, 1), configuration.TargetAmsNetId)
+	assert.Equal(t, readWriteModel.NewAmsNetId(192, 168, 23, 220, 1, 1), configuration.SourceAmsNetId)
+}
+
+// request-timeout-ms is an int of milliseconds in ads.options, as in plc4j: up to 2147483647 (about
+// 25 days). This driver took up to 4294967295 before.
+func TestParseFromOptions_requestTimeoutEndsAtTheLargestInt(t *testing.T) {
+	options := requiredOptions()
+	options["request-timeout-ms"] = []string{"2147483647"}
+	configuration, err := ParseFromOptions(zerolog.Nop(), options)
+	require.NoError(t, err)
+	assert.Equal(t, 2147483647*time.Millisecond, configuration.RequestTimeout)
+
+	options["request-timeout-ms"] = []string{"2147483648"}
+	_, err = ParseFromOptions(zerolog.Nop(), options)
+	assert.Error(t, err)
+}
+
+// The camel-case spellings plc4j never read still work, the camel-case one winning over the declared
+// one as before, with a warning that names the declared spelling, and are not reported as unknown. The
+// caller's options are left as they are.
+func TestParseFromOptions_theCamelCaseSpellingsAreDeprecated(t *testing.T) {
+	options := requiredOptions()
+	options["requestTimeoutMs"] = []string{"1500"}
+	options["request-timeout-ms"] = []string{"2500"}
+	configuration, logged, err := parseLogging(t, options)
+	require.NoError(t, err)
+	assert.Equal(t, 1500*time.Millisecond, configuration.RequestTimeout)
+	assert.Contains(t, logged, "deprecated")
+	assert.Contains(t, logged, `"use":"request-timeout-ms"`)
+	assert.NotContains(t, logged, "not known")
+	assert.Equal(t, []string{"2500"}, options["request-timeout-ms"])
+
+	// An empty camel-case value leaves the declared spelling in charge, as it did.
+	options = requiredOptions()
+	options["loadSymbolAndDataTypeTables"] = []string{""}
+	options["load-symbol-and-data-type-tables"] = []string{"false"}
+	configuration, logged, err = parseLogging(t, options)
+	require.NoError(t, err)
+	assert.True(t, configuration.SkipSymbolAndDataTypeTables)
+	assert.NotContains(t, logged, "deprecated")
+}
+
+// A missing required option is named by its declared name also when only its camel-case spelling
+// was meant, and the camel-case spelling fills it.
+func TestParseFromOptions_aRequiredOptionCanComeUnderItsCamelCaseSpelling(t *testing.T) {
+	options := requiredOptions()
+	options["targetAmsPort"] = options["target-ams-port"]
+	delete(options, "target-ams-port")
+	configuration, err := ParseFromOptions(zerolog.Nop(), options)
+	require.NoError(t, err)
+	assert.Equal(t, uint16(851), configuration.TargetAmsPort)
 }

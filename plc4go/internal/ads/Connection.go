@@ -85,9 +85,9 @@ type Connection struct {
 // The same as plc4j's MAX_RELOAD_ROUNDS.
 const maxReloadRounds = 5
 
-// defaultMaxDataTypeTableDepth matches the default of the Java driver's
-// "max-data-type-table-depth" option. Real type hierarchies are only a handful of levels deep.
-const defaultMaxDataTypeTableDepth = model.DefaultMaxDataTypeTableDepth
+// defaultMaxDataTypeTableDepth is the default of the "max-data-type-table-depth" option (ads.options).
+// Real type hierarchies are only a handful of levels deep.
+var defaultMaxDataTypeTableDepth = DefaultAdsOptions().MaxDataTypeTableDepth
 
 var (
 	_ spi.TransportInstanceExposer = (*Connection)(nil)

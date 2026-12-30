@@ -38,7 +38,7 @@ func TestRequestTimeout_comesFromTheConfiguration(t *testing.T) {
 
 func TestRequestTimeout_fallsBackToTheDefaultWhenNotSet(t *testing.T) {
 	connection := &Connection{}
-	assert.Equal(t, model.DefaultRequestTimeout, connection.requestTimeout())
+	assert.Equal(t, 4*time.Second, connection.requestTimeout())
 }
 
 func TestReadWithTimeout_givesUpAfterTheGivenTimeout(t *testing.T) {

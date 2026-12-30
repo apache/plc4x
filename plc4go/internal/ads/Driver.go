@@ -22,14 +22,11 @@ package ads
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/rs/zerolog"
 
-	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	"github.com/apache/plc4x/plc4go/pkg/api"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
-	adsModel "github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	_default "github.com/apache/plc4x/plc4go/spi/default"
 	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/options"
@@ -58,7 +55,7 @@ func NewDriver(_options ...options.WithOption) plc4go.PlcDriver {
 		log:                     customLogger,
 		_options:                _options,
 	}
-	driver.DefaultDriver = _default.NewDefaultDriver(driver, "ads", "Beckhoff TwinCat ADS", "tcp", NewTagHandler())
+	driver.DefaultDriver = _default.NewDefaultDriver(driver, "ads", "Beckhoff TwinCat ADS", AdsDefaultTransport, NewTagHandler())
 	return driver
 }
 
@@ -79,7 +76,9 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 		return nil, errors.Errorf("couldn't find transport for given transport url %#v", transportUrl)
 	}
 	// Provide a default-port to the transport, which is used, if the user doesn't provide on in the connection string.
-	driverOptions["defaultTcpPort"] = []string{strconv.Itoa(int(adsModel.Constant_ADSTCPDEFAULTPORT))}
+	for key, value := range AdsDefaultPortOptions() {
+		driverOptions[key] = value
+	}
 	// Have the transport create a new transport-instance.
 	transportInstance, err := transport.CreateTransportInstance(
 		transportUrl,
@@ -101,7 +100,7 @@ func (d *Driver) GetConnection(ctx context.Context, transportUrl url.URL, transp
 	)
 	connectionLog.Debug().Interface("codec", codec).Msg("working with codec")
 
-	configuration, err := model.ParseFromOptions(connectionLog, driverOptions)
+	configuration, err := ParseFromOptions(connectionLog, driverOptions)
 	if err != nil {
 		connectionLog.Error().Err(err).Msg("Invalid driverOptions")
 		return nil, errors.Wrap(err, "invalid configuration")

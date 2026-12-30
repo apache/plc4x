@@ -83,7 +83,7 @@ func TestManualAds(t *testing.T) {
 	sourceAmsPort := 65534
 	targetAmsNetId := spsIp + ".1.1"
 	targetAmsPort := 851
-	connectionString := fmt.Sprintf("ads:tcp://%s?sourceAmsNetId=%s&sourceAmsPort=%d&targetAmsNetId=%s&targetAmsPort=%d", spsIp, sourceAmsNetId, sourceAmsPort, targetAmsNetId, targetAmsPort)
+	connectionString := fmt.Sprintf("ads:tcp://%s?source-ams-net-id=%s&source-ams-port=%d&target-ams-net-id=%s&target-ams-port=%d", spsIp, sourceAmsNetId, sourceAmsPort, targetAmsNetId, targetAmsPort)
 	optionsForTesting := testutils.EnrichOptionsWithOptionsForTesting(t)
 	driverManager := plc4go.NewPlcDriverManager(converter.WithOptionToExternal(optionsForTesting...)...)
 	t.Cleanup(func() {

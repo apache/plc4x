@@ -67,7 +67,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/apache/plc4x/plc4go/internal/abeth"
-	adsModel "github.com/apache/plc4x/plc4go/internal/ads/model"
+	"github.com/apache/plc4x/plc4go/internal/ads"
 	"github.com/apache/plc4x/plc4go/internal/bacnetip"
 	"github.com/apache/plc4x/plc4go/internal/cbus"
 	"github.com/apache/plc4x/plc4go/internal/eip"
@@ -144,7 +144,7 @@ var comparedDrivers = map[string]comparedDriver{
 		notReadHere: map[string]string{},
 	},
 	"ads": {
-		parse:       wrap(adsModel.ParseFromOptions),
+		parse:       adsParse,
 		notReadHere: map[string]string{},
 	},
 	"bacnet": {
@@ -258,6 +258,23 @@ func parseReporting(t *testing.T, parse parseOptions, options map[string][]strin
 
 func modbusParse(log zerolog.Logger, options map[string][]string) error {
 	_, err := modbus.ParseFromOptions(log, options)
+	return err
+}
+
+// adsParse parses the ads options with the required ones added where the caller did not give them: ads
+// does not parse anything while a required option is missing, so an option offered alone would answer
+// nothing about what the generated parser reads.
+func adsParse(log zerolog.Logger, options map[string][]string) error {
+	withRequired := map[string][]string{
+		"source-ams-net-id": {"192.168.23.220.1.1"},
+		"source-ams-port":   {"65534"},
+		"target-ams-net-id": {"192.168.23.20.1.1"},
+		"target-ams-port":   {"851"},
+	}
+	for key, value := range options {
+		withRequired[key] = value
+	}
+	_, err := ads.ParseFromOptions(log, withRequired)
 	return err
 }
 
@@ -527,6 +544,13 @@ type specifiedDriver struct {
 // specifiedDrivers are the drivers migrated to an options specification. The key is the driver's
 // directory under plc4j/drivers.
 var specifiedDrivers = map[string]specifiedDriver{
+	"ads": {
+		parse: adsParse,
+		declarations: [][]spiOptions.Declaration{
+			ads.AdsOptionsDeclarations,
+		},
+		goDir: "../../internal/ads",
+	},
 	"eip": {
 		parse: wrap(eip.ParseFromOptions),
 		declarations: [][]spiOptions.Declaration{

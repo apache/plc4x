@@ -91,6 +91,20 @@ New Features
   compiled against the old class has to be recompiled. Option
   names, defaults and parsing are otherwise unchanged.
 
+- plc4go ADS: the connection options are read by code generated
+  from ads.options, as in plc4j. The camel-case spellings
+  sourceAmsNetId, sourceAmsPort, targetAmsNetId, targetAmsPort,
+  requestTimeoutMs and loadSymbolAndDataTypeTables, which plc4j
+  never read, still work and are deprecated: each logs a warning
+  naming the declared spelling (source-ams-net-id, ...), and they
+  will be removed in a later release. request-timeout-ms ends at
+  2147483647 ms (about 25 days), as in plc4j; it took up to
+  4294967295 before. When an option's value is refused, the
+  options declared after it are logged as not known on that
+  failing connection, as in every driver whose options are
+  generated; before, every option was read before any was
+  checked.
+
 - plc4go EIP, Logix: the connection options are read by code
   generated from eip.options, as in plc4j. The camel-case
   spellings bigEndian, forceUnconnectedOperation,

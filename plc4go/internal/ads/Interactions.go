@@ -24,7 +24,6 @@ import (
 	"runtime/debug"
 	"time"
 
-	adsModel "github.com/apache/plc4x/plc4go/internal/ads/model"
 	"github.com/apache/plc4x/plc4go/protocols/ads/readwrite/model"
 	"github.com/apache/plc4x/plc4go/spi"
 	"github.com/apache/plc4x/plc4go/spi/errors"
@@ -251,7 +250,7 @@ func (m *Connection) ExecuteAdsDeleteDeviceNotificationRequest(ctx context.Conte
 // default.
 func (m *Connection) requestTimeout() time.Duration {
 	if m.configuration.RequestTimeout <= 0 {
-		return adsModel.DefaultRequestTimeout
+		return DefaultAdsOptions().RequestTimeout
 	}
 	return m.configuration.RequestTimeout
 }

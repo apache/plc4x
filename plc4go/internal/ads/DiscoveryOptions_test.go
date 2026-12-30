@@ -28,7 +28,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/apache/plc4x/plc4go/internal/ads/model"
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
 	"github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/testutils"
@@ -66,7 +65,7 @@ func TestDiscoverer_offersTheDocumentedOptionNames(t *testing.T) {
 		"target-ams-port":   {"851"},
 	}, discovered)
 
-	_, err := model.ParseFromOptions(testutils.ProduceTestingLogger(t), discovered)
+	_, err := ParseFromOptions(testutils.ProduceTestingLogger(t), discovered)
 	assert.NoError(t, err)
 }
 
