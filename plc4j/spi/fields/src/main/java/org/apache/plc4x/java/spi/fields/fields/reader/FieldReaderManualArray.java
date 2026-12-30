@@ -51,10 +51,15 @@ public class FieldReaderManualArray<T> implements FieldCommons {
             result.add(element);
             // The loop ends only when the termination sequence turns up, so a parse supplier that
             // reports the end of the data as a value would spin forever on data that never contains
-            // it. Termination by count is legitimate and consumes nothing, so only give up once
-            // there is also nothing left to read.
+            // it.
             if (readBuffer.getPositionInBits() == positionBefore && readBuffer.getRemainingBits() <= 0) {
                 throw new BufferUnderflowException("ran out of data reading " + getName(options) + " after " + result.size() + " items");
+            }
+            // The termination looks at the data from the current position on (every manual array in
+            // the mspecs ends on a peek), so an element that did not move the position forward would
+            // leave it unanswered forever, also when a parse supplier swallows a read error.
+            if (readBuffer.getPositionInBits() <= positionBefore) {
+                throw FieldReaderArray.noProgress(result.size() - 1, options);
             }
         }
         readBuffer.popContext(newOptions);
@@ -81,10 +86,15 @@ public class FieldReaderManualArray<T> implements FieldCommons {
             result.add(element);
             // The loop ends only when the termination sequence turns up, so a parse supplier that
             // reports the end of the data as a value would spin forever on data that never contains
-            // it. Termination by count is legitimate and consumes nothing, so only give up once
-            // there is also nothing left to read.
+            // it.
             if (readBuffer.getPositionInBits() == positionBefore && readBuffer.getRemainingBits() <= 0) {
                 throw new BufferUnderflowException("ran out of data reading " + getName(options) + " after " + result.size() + " items");
+            }
+            // The termination looks at the data from the current position on (every manual array in
+            // the mspecs ends on a peek), so an element that did not move the position forward would
+            // leave it unanswered forever, also when a parse supplier swallows a read error.
+            if (readBuffer.getPositionInBits() <= positionBefore) {
+                throw FieldReaderArray.noProgress(result.size() - 1, options);
             }
         }
         readBuffer.popContext(newOptions);

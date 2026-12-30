@@ -60,21 +60,29 @@ func (f *FieldReaderArray[T]) ReadFieldCount(ctx context.Context, logicalName st
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
 	itemCount := int(max(0, count))
-	// Cap the initial allocation and grow by append: reading an element consumes
-	// at least one bit, so an oversized forged count fails with a read error long
-	// before the slice can grow anywhere near the claimed size.
+	// Cap the initial allocation and grow by append: an element that consumes at
+	// least one bit makes an oversized forged count fail with a read error long
+	// before the slice can grow anywhere near the claimed size. An element type
+	// that can be empty is bounded by the count alone.
 	var result []T
 	if itemCount > 0 {
 		result = make([]T, 0, min(itemCount, maxInitialArrayCapacity))
 	}
+	progress := newProgressCheck(dataReader)
 	for curItem := range itemCount {
 		// Make some variables available that would be otherwise challenging to forward.
 		ctx := codegen.NewContextCurItem(ctx, curItem)
 		ctx = codegen.NewContextLastItem(ctx, curItem == itemCount-1)
 		ctx = utils.CreateArrayContext(ctx, itemCount, curItem)
+		progress.mark()
 		read, err := dataReader.Read(ctx, "", readerArgs...)
 		if err != nil {
 			return nil, errors.Wrapf(err, "error reading item %d", curItem)
+		}
+		// The count ends this array, so an element may be empty; one that moved the cursor back would
+		// let a forged count re-read the same bytes over and over.
+		if progress.movedBack() {
+			return nil, noProgressError(logicalName, curItem)
 		}
 		result = append(result, read)
 	}
@@ -97,11 +105,18 @@ func (f *FieldReaderArray[T]) ReadFieldLength(ctx context.Context, logicalName s
 	numberOfElements := 0
 	stopPosition := int(startPos) + length
 	f.log.Debug().Int("startPos", startPos).Int("stopPosition", stopPosition).Msg("start reading at pos startPos while < stopPosition")
+	progress := newProgressCheck(dataReader)
 	for int(dataReader.GetPos()) < stopPosition {
 		numberOfElements++
+		progress.mark()
 		read, err := dataReader.Read(ctx, "", readerArgs...)
 		if err != nil {
 			return nil, errors.Wrapf(err, "error reading item %d", dataReader.GetPos())
+		}
+		// Only the position ends this array: an element that did not move it forward would be read
+		// again and again.
+		if !progress.advanced() {
+			return nil, noProgressError(logicalName, len(result))
 		}
 		result = append(result, read)
 	}
@@ -120,10 +135,17 @@ func (f *FieldReaderArray[T]) ReadFieldTerminated(ctx context.Context, logicalNa
 		return nil, errors.Wrapf(err, "error pulling context for %s", logicalName)
 	}
 	var result = make([]T, 0)
+	progress := newProgressCheck(dataReader)
 	for !termination() {
+		progress.mark()
 		read, err := dataReader.Read(ctx, "", readerArgs...)
 		if err != nil {
 			return nil, errors.Wrapf(err, "error reading item")
+		}
+		// The termination looks at the data from the current position on: an element that did not
+		// move it forward would leave the termination unanswered forever.
+		if !progress.advanced() {
+			return nil, noProgressError(logicalName, len(result))
 		}
 		result = append(result, read)
 	}
@@ -132,4 +154,45 @@ func (f *FieldReaderArray[T]) ReadFieldTerminated(ctx context.Context, logicalNa
 	}
 	f.log.Debug().Str("logicalName", logicalName).Msg("done reading field")
 	return result, nil
+}
+
+// progressCheck tells whether reading one array element moved the read position forward. It needs the
+// position in bits, as elements can be smaller than a byte, and only the byte based buffer, which reads
+// the data from the wire, can tell that without side effects (the XML buffer records every GetPos call
+// to replay tokens on Reset). For any other buffer the check is off: it reports progress always.
+type progressCheck struct {
+	posInBits func() uint64
+	before    uint64
+}
+
+func newProgressCheck[T any](dataReader io.DataReader[T]) *progressCheck {
+	return newProgressCheckForBuffer(dataReader.GetReadBuffer())
+}
+
+func newProgressCheckForBuffer(readBuffer utils.ReadBuffer) *progressCheck {
+	if bitPositionAware, ok := readBuffer.(interface{ GetPosInBits() uint64 }); ok {
+		return &progressCheck{posInBits: bitPositionAware.GetPosInBits}
+	}
+	return &progressCheck{}
+}
+
+// mark records the position before an element is read.
+func (p *progressCheck) mark() {
+	if p.posInBits != nil {
+		p.before = p.posInBits()
+	}
+}
+
+// advanced reports whether the position is past the one recorded by mark.
+func (p *progressCheck) advanced() bool {
+	return p.posInBits == nil || p.posInBits() > p.before
+}
+
+// movedBack reports whether the position is before the one recorded by mark.
+func (p *progressCheck) movedBack() bool {
+	return p.posInBits != nil && p.posInBits() < p.before
+}
+
+func noProgressError(logicalName string, item int) error {
+	return errors.Errorf("reading item %d of %s did not advance the read position", item, logicalName)
 }

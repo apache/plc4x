@@ -64,7 +64,13 @@ public class FieldReaderArray<T> implements FieldCommons {
             // Make some variables available that would be otherwise challenging to forward.
             ThreadLocalHelper.curItemThreadLocal.set(curItem);
             ThreadLocalHelper.lastItemThreadLocal.set(curItem == itemCount - 1);
+            int positionBefore = dataReader.getPositionInBits();
             result.add(dataReader.read(listElementOptions(options)));
+            // The count ends this array, so an element may be empty; one that moved the position back
+            // would let a large count read the same data over and over.
+            if (dataReader.getPositionInBits() < positionBefore) {
+                throw noProgress(curItem, options);
+            }
         }
         dataReader.popContext(options);
         LOGGER.debug("done reading field {}", getName(options));
@@ -83,7 +89,13 @@ public class FieldReaderArray<T> implements FieldCommons {
         LOGGER.debug("start reading at pos {} while < {}", startPos, stopPosition);
         while (dataReader.getPositionInBits() < stopPosition) {
             numberOfElements++;
+            int positionBefore = dataReader.getPositionInBits();
             T element = dataReader.read(listElementOptions(options));
+            // Only the position ends this array: an element that did not move it forward would be read
+            // again and again.
+            if (dataReader.getPositionInBits() <= positionBefore) {
+                throw noProgress(result.size(), options);
+            }
             LOGGER.debug("Read element[{}] {}", numberOfElements, element);
             result.add(element);
         }
@@ -99,11 +111,22 @@ public class FieldReaderArray<T> implements FieldCommons {
         dataReader.pushContext(options);
         List<T> result = new ArrayList<>();
         while (!termination.get()) {
+            int positionBefore = dataReader.getPositionInBits();
             result.add(dataReader.read(listElementOptions(options)));
+            // The termination looks at the data from the current position on: an element that did not
+            // move it forward would leave the termination unanswered forever.
+            if (dataReader.getPositionInBits() <= positionBefore) {
+                throw noProgress(result.size() - 1, options);
+            }
         }
         dataReader.popContext(options);
         LOGGER.debug("done reading field {}", getName(options));
         return result;
+    }
+
+    static BufferException noProgress(int item, WithOption... options) {
+        return new BufferException("reading item " + item + " of " + WithOption.extractName(options).orElse("unnamed")
+            + " did not advance the read position");
     }
 
     /**

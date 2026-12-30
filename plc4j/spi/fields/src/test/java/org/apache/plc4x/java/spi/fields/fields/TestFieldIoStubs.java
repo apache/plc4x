@@ -47,6 +47,8 @@ public class TestFieldIoStubs {
         @Override
         public T read(WithOption... options) throws BufferException {
             readCount.incrementAndGet();
+            // Like a real element reader, reading an element moves the position forward.
+            rb.setPositionInBits(rb.getPositionInBits() + 8);
             return supplier.get();
         }
 

@@ -190,7 +190,11 @@ class FieldReaderFactoryTest {
         List<Integer> result = FieldReaderFactory.readManualArrayField(
             readBuffer,
             list -> list.size() >= 2,
-            counter::getAndIncrement
+            // Like a real parse supplier, reading an element moves the position forward.
+            () -> {
+                readBuffer.setPositionInBits(readBuffer.getPositionInBits() + 8);
+                return counter.getAndIncrement();
+            }
         );
 
         assertEquals(List.of(0, 1), result);
@@ -204,7 +208,10 @@ class FieldReaderFactoryTest {
         byte[] result = FieldReaderFactory.readManualByteArrayField(
             readBuffer,
             list -> list.size() >= 3,
-            () -> (byte) counter.getAndIncrement()
+            () -> {
+                readBuffer.setPositionInBits(readBuffer.getPositionInBits() + 8);
+                return (byte) counter.getAndIncrement();
+            }
         );
 
         assertArrayEquals(new byte[]{0, 1, 2}, result);

@@ -146,6 +146,12 @@ func (rb *byteReadBuffer) GetPos() uint32 {
 	return uint32(rb.pos / 8)
 }
 
+// GetPosInBits returns the read position in bits. Unlike GetPos it also moves when less than a byte
+// was read; the array readers use it to see that reading an element moved the position forward.
+func (rb *byteReadBuffer) GetPosInBits() uint64 {
+	return rb.pos
+}
+
 func (rb *byteReadBuffer) Reset(pos uint32) {
 	rb.pos = uint64(pos) * 8
 	rb.bits.ResetTo(rb.pos)
