@@ -81,7 +81,9 @@ func refreshOnce(t *testing.T, s *Subscriber, codec *captureCodec, now time.Time
 // subscriber must re-issue it at lifetime/2, and only then.
 func TestSubscriber_RefreshDueReissuesAtHalfTheLifetime(t *testing.T) {
 	codec := newCaptureCodec(nil)
-	issued := time.Now()
+	// A successful refresh stamps lastIssuedAt with the clock. Issued in the past, so the stamp
+	// is after it even where the clock reads the same for the whole test (Windows ticks ~0.5-16 ms).
+	issued := time.Now().Add(-time.Hour)
 	s, handle := newRefreshSubscriber(t, codec, 600, issued)
 
 	assert.False(t, refreshOnce(t, s, codec, issued.Add(299*time.Second), true), "not due before lifetime/2")
