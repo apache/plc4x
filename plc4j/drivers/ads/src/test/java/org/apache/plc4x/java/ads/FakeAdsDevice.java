@@ -30,6 +30,7 @@ import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,9 +40,9 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A TwinCAT 3 device (with {@link #majorVersion} 2 a TwinCAT 2 one) behind the test transport: it
- * answers the requests of the connect handshake, table uploads, notification subscriptions and
- * writes, and sends notifications when told to. Its symbol and data type tables, versions and
- * hooks can be changed while it runs.
+ * answers the requests of the connect handshake, table uploads, notification subscriptions, reads
+ * and writes (single and sum ones), and sends notifications when told to. Its symbol and data type
+ * tables, versions and hooks can be changed while it runs.
  */
 final class FakeAdsDevice implements AutoCloseable {
 
@@ -156,6 +157,21 @@ final class FakeAdsDevice implements AutoCloseable {
                 }
                 codes.write(values.toByteArray());
                 send(readWriteResponse(request, ReturnCode.OK, codes.toByteArray()));
+            } else if (readWrite.getIndexGroup() == ReservedIndexGroups.ADSIGRP_MULTIPLE_WRITE.getValue()) {
+                // A sum write: the items, then the data of every item; answered with the return
+                // code of every item.
+                writes.incrementAndGet();
+                ByteArrayOutputStream codes = new ByteArrayOutputStream();
+                int position = 0;
+                for (AdsMultiRequestItem item : readWrite.getItems()) {
+                    AdsMultiRequestItemWrite write = (AdsMultiRequestItemWrite) item;
+                    int length = (int) write.getItemWriteLength();
+                    write(write.getItemIndexGroup(), write.getItemIndexOffset(),
+                        Arrays.copyOfRange(readWrite.getData(), position, position + length));
+                    position += length;
+                    codes.write(uint32(0));
+                }
+                send(readWriteResponse(request, ReturnCode.OK, codes.toByteArray()));
             } else {
                 send(readWriteResponse(request, ReturnCode.ADSERR_DEVICE_SYMBOLNOTFOUND, new byte[0]));
             }
@@ -206,10 +222,7 @@ final class FakeAdsDevice implements AutoCloseable {
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId, ReturnCode.OK));
         } else if (request instanceof AdsWriteRequest write) {
             writes.incrementAndGet();
-            if (write.getIndexGroup() == MEMORY_GROUP
-                && write.getIndexOffset() + write.getData().length <= memory.length) {
-                System.arraycopy(write.getData(), 0, memory, (int) write.getIndexOffset(), write.getData().length);
-            }
+            write(write.getIndexGroup(), write.getIndexOffset(), write.getData());
             send(new AdsWriteResponse(request.getSourceAmsNetId(), request.getSourceAmsPort(),
                 request.getTargetAmsNetId(), request.getTargetAmsPort(), ReturnCode.OK, invokeId, ReturnCode.OK));
         }
@@ -222,6 +235,13 @@ final class FakeAdsDevice implements AutoCloseable {
             System.arraycopy(memory, (int) offset, data, 0, (int) length);
         }
         return data;
+    }
+
+    /** Writes data to the given location; outside {@link #memory} it is dropped. */
+    private void write(long group, long offset, byte[] data) {
+        if (group == MEMORY_GROUP && offset + data.length <= memory.length) {
+            System.arraycopy(data, 0, memory, (int) offset, data.length);
+        }
     }
 
     private static AdsReadWriteResponse readWriteResponse(AmsPacket request, ReturnCode result, byte[] data) {

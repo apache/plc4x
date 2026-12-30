@@ -157,6 +157,44 @@ class AdsTwinCat2GlobalsTest {
         }
     }
 
+    /** A range of elements, written on its own (a write) and with another tag (a sum write). */
+    @Test
+    void writesARangeOfElementsOfAGlobal() throws Exception {
+        try (PlcConnection connection = new AdsPlcDriver().getConnection(AdsTableReloadTest.URL);
+             FakeAdsDevice device = new FakeAdsDevice(
+                 (TestTransportInstance) ((AdsTcpConnection) connection).getTransportInstance())) {
+            declareRecordedTables(device);
+            connection.connect();
+
+            PlcWriteResponse single = connection.writeRequestBuilder()
+                .addTagAddress("range", ".CURRENTPASSWORDS[1..2]", "FIRST", "SECOND")
+                .build().execute().get(5, TimeUnit.SECONDS);
+            assertEquals(PlcResponseCode.OK, single.getResponseCode("range"));
+
+            PlcWriteResponse several = connection.writeRequestBuilder()
+                .addTagAddress("range", ".CURRENTPASSWORDS[5..6]", "FIFTH", "SIXTH")
+                .addTagAddress("int", ".ISAYAC", (short) -7)
+                .build().execute().get(5, TimeUnit.SECONDS);
+            assertEquals(PlcResponseCode.OK, several.getResponseCode("range"));
+            assertEquals(PlcResponseCode.OK, several.getResponseCode("int"));
+            assertTrue(device.requests.stream().anyMatch(r -> r instanceof AdsReadWriteRequest rw
+                && rw.getIndexGroup() == ReservedIndexGroups.ADSIGRP_MULTIPLE_WRITE.getValue()));
+
+            List<String> passwords = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                passwords.add(stringAt(device, PASSWORDS + i * PASSWORD_SIZE));
+            }
+            assertEquals(List.of("", "FIRST", "SECOND", "", "", "FIFTH", "SIXTH", ""), passwords);
+            assertEquals(-7, ByteBuffer.wrap(device.memory, 0x3e, 2).order(ByteOrder.LITTLE_ENDIAN).getShort());
+
+            // What was written reads back the same.
+            PlcReadResponse read = connection.readRequestBuilder()
+                .addTagAddress("range", ".CURRENTPASSWORDS[5..6]")
+                .build().execute().get(5, TimeUnit.SECONDS);
+            assertEquals(List.of("FIFTH", "SIXTH"), strings(read.getPlcValue("range").getList()));
+        }
+    }
+
     @Test
     void subscribesToGlobalsByTheirLeadingDot() throws Exception {
         try (PlcConnection connection = new AdsPlcDriver().getConnection(AdsTableReloadTest.URL);
