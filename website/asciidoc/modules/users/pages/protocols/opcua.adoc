@@ -243,6 +243,15 @@ specific parts such as the application URI.
 from the configured file is trusted; a certificate learned over the unauthenticated discovery
 channel is never used as a trust anchor.
 
+On a channel with a security policy other than None the secure channel is opened to one server
+certificate, the one of `server-certificate-file` (which such a channel needs). The certificate in the OpenSecureChannel response, the one in the CreateSession
+response and the one of the selected endpoint have to be that same certificate; another one fails
+the connection, also when the trust store would accept it. When the server's certificate is
+replaced, update `server-certificate-file` too. The driver logs a warning when the certificate
+names neither the host the driver connects to nor the endpoint's host (subject alternative names
+DNS and IP), or not the application URI of the server; such mismatches are common in OT networks
+and do not fail the connection.
+
 WARNING: `tls.verify=false` disables server certificate verification altogether. This makes the
 connection vulnerable to man-in-the-middle attacks and is intended for local testing only.
 

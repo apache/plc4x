@@ -41,6 +41,7 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Cipher;
 import org.apache.plc4x.java.api.authentication.PlcAuthentication;
@@ -55,7 +56,14 @@ import org.apache.plc4x.java.opcua.readwrite.AnonymousIdentityToken;
 import org.apache.plc4x.java.opcua.readwrite.ApplicationDescription;
 import org.apache.plc4x.java.opcua.readwrite.BinaryExtensionObjectWithMask;
 import org.apache.plc4x.java.opcua.readwrite.CreateSessionResponse;
+import org.apache.plc4x.java.opcua.readwrite.BinaryPayload;
+import org.apache.plc4x.java.opcua.readwrite.ChunkType;
 import org.apache.plc4x.java.opcua.readwrite.EndpointDescription;
+import org.apache.plc4x.java.opcua.readwrite.GetEndpointsRequest;
+import org.apache.plc4x.java.opcua.readwrite.GetEndpointsResponse;
+import org.apache.plc4x.java.opcua.readwrite.OpcuaOpenResponse;
+import org.apache.plc4x.java.opcua.readwrite.OpenChannelMessageResponse;
+import org.apache.plc4x.java.opcua.readwrite.SequenceHeader;
 import org.apache.plc4x.java.opcua.readwrite.MessageSecurityMode;
 import org.apache.plc4x.java.opcua.readwrite.NodeId;
 import org.apache.plc4x.java.opcua.readwrite.NodeIdTwoByte;
@@ -70,6 +78,7 @@ import org.apache.plc4x.java.opcua.security.PinnedCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.RejectingCertificateVerifier;
 import org.apache.plc4x.java.opcua.security.SecurityPolicy;
 import org.apache.plc4x.java.spi.config.ConfigurationFactory;
+import org.bouncycastle.asn1.x509.GeneralName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -429,6 +438,8 @@ class SecureChannelServerCertificateTest {
         CertificateVerifier verifier = Mockito.mock(CertificateVerifier.class);
         when(driverContext.getCertificateVerifier()).thenReturn(verifier);
         X509Certificate server = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        // The channel was opened to this certificate, as it is to server-certificate-file.
+        remoteCertificate.set(server);
         SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
             new PlcUsernamePasswordAuthentication("user", "secret"));
 
@@ -437,6 +448,192 @@ class SecureChannelServerCertificateTest {
 
         verify(verifier, Mockito.times(1)).checkCertificateChainTrusted(List.of(server));
         sentActivateSessionRequest();
+    }
+
+    /**
+     * On a protected channel the session belongs to the server the channel was opened to: the
+     * CreateSession response has to carry that same certificate (OPC UA Part 4, CreateSession). A
+     * different one - even one the trust store would accept - is refused before it replaces what a
+     * password is encrypted to.
+     */
+    @Test
+    void refusesASessionCertificateOtherThanTheChannelsOnAProtectedChannel() throws Exception {
+        X509Certificate channelCertificate = protectedChannelTo();
+        CertificateVerifier verifier = Mockito.mock(CertificateVerifier.class);
+        when(driverContext.getCertificateVerifier()).thenReturn(verifier);
+        X509Certificate other = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        PlcRuntimeException thrown = assertThrows(PlcRuntimeException.class, () ->
+            channel.onConnectActivateSessionRequest(createSessionResponse(encoded(other),
+                tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256))));
+
+        assertTrue(thrown.getMessage().contains("not the one the secure channel was opened to"), thrown.getMessage());
+        assertEquals(channelCertificate, remoteCertificate.get(), "the channel keeps its certificate");
+        verify(conversation, never()).encryptPassword(any(), any());
+        assertNothingSent();
+    }
+
+    /** The endpoint the session is for may not name a certificate other than the channel's. */
+    @Test
+    void refusesAnEndpointNamingAnotherCertificateOnAProtectedChannel() throws Exception {
+        X509Certificate channelCertificate = protectedChannelTo();
+        when(driverContext.getCertificateVerifier()).thenReturn(Mockito.mock(CertificateVerifier.class));
+        X509Certificate other = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        PlcRuntimeException thrown = assertThrows(PlcRuntimeException.class, () ->
+            channel.onConnectActivateSessionRequest(createSessionResponse(encoded(channelCertificate), encoded(other),
+                tokenPolicy(UserTokenType.userTokenTypeAnonymous, SecurityPolicy.NONE))));
+
+        assertTrue(thrown.getMessage().contains("the endpoint opc.tcp://localhost:4840"), thrown.getMessage());
+        assertNothingSent();
+    }
+
+    /** An endpoint that names no certificate says nothing either way. */
+    @Test
+    void acceptsAnEndpointNamingNoCertificateOnAProtectedChannel() throws Exception {
+        X509Certificate channelCertificate = protectedChannelTo();
+        when(driverContext.getCertificateVerifier()).thenReturn(Mockito.mock(CertificateVerifier.class));
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(encoded(channelCertificate), NO_CERTIFICATE,
+            tokenPolicy(UserTokenType.userTokenTypeAnonymous, SecurityPolicy.NONE)));
+
+        sentActivateSessionRequest();
+    }
+
+    /** The OpenSecureChannel response names the certificate it was signed with: the channel's. */
+    @Test
+    void acceptsAnOpenResponseFromTheChannelsCertificate() throws Exception {
+        X509Certificate channelCertificate = protectedChannelTo();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        channel.checkOpenResponseCertificate(openResponse(encoded(channelCertificate)));
+    }
+
+    @Test
+    void refusesAnOpenResponseFromAnotherCertificateOnAProtectedChannel() throws Exception {
+        protectedChannelTo();
+        X509Certificate other = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        PlcRuntimeException thrown = assertThrows(PlcRuntimeException.class, () ->
+            channel.checkOpenResponseCertificate(openResponse(encoded(other))));
+
+        assertTrue(thrown.getMessage().contains("open-secure-channel response"), thrown.getMessage());
+    }
+
+    @Test
+    void refusesAnOpenResponseWithoutCertificateOnAProtectedChannel() throws Exception {
+        protectedChannelTo();
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        assertThrows(PlcRuntimeException.class, () -> channel.checkOpenResponseCertificate(openResponse(NO_CERTIFICATE)));
+    }
+
+    /** An unprotected channel has no certificate to compare with, and its response carries none. */
+    @Test
+    void checksNoOpenResponseCertificateOnAnUnprotectedChannel() {
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        channel.checkOpenResponseCertificate(openResponse(NO_CERTIFICATE));
+    }
+
+    /**
+     * Discovery on a protected channel (server-certificate-file set) picks an endpoint; one naming
+     * a certificate other than the channel's is refused there already.
+     */
+    @Test
+    void discoveryRefusesAnEndpointNamingAnotherCertificateOnAProtectedChannel() throws Exception {
+        protectedChannelTo();
+        X509Certificate other = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        when(conversation.submit(any(GetEndpointsRequest.class), eq(GetEndpointsResponse.class)))
+            .thenReturn(CompletableFuture.completedFuture(new GetEndpointsResponse(null,
+                createSessionResponse(encoded(other), tokenPolicy(UserTokenType.userTokenTypeAnonymous,
+                    SecurityPolicy.NONE)).getServerEndpoints())));
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        CompletionException thrown = assertThrows(CompletionException.class,
+            () -> channel.onDiscoverGetEndpointsRequest().join());
+
+        assertInstanceOf(PlcRuntimeException.class, thrown.getCause());
+        assertTrue(thrown.getCause().getMessage().contains("not the one the secure channel was opened to"),
+            thrown.getCause().getMessage());
+    }
+
+    @Test
+    void discoveryAcceptsTheEndpointOfTheChannelsCertificate() throws Exception {
+        X509Certificate channelCertificate = protectedChannelTo();
+        when(conversation.submit(any(GetEndpointsRequest.class), eq(GetEndpointsResponse.class)))
+            .thenReturn(CompletableFuture.completedFuture(new GetEndpointsResponse(null,
+                createSessionResponse(encoded(channelCertificate), tokenPolicy(UserTokenType.userTokenTypeAnonymous,
+                    SecurityPolicy.NONE)).getServerEndpoints())));
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration, null);
+
+        assertEquals("opc.tcp://localhost:4840",
+            channel.onDiscoverGetEndpointsRequest().join().getEndpointUrl().getStringValue());
+    }
+
+    /** Host name and application URI: compared, and only logged (see warnAboutCertificateIdentity). */
+    @Test
+    void findsNoIdentityMismatchForACertificateNamingTheHostAndTheApplicationUri() {
+        X509Certificate certificate = TestCertificateGenerator.generateWithAlternativeNames(2048, "CN=server", 3600,
+            new GeneralName(GeneralName.dNSName, "PLC.example"),
+            new GeneralName(GeneralName.iPAddress, "10.0.0.5"),
+            new GeneralName(GeneralName.uniformResourceIdentifier, "urn:example:server")).getValue();
+
+        assertEquals(List.of(), SecureChannel.certificateIdentityMismatches(certificate,
+            List.of("plc.example"), "urn:example:server"));
+        assertEquals(List.of(), SecureChannel.certificateIdentityMismatches(certificate,
+            List.of("10.0.0.5"), null));
+        assertEquals(List.of(), SecureChannel.certificateIdentityMismatches(certificate,
+            List.of("other.example", "plc.example"), ""));
+    }
+
+    @Test
+    void namesTheHostAndTheApplicationUriACertificateDoesNotName() {
+        X509Certificate certificate = TestCertificateGenerator.generateWithAlternativeNames(2048, "CN=server", 3600,
+            new GeneralName(GeneralName.dNSName, "plc.example"),
+            new GeneralName(GeneralName.uniformResourceIdentifier, "urn:example:server")).getValue();
+
+        List<String> mismatches = SecureChannel.certificateIdentityMismatches(certificate,
+            List.of("10.0.0.5"), "urn:example:other");
+
+        assertEquals(2, mismatches.size(), mismatches.toString());
+        assertTrue(mismatches.get(0).contains("10.0.0.5"), mismatches.get(0));
+        assertTrue(mismatches.get(1).contains("urn:example:other"), mismatches.get(1));
+    }
+
+    @Test
+    void findsAHostMismatchForACertificateWithoutAlternativeNames() throws Exception {
+        X509Certificate certificate = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+
+        assertEquals(2, SecureChannel.certificateIdentityMismatches(certificate, List.of("localhost"),
+            "urn:example:server").size());
+    }
+
+    /**
+     * Turns the channel into one with security policy Basic256Sha256, opened to a new certificate,
+     * which it returns.
+     */
+    private X509Certificate protectedChannelTo() throws Exception {
+        when(conversation.getSecurityPolicy()).thenReturn(SecurityPolicy.Basic256Sha256);
+        CertificateKeyPair keyPair = Mockito.mock(CertificateKeyPair.class);
+        when(keyPair.getEncodedCertificateChain()).thenReturn(new byte[]{1, 2, 3});
+        when(driverContext.getCertificateKeyPair()).thenReturn(keyPair);
+        when(driverContext.getThumbprint()).thenReturn(new PascalByteString(0, new byte[0]));
+        X509Certificate channelCertificate = TestCertificateGenerator.generate(2048, "CN=server", 3600).getValue();
+        remoteCertificate.set(channelCertificate);
+        return channelCertificate;
+    }
+
+    private static OpcuaOpenResponse openResponse(PascalByteString senderCertificate) {
+        return new OpcuaOpenResponse(ChunkType.FINAL,
+            new OpenChannelMessageResponse(1, new PascalString(SecurityPolicy.Basic256Sha256.getSecurityPolicyUri()),
+                senderCertificate, NO_CERTIFICATE),
+            new BinaryPayload(new SequenceHeader(1, 1), new byte[0]));
     }
 
     private UserNameIdentityToken sentUsernameToken() {
@@ -491,10 +688,17 @@ class SecureChannelServerCertificateTest {
      */
     private static CreateSessionResponse createSessionResponse(PascalByteString serverCertificate,
                                                                UserTokenPolicy... userTokenPolicies) {
+        return createSessionResponse(serverCertificate, serverCertificate, userTokenPolicies);
+    }
+
+    /** As above, with an endpoint naming the given certificate, which may differ from the session's. */
+    private static CreateSessionResponse createSessionResponse(PascalByteString serverCertificate,
+                                                               PascalByteString endpointCertificate,
+                                                               UserTokenPolicy... userTokenPolicies) {
         EndpointDescription endpoint = new EndpointDescription(
             new PascalString("opc.tcp://localhost:4840"),
             Mockito.mock(ApplicationDescription.class),
-            serverCertificate,
+            endpointCertificate,
             MessageSecurityMode.messageSecurityModeNone,
             new PascalString(SecurityPolicy.NONE.getSecurityPolicyUri()),
             List.of(userTokenPolicies),

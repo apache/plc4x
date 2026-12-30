@@ -29,6 +29,8 @@ import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Map.Entry;
 import java.util.Set;
@@ -235,6 +237,10 @@ public class SecureChannel {
                 LOGGER.info("Received open channel response {}, parsing it", response.getMessage().getSequenceHeader().getRequestId());
                 return response;
             })
+            .thenApply(response -> {
+                checkOpenResponseCertificate(response);
+                return response;
+            })
             .thenApply(this::onOpenResponse)
             .thenApply(openSecureChannelResponse -> {
                 ChannelSecurityToken securityToken = (ChannelSecurityToken) openSecureChannelResponse.getSecurityToken();
@@ -358,6 +364,11 @@ public class SecureChannel {
             List<X509Certificate> serverChain = getX509CertificateChain(serverCertificate);
             serverCertificateChain = serverChain;
             if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+                // The secure channel was opened to a certificate known before it (OPC UA Part 4,
+                // CreateSession: the client verifies that this is the certificate it used to
+                // create the secure channel). Another one - trusted or not - would replace what
+                // a password is encrypted to and what the channel's renewals are checked against.
+                checkIsChannelCertificate(serverChain.get(0), "the create-session response");
                 // Judged before it is adopted, since this becomes what we encrypt to and check
                 // signatures against. The issuers the server sent with it go into the check too:
                 // without them a chain reaching the anchor through intermediates cannot be
@@ -398,6 +409,11 @@ public class SecureChannel {
                 + ". The server offered:\n  " + advertised
                 + "\nIf the server advertises a different host name than the one you connect to, set"
                 + " 'endpoint-host' (and 'endpoint-port' if it differs) to the name shown above.");
+        }
+
+        if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+            checkEndpointCertificate(selectedEndpoint.getKey());
+            warnAboutCertificateIdentity(conversation.getRemoteCertificate(), selectedEndpoint.getKey());
         }
 
         ActivateSessionRequest activateSessionRequest = createActivateSessionRequest(selectedEndpoint);
@@ -496,8 +512,113 @@ public class SecureChannel {
                 throw new IllegalArgumentException("Could not find endpoint matching client configuration. Tested " + endpointUris + ". "
                     + "Was looking for " + this.endpoint.getStringValue() + " " + this.configuration.getSecurityPolicy().getSecurityPolicyUri() + " " + this.configuration.getMessageSecurity().getMode());
             }
+            if (conversation.getSecurityPolicy() != SecurityPolicy.NONE) {
+                // Discovery ran on a protected channel, opened to a certificate known in advance.
+                checkEndpointCertificate(entry.getKey());
+            }
             return entry.getKey();
         });
+    }
+
+    /**
+     * On a protected channel, the OpenSecureChannel response names the certificate the server
+     * signed it with. It has to be the one the channel was opened to; its signature was checked
+     * against that one already, so a different certificate here means the header and the key
+     * disagree about who answered.
+     */
+    void checkOpenResponseCertificate(OpcuaOpenResponse response) {
+        if (conversation.getSecurityPolicy() == SecurityPolicy.NONE) {
+            return;
+        }
+        if (!(response.getOpenResponse() instanceof OpenChannelMessageResponse header)) {
+            throw new PlcRuntimeException("Unexpected open secure channel response header");
+        }
+        byte[] senderCertificate = header.getSenderCertificate() == null
+            ? null : header.getSenderCertificate().getStringValue();
+        checkIsChannelCertificate(getX509Certificate(senderCertificate), "the open-secure-channel response");
+    }
+
+    /**
+     * The certificate of the endpoint a protected session is for has to be the one the channel was
+     * opened to. An endpoint that names no certificate says nothing either way.
+     */
+    void checkEndpointCertificate(EndpointDescription endpointDescription) {
+        PascalByteString certificate = endpointDescription.getServerCertificate();
+        if (certificate == null || certificate.getStringValue() == null || certificate.getStringValue().length == 0) {
+            return;
+        }
+        checkIsChannelCertificate(getX509Certificate(certificate.getStringValue()),
+            "the endpoint " + endpointDescription.getEndpointUrl().getStringValue());
+    }
+
+    private void checkIsChannelCertificate(X509Certificate certificate, String where) {
+        X509Certificate channelCertificate = conversation.getRemoteCertificate();
+        try {
+            if (channelCertificate == null
+                || !Arrays.equals(channelCertificate.getEncoded(), certificate.getEncoded())) {
+                throw new PlcRuntimeException("The server certificate of " + where + " is not the one the"
+                    + " secure channel was opened to (server-certificate-file). If the server's certificate"
+                    + " was replaced, update server-certificate-file.");
+            }
+        } catch (CertificateEncodingException e) {
+            throw new PlcRuntimeException("Could not compare the server certificate of " + where, e);
+        }
+    }
+
+    /**
+     * The certificate validation steps of OPC UA Part 4 also compare the certificate with the host
+     * that was dialled and with the application URI the server describes itself with. Both are
+     * commonly wrong in the field - a device addressed by IP whose certificate names its host name, a
+     * certificate generated before the application URI was set - and failing such a connection would
+     * turn away servers whose certificate is otherwise trusted, so a mismatch is logged, not refused.
+     */
+    private void warnAboutCertificateIdentity(X509Certificate certificate, EndpointDescription endpointDescription) {
+        String applicationUri = endpointDescription.getServer() == null
+            || endpointDescription.getServer().getApplicationUri() == null
+            ? null : endpointDescription.getServer().getApplicationUri().getStringValue();
+        List<String> hosts = new ArrayList<>();
+        hosts.add(driverContext.getHost());
+        if (configuration.getEndpointHost() != null) {
+            hosts.add(configuration.getEndpointHost());
+        }
+        for (String mismatch : certificateIdentityMismatches(certificate, hosts, applicationUri)) {
+            LOGGER.warn("The OPC UA server certificate {}; it is trusted, so the connection proceeds", mismatch);
+        }
+    }
+
+    /**
+     * What does not match between the certificate and the server it should belong to: none of the
+     * host names, and the application URI, as the subject alternative names carry them.
+     */
+    static List<String> certificateIdentityMismatches(X509Certificate certificate, List<String> hosts,
+                                                      String applicationUri) {
+        List<String> names = new ArrayList<>();
+        List<String> uris = new ArrayList<>();
+        try {
+            Collection<List<?>> alternativeNames = certificate.getSubjectAlternativeNames();
+            if (alternativeNames != null) {
+                for (List<?> alternativeName : alternativeNames) {
+                    int type = (Integer) alternativeName.get(0);
+                    String value = String.valueOf(alternativeName.get(1));
+                    if (type == 2 || type == 7) { // dNSName, iPAddress
+                        names.add(value.toLowerCase(Locale.ROOT));
+                    } else if (type == 6) { // uniformResourceIdentifier
+                        uris.add(value);
+                    }
+                }
+            }
+        } catch (CertificateException e) {
+            return List.of("has subject alternative names that cannot be read (" + e.getMessage() + ")");
+        }
+        List<String> mismatches = new ArrayList<>();
+        List<String> dialled = hosts.stream().filter(host -> host != null && !host.isEmpty()).toList();
+        if (!dialled.isEmpty() && dialled.stream().noneMatch(host -> names.contains(host.toLowerCase(Locale.ROOT)))) {
+            mismatches.add("names the hosts " + names + ", not " + String.join(" or ", dialled));
+        }
+        if (applicationUri != null && !applicationUri.isEmpty() && !uris.contains(applicationUri)) {
+            mismatches.add("names the application URIs " + uris + ", not the server's " + applicationUri);
+        }
+        return mismatches;
     }
 
     private OpenSecureChannelResponse onOpenResponse(OpcuaOpenResponse opcuaOpenResponse) {

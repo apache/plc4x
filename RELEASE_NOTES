@@ -72,6 +72,15 @@ Bug Fixes
   such an array in an optional field still leaves the field
   absent. In plc4j a length above the int range is no longer
   narrowed to int before use.
+- plc4j OPC UA: on a channel with a security policy other than
+  None, the certificates of the OpenSecureChannel and CreateSession
+  responses and of the selected endpoint have to be the one the
+  channel was opened to (server-certificate-file); another one,
+  also a trusted one, fails the connection. When a server's
+  certificate is replaced, server-certificate-file has to be
+  updated. A certificate that names neither the host connected to
+  nor the server's application URI is logged as a warning.
+
 - plc4go OPC UA: the server certificate is verified, with the
   option names of plc4j: tls.trust-store (PEM or DER certificates,
   a file or a directory; tls.trust-store-type pem or der; PKCS#12
