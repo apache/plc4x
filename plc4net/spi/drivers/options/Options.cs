@@ -136,7 +136,9 @@ namespace org.apache.plc4net.spi.drivers.options
         {
             if (Decimal.IsMatch(value)
                 && double.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture, out var parsed))
+                    CultureInfo.InvariantCulture, out var parsed)
+                // Too large for a double: Go's strconv.ParseFloat refuses it, .NET would give infinity.
+                && double.IsFinite(parsed))
             {
                 return parsed;
             }

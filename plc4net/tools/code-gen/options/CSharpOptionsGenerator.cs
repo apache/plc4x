@@ -42,7 +42,10 @@ namespace org.apache.plc4net.tools.codegen.options
         {
             "Parse", "Declarations", "Transports", "DefaultTransport", "DefaultPorts", "ToString", "Equals",
             "GetHashCode", "GetType", "EqualityContract", "PrintMembers", "Deconstruct", "Clone", "MemberwiseClone",
-            "Finalize"
+            "Finalize",
+            // Types the generated code names without a namespace: a property of that name would hide them.
+            "ArgumentNullException", "TimeSpan", "PlcConnectionException", "OptionReader", "OptionParsers",
+            "OptionDeclaration", "TransportDeclaration"
         };
 
         private readonly OptionsSpec _spec;
@@ -92,13 +95,27 @@ namespace org.apache.plc4net.tools.codegen.options
             {
                 problems.Add($"'{Language}' is not in its 'languages', so nothing in it says how {Language} behaves");
             }
+            var enumTypes = Enums().SelectMany(entry => new[] { entry.Name, entry.Name + "Names" }).ToHashSet();
+            var typeNames = new Dictionary<string, string>();
+            foreach (var name in enumTypes.Append(SpecificationClassName))
+            {
+                typeNames[name] = "an enum or the specification class";
+            }
             foreach (var driver in _spec.DriversIn(Language))
             {
                 var className = driver.CamelName + "Options";
+                if (typeNames.TryGetValue(className, out var owner))
+                {
+                    problems.Add($"driver '{driver.Code}' would get the class name '{className}', which {owner} already has");
+                }
+                typeNames[className] = $"driver '{driver.Code}'";
                 foreach (var option in driver.OptionsIn(Language))
                 {
                     var property = option.UpperIdentifier;
-                    if (ReservedMembers.Contains(property) || property == className)
+                    // A property may share the name of its own enum type (C# resolves that), not of another type.
+                    var ownEnum = option.Type == OptionType.Enum && (property == option.EnumName);
+                    if (ReservedMembers.Contains(property) || property == className
+                        || (enumTypes.Contains(property) && !ownEnum))
                     {
                         problems.Add($"option '{option.Name}' of '{driver.Code}' would get the name '{property}', "
                             + "which the generated C# record already uses");
@@ -262,7 +279,7 @@ namespace org.apache.plc4net.tools.codegen.options
             // Declarations
             code.Append("        /// <summary>The options the specification declares for ").Append(driver.Code)
                 .Append(", including those plc4net does not read.</summary>\n")
-                .Append("        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new[]\n        {\n");
+                .Append("        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]\n        {\n");
             foreach (var option in driver.Options)
             {
                 code.Append("            new OptionDeclaration(").Append(Quote(option.Name)).Append(", ")
@@ -292,7 +309,7 @@ namespace org.apache.plc4net.tools.codegen.options
             // Transports
             code.Append("        /// <summary>The transports the specification declares for ").Append(driver.Code)
                 .Append(", including those plc4net does not have.</summary>\n")
-                .Append("        public static readonly IReadOnlyList<TransportDeclaration> Transports = new[]\n        {\n");
+                .Append("        public static readonly IReadOnlyList<TransportDeclaration> Transports = new TransportDeclaration[]\n        {\n");
             foreach (var transport in driver.Transports)
             {
                 code.Append("            new TransportDeclaration(").Append(Quote(transport.Code));
@@ -430,6 +447,8 @@ namespace org.apache.plc4net.tools.codegen.options
                     '\n' => "\\n",
                     '\r' => "\\r",
                     '\t' => "\\t",
+                    // Line breaks to C#, though not control characters.
+                    '\u2028' or '\u2029' => "\\u" + ((int)character).ToString("x4", CultureInfo.InvariantCulture),
                     _ when char.IsControl(character) => "\\u" + ((int)character).ToString("x4", CultureInfo.InvariantCulture),
                     _ => character.ToString()
                 });
@@ -437,8 +456,10 @@ namespace org.apache.plc4net.tools.codegen.options
             return quoted.Append('"').ToString();
         }
 
+        // A doc comment ends at any C# line break, so those are written as character references.
         private static string Xml(string text) =>
-            text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+            text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+                .Replace("\u0085", "&#x85;").Replace("\u2028", "&#x2028;").Replace("\u2029", "&#x2029;");
 
         private const string LicenseHeader =
             "//\n" +

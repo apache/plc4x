@@ -181,7 +181,7 @@ namespace org.apache.plc4net.drivers.modbus
             $"ModbusTcpOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite} }}";
 
         /// <summary>The options the specification declares for modbus-tcp, including those plc4net does not read.</summary>
-        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new[]
+        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "5000"),
             new OptionDeclaration("default-unit-identifier", "int", Default: "1"),
@@ -193,7 +193,7 @@ namespace org.apache.plc4net.drivers.modbus
         };
 
         /// <summary>The transports the specification declares for modbus-tcp, including those plc4net does not have.</summary>
-        public static readonly IReadOnlyList<TransportDeclaration> Transports = new[]
+        public static readonly IReadOnlyList<TransportDeclaration> Transports = new TransportDeclaration[]
         {
             new TransportDeclaration("tcp", Port: 502),
             new TransportDeclaration("tls", Port: 802),
@@ -316,7 +316,7 @@ namespace org.apache.plc4net.drivers.modbus
             $"ModbusRtuOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite} }}";
 
         /// <summary>The options the specification declares for modbus-rtu, including those plc4net does not read.</summary>
-        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new[]
+        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "5000"),
             new OptionDeclaration("default-unit-identifier", "int", Default: "1"),
@@ -328,7 +328,7 @@ namespace org.apache.plc4net.drivers.modbus
         };
 
         /// <summary>The transports the specification declares for modbus-rtu, including those plc4net does not have.</summary>
-        public static readonly IReadOnlyList<TransportDeclaration> Transports = new[]
+        public static readonly IReadOnlyList<TransportDeclaration> Transports = new TransportDeclaration[]
         {
             new TransportDeclaration("serial"),
             new TransportDeclaration("tcp", Port: 502),
@@ -452,7 +452,7 @@ namespace org.apache.plc4net.drivers.modbus
             $"ModbusAsciiOptions {{ RequestTimeout = {RequestTimeout}, DefaultUnitIdentifier = {DefaultUnitIdentifier}, PingAddress = {PingAddress}, DefaultPayloadByteOrder = {DefaultPayloadByteOrder}, MaxCoilsPerRequest = {MaxCoilsPerRequest}, MaxRegistersPerRequest = {MaxRegistersPerRequest}, SingleCoilWrite = {SingleCoilWrite} }}";
 
         /// <summary>The options the specification declares for modbus-ascii, including those plc4net does not read.</summary>
-        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new[]
+        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "5000"),
             new OptionDeclaration("default-unit-identifier", "int", Default: "1"),
@@ -464,7 +464,7 @@ namespace org.apache.plc4net.drivers.modbus
         };
 
         /// <summary>The transports the specification declares for modbus-ascii, including those plc4net does not have.</summary>
-        public static readonly IReadOnlyList<TransportDeclaration> Transports = new[]
+        public static readonly IReadOnlyList<TransportDeclaration> Transports = new TransportDeclaration[]
         {
             new TransportDeclaration("serial"),
             new TransportDeclaration("tcp", Port: 502),

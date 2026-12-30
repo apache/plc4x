@@ -207,6 +207,20 @@ namespace org.apache.plc4net.test.codegen
             Assert.Contains(expectedMessage, exception.Message);
         }
 
+        // Java's isBlank counts only Character.isWhitespace as blank, so a non-breaking space is a reason; a tab is not.
+        [Fact]
+        public void A_reason_is_blank_as_java_counts_blank()
+        {
+            var spec = _sut.Parse("[languages plc4j plc4go]\n[options demo\n"
+                + "    [option 'a' int doc 'A.' [not-in plc4go reason '\u00A0']]\n]\n", "nbsp.options");
+            Assert.Equal("\u00A0", spec.Drivers[0].Options[0].NotInReason("plc4go"));
+
+            var exception = Assert.Throws<OptionsSpecException>(() => _sut.Parse(
+                "[languages plc4j plc4go]\n[options demo\n    [option 'a' int doc 'A.' [not-in plc4go reason '\t']]\n]\n",
+                "tab.options"));
+            Assert.Contains("every deviation says why", exception.Message);
+        }
+
         [Fact]
         public void A_driver_can_be_missing_from_a_language()
         {

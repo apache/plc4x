@@ -36,6 +36,9 @@ namespace org.apache.plc4net.test.codegen
     /// </summary>
     public class GeneratedOptionsTests
     {
+        // Too large for a double: Go refuses it, .NET would read infinity.
+        private const string Zeros400 = "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
         private static TestDeviceOptions Parse(string parameters) =>
             TestDeviceOptions.Parse(new OptionReader(Parameters(parameters)));
 
@@ -102,6 +105,7 @@ namespace org.apache.plc4net.test.codegen
         [InlineData("counter=9223372036854775808", "counter must be a whole number from -9223372036854775808 to 9223372036854775807. Was 9223372036854775808")]
         [InlineData("scale=1e3", "scale must be a decimal number. Was 1e3")]
         [InlineData("scale=NaN", "scale must be a decimal number. Was NaN")]
+        [InlineData("scale=1" + Zeros400, "scale must be a decimal number. Was 1" + Zeros400)]
         [InlineData("enabled=yes", "enabled must be true or false. Was yes")]
         [InlineData("enabled=1", "enabled must be true or false. Was 1")]
         [InlineData("level=mid", "level must be one of low, high. Was mid")]
@@ -221,6 +225,8 @@ namespace org.apache.plc4net.test.codegen
         [InlineData("parse", "Parse")]
         [InlineData("declarations", "Declarations")]
         [InlineData("demo-options", "DemoOptions")]
+        [InlineData("option-parsers", "OptionParsers")]
+        [InlineData("time-span", "TimeSpan")]
         public void An_option_named_like_a_member_of_the_record_is_refused(string option, string name)
         {
             var spec = new OptionsParser().Parse(
@@ -230,6 +236,83 @@ namespace org.apache.plc4net.test.codegen
                 () => new CSharpOptionsGenerator(spec, "demo").Generate());
 
             Assert.Contains($"would get the name '{name}'", exception.Message);
+        }
+
+        [Fact]
+        public void An_option_named_like_another_options_enum_is_refused()
+        {
+            var spec = new OptionsParser().Parse(
+                "[languages plc4net]\n[options demo\n    [option 'mode' enum Level values 'A' doc 'A.']\n"
+                + "    [option 'level' int doc 'A.']\n]\n", "demo.options");
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => new CSharpOptionsGenerator(spec, "demo").Generate());
+
+            Assert.Contains("would get the name 'Level'", exception.Message);
+        }
+
+        [Fact]
+        public void Two_drivers_with_one_csharp_class_name_are_refused()
+        {
+            var spec = new OptionsParser().Parse(
+                "[languages plc4net]\n[options x-1\n    [option 'a' int doc 'A.']\n]\n"
+                + "[options x1\n    [option 'a' int doc 'A.']\n]\n", "demo.options");
+
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => new CSharpOptionsGenerator(spec, "demo").Generate());
+
+            Assert.Contains("driver 'x1' would get the class name 'X1Options', which driver 'x-1' already has",
+                exception.Message);
+        }
+
+        // An untyped "new[] { }" does not compile; a driver without transports is valid (they are not inherited).
+        [Fact]
+        public void A_driver_without_transports_gets_a_typed_empty_array()
+        {
+            var spec = new OptionsParser().Parse(
+                "[languages plc4net]\n[options demo\n    [option 'a' int doc 'A.']\n]\n", "demo.options");
+
+            var code = new CSharpOptionsGenerator(spec, "demo").Generate();
+
+            Assert.Contains("Transports = new TransportDeclaration[]\n        {\n        };", code);
+            Assert.Contains("Declarations = new OptionDeclaration[]", code);
+        }
+
+        // Both are line breaks to C#: raw in a string or a doc comment they end it.
+        [Fact]
+        public void Unicode_line_separators_are_escaped()
+        {
+            var spec = new OptionsParser().Parse(
+                "[languages plc4net]\n[options demo\n    [option 'a' string default 'x\u2028y' doc 'A\u2029B.']\n]\n",
+                "demo.options");
+
+            var code = new CSharpOptionsGenerator(spec, "demo").Generate();
+
+            Assert.Contains("\"x\\u2028y\"", code);
+            Assert.Contains("A&#x2029;B.", code);
+            Assert.DoesNotContain("\u2028", code);
+            Assert.DoesNotContain("\u2029", code);
+        }
+
+        [Fact]
+        public void Plc4net_values_and_default_of_its_own_are_generated()
+        {
+            var spec = new OptionsParser().Parse(
+                "[languages plc4j plc4net]\n[options demo\n"
+                + "    [option 'mode' enum Mode values 'FAST' 'SAFE' default 'SAFE' doc 'A.'\n"
+                + "        [in plc4net values 'FAST' 'SAFE' 'DEBUG' default 'FAST' reason 'it debugs']]\n"
+                + "    [option 'retries' int range '0..10' default '3' doc 'B.'\n"
+                + "        [in plc4net default '5' reason 'it retries more']]\n]\n", "demo.options");
+
+            var code = new CSharpOptionsGenerator(spec, "demo").Generate();
+
+            Assert.Contains("public enum Mode\n    {\n        /// <summary><c>FAST</c></summary>\n        Fast,", code);
+            Assert.Contains("Debug,", code);
+            Assert.Contains("public Mode Mode { get; init; } = Mode.Fast;", code);
+            Assert.Contains("public byte Retries { get; init; } = 5;", code);
+            Assert.Contains("new OptionDeclaration(\"mode\", \"enum\", Default: \"FAST\")", code);
+            Assert.Contains("new OptionDeclaration(\"retries\", \"int\", Default: \"5\")", code);
+            Assert.Contains("/// plc4net: it debugs", code);
         }
 
         [Fact]

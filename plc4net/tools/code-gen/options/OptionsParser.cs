@@ -284,7 +284,7 @@ namespace org.apache.plc4net.tools.codegen.options
             }
 
             // Java's Character.isWhitespace, which the Java tokenizer uses: no non-breaking spaces.
-            private static bool IsJavaWhitespace(char character) =>
+            internal static bool IsJavaWhitespace(char character) =>
                 character is '\t' or '\n' or '\u000B' or '\f' or '\r' or >= '\u001C' and <= '\u001F'
                 || (character is not ('\u00A0' or '\u2007' or '\u202F')
                     && CharUnicodeInfo.GetUnicodeCategory(character) is UnicodeCategory.SpaceSeparator
@@ -955,7 +955,7 @@ namespace org.apache.plc4net.tools.codegen.options
                             Problem(language, "'" + language.Text + "' is named twice in '" + raw.Kind.Text + "'");
                         }
                     }
-                    if (string.IsNullOrWhiteSpace(raw.Reason.Text))
+                    if (raw.Reason.Text.All(Tokenizer.IsJavaWhitespace)) // Java's isBlank
                     {
                         Problem(raw.Reason, "every deviation says why: the reason is shown to users");
                     }

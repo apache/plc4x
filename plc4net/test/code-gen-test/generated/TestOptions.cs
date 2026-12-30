@@ -258,7 +258,7 @@ namespace org.apache.plc4net.test.codegen.options
             $"TestDeviceOptions {{ RequestTimeout = {RequestTimeout}, Unit = {Unit}, Offset = {Offset}, Counter = {Counter}, Scale = {Scale}, Limit = {Limit}, Enabled = {Enabled}, Name = {Name}, Password = <redacted>, Host = {Host}, KeyFile = {KeyFile}, Level = {Level}, Mode = {Mode}, Retries = {Retries}, Legacy = {Legacy} }}";
 
         /// <summary>The options the specification declares for test-device, including those plc4net does not read.</summary>
-        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new[]
+        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "2000"),
             new OptionDeclaration("unit", "int", Default: "1"),
@@ -280,7 +280,7 @@ namespace org.apache.plc4net.test.codegen.options
         };
 
         /// <summary>The transports the specification declares for test-device, including those plc4net does not have.</summary>
-        public static readonly IReadOnlyList<TransportDeclaration> Transports = new[]
+        public static readonly IReadOnlyList<TransportDeclaration> Transports = new TransportDeclaration[]
         {
             new TransportDeclaration("tcp", Port: 1234),
             new TransportDeclaration("udp", Port: 1235),
@@ -497,7 +497,7 @@ namespace org.apache.plc4net.test.codegen.options
             $"TestSerialOptions {{ RequestTimeout = {RequestTimeout}, Unit = {Unit}, Offset = {Offset}, Counter = {Counter}, Scale = {Scale}, Limit = {Limit}, Enabled = {Enabled}, Name = {Name}, Password = <redacted>, Host = {Host}, KeyFile = {KeyFile}, Level = {Level}, Mode = {Mode}, Retries = {Retries}, Legacy = {Legacy}, BaudRate = {BaudRate} }}";
 
         /// <summary>The options the specification declares for test-serial, including those plc4net does not read.</summary>
-        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new[]
+        public static readonly IReadOnlyList<OptionDeclaration> Declarations = new OptionDeclaration[]
         {
             new OptionDeclaration("request-timeout-ms", "duration", Default: "2000"),
             new OptionDeclaration("unit", "int", Default: "1"),
@@ -520,7 +520,7 @@ namespace org.apache.plc4net.test.codegen.options
         };
 
         /// <summary>The transports the specification declares for test-serial, including those plc4net does not have.</summary>
-        public static readonly IReadOnlyList<TransportDeclaration> Transports = new[]
+        public static readonly IReadOnlyList<TransportDeclaration> Transports = new TransportDeclaration[]
         {
             new TransportDeclaration("serial"),
             new TransportDeclaration("udp", Port: 1235),
