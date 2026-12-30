@@ -784,6 +784,20 @@
                   </options>
                 </configuration>
               </execution>
+              <!-- The connection options, from protocols/knxnetip/.../knxnetip.options -->
+              <execution>
+                <id>generate-driver-knxnetip-options</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>knxnetip</protocolName>
+                  <languageName>go</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>${project.basedir}/internal/knxnetip</outputDir>
+                </configuration>
+              </execution>
               <execution>
                 <id>generate-driver-modbus</id>
                 <phase>generate-sources</phase>

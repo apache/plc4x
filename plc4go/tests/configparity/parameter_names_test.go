@@ -73,6 +73,7 @@ import (
 	"github.com/apache/plc4x/plc4go/internal/eip"
 	"github.com/apache/plc4x/plc4go/internal/firmata"
 	"github.com/apache/plc4x/plc4go/internal/iec608705104"
+	"github.com/apache/plc4x/plc4go/internal/knxnetip"
 	"github.com/apache/plc4x/plc4go/internal/modbus"
 	"github.com/apache/plc4x/plc4go/internal/opcua"
 	"github.com/apache/plc4x/plc4go/internal/s7"
@@ -172,6 +173,13 @@ var comparedDrivers = map[string]comparedDriver{
 		parse:       wrap(iec608705104.ParseFromOptions),
 		notReadHere: map[string]string{},
 	},
+	"knxnetip": {
+		parse: wrap(knxnetip.ParseFromOptions),
+		notReadHere: map[string]string{
+			"knxproj-file-path": "plc4go cannot read ETS project files",
+			"knxproj-password":  "plc4go cannot read ETS project files",
+		},
+	},
 	"modbus": {
 		parse:       wrap(modbus.ParseFromOptions),
 		notReadHere: map[string]string{},
@@ -230,7 +238,6 @@ var comparedDrivers = map[string]comparedDriver{
 // reason. Being listed here says the comparison cannot be made - not that the two agree - so the
 // reasons say which of the two it is.
 var notCompared = map[string]string{
-	"knxnetip":      "plc4go's knxnetip driver has no connection-option parsing at all, so it reads none of the five options plc4j declares",
 	"can":           "no plc4go driver",
 	"canopen":       "no plc4go driver",
 	"ctrlx":         "no plc4go driver",
@@ -558,6 +565,11 @@ var specifiedDrivers = map[string]specifiedDriver{
 			eip.LogixOptionsDeclarations,
 		},
 		goDir: "../../internal/eip",
+	},
+	"knxnetip": {
+		parse:        wrap(knxnetip.ParseFromOptions),
+		declarations: [][]spiOptions.Declaration{knxnetip.KnxnetIpOptionsDeclarations},
+		goDir:        "../../internal/knxnetip",
 	},
 	"modbus": {
 		parse: modbusParse,

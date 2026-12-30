@@ -50,17 +50,22 @@ type Configuration struct {
 
 // DefaultConfiguration is a connection without any options set.
 func DefaultConfiguration() Configuration {
-	return Configuration{
-		groupAddressNumLevels: 3,
-		connectionType:        driverModel.KnxLayer_TUNNEL_LINK_LAYER,
-		requestTimeout:        defaultRequestTimeout,
+	configuration, err := parseConfiguration(spiOptions.NewOptionReader(zerolog.Nop(), nil), nil)
+	if err != nil {
+		// The defaults come from knxnetip.options, and TestParseFromOptions_defaults holds them to being valid.
+		panic(err)
 	}
+	return configuration
 }
 
 // ParseFromOptions reads the connection options out of a parsed connection string. A value an option
 // does not take is refused, and an option nothing reads is reported.
+//
+// What the options are called, their types, ranges and defaults is declared in knxnetip.options and read
+// by the generated ParseKnxnetIpOptions (knxnetip_options.go). What is left here is what the
+// specification cannot say: the TUNNEL_ spelling of connection-type, and buildingKey.
 func ParseFromOptions(localLog zerolog.Logger, options map[string][]string) (Configuration, error) {
-	reader := spiOptions.NewOptionReader(localLog, options)
+	reader := spiOptions.NewOptionReader(localLog, withLegacyConnectionType(localLog, options))
 	// Deferred, so no return path can skip it.
 	defer reader.ReportUnknown("knxnet-ip")
 	return parseConfiguration(reader, options)
@@ -70,51 +75,67 @@ func ParseFromOptions(localLog zerolog.Logger, options map[string][]string) (Con
 // The driver refuses such options before it makes a connection (ParseFromOptions in GetConnection),
 // so the defaults only stand in for a Connection that was made without the driver.
 func configurationOf(options map[string][]string) Configuration {
-	configuration, err := parseConfiguration(spiOptions.NewOptionReader(zerolog.Nop(), options), options)
+	reader := spiOptions.NewOptionReader(zerolog.Nop(), withLegacyConnectionType(zerolog.Nop(), options))
+	configuration, err := parseConfiguration(reader, options)
 	if err != nil {
 		return DefaultConfiguration()
 	}
 	return configuration
 }
 
+// withLegacyConnectionType is the options with a connection-type written as this driver also took it,
+// the layer's own name (TUNNEL_RAW) or with spaces around it, rewritten to the declared value (RAW).
+// plc4j never took these spellings, and the options specification has no aliases, so they are kept
+// here: a connection string that uses one still means what it meant, with a warning that names the
+// declared spelling. The caller's map is left as it is.
+func withLegacyConnectionType(localLog zerolog.Logger, options map[string][]string) map[string][]string {
+	values := options["connection-type"]
+	if len(values) == 0 {
+		return options
+	}
+	declared := strings.TrimSpace(values[0])
+	if len(declared) > len("TUNNEL_") && strings.EqualFold(declared[:len("TUNNEL_")], "TUNNEL_") {
+		declared = declared[len("TUNNEL_"):]
+	}
+	if declared == values[0] {
+		return options
+	}
+	localLog.Warn().Str("option", "connection-type").Str("value", values[0]).Str("use", declared).
+		Msg("This spelling of the value is deprecated and will be removed; plc4j does not read it")
+	result := make(map[string][]string, len(options))
+	for key, value := range options {
+		result[key] = value
+	}
+	result["connection-type"] = append([]string{declared}, values[1:]...)
+	return result
+}
+
 func parseConfiguration(reader *spiOptions.OptionReader, options map[string][]string) (Configuration, error) {
 	// traceEnabled is read where the connection is made, as in every driver.
 	reader.Ignore("traceEnabled")
-	configuration := DefaultConfiguration()
-	if value := reader.Get("group-address-num-levels"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("group-address-num-levels", value, 1, 3)
-		if err != nil {
-			return Configuration{}, err
-		}
-		configuration.groupAddressNumLevels = uint8(parsed)
+	parsed, err := ParseKnxnetIpOptions(reader)
+	if err != nil {
+		return Configuration{}, err
 	}
-	if value := reader.Get("connection-type"); value != "" {
-		switch strings.ToUpper(strings.TrimSpace(value)) {
-		case "LINK_LAYER", "TUNNEL_LINK_LAYER":
-			configuration.connectionType = driverModel.KnxLayer_TUNNEL_LINK_LAYER
-		case "RAW", "TUNNEL_RAW":
-			configuration.connectionType = driverModel.KnxLayer_TUNNEL_RAW
-		case "BUSMONITOR", "TUNNEL_BUSMONITOR":
-			configuration.connectionType = driverModel.KnxLayer_TUNNEL_BUSMONITOR
-		default:
-			return Configuration{}, errors.Errorf("connection-type must be one of LINK_LAYER, RAW, BUSMONITOR. Was %s", value)
-		}
+	configuration := Configuration{
+		groupAddressNumLevels: parsed.GroupAddressNumLevels,
+		requestTimeout:        parsed.RequestTimeout,
+		natMode:               parsed.NatMode,
 	}
-	if value := reader.Get("request-timeout-ms"); value != "" {
-		parsed, err := spiOptions.ParseUnsigned("request-timeout-ms", value, 1, 4294967295)
-		if err != nil {
-			return Configuration{}, err
-		}
-		configuration.requestTimeout = time.Duration(parsed) * time.Millisecond
+	switch parsed.ConnectionType {
+	case "LINK_LAYER":
+		configuration.connectionType = driverModel.KnxLayer_TUNNEL_LINK_LAYER
+	case "RAW":
+		configuration.connectionType = driverModel.KnxLayer_TUNNEL_RAW
+	case "BUSMONITOR":
+		configuration.connectionType = driverModel.KnxLayer_TUNNEL_BUSMONITOR
+	default:
+		// Unreachable as long as knxnetip.options and this switch agree, which
+		// TestEveryDeclaredConnectionTypeIsKnown checks.
+		return Configuration{}, errors.Errorf("connection-type %s has no tunnel layer", parsed.ConnectionType)
 	}
-	if value := reader.Get("nat-mode"); value != "" {
-		parsed, err := spiOptions.ParseBoolean("nat-mode", value)
-		if err != nil {
-			return Configuration{}, err
-		}
-		configuration.natMode = parsed
-	}
-	// buildingKey is a spelling only this driver has; see the options specification page.
+	// buildingKey is a spelling only this driver has, which the options specification cannot declare
+	// (its names are lower case, words separated by '-'); it is read here until it is renamed.
 	reader.Ignore("buildingKey")
 	if values := options["buildingKey"]; len(values) > 0 {
 		buildingKey, err := hex.DecodeString(values[0])

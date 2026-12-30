@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	driverModel "github.com/apache/plc4x/plc4go/protocols/knxnetip/readwrite/model"
+	spiOptions "github.com/apache/plc4x/plc4go/spi/options"
 	"github.com/apache/plc4x/plc4go/spi/transports"
 	"github.com/apache/plc4x/plc4go/spi/transports/udp"
 )
@@ -109,4 +110,50 @@ func TestDriver_GetConnection_refusesABadOption(t *testing.T) {
 		map[string][]string{"request-timeout-ms": {"soon"}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "request-timeout-ms")
+}
+
+// Every value knxnet-ip.options declares for connection-type has a tunnel layer, so the generated parse
+// never hands parseConfiguration one it cannot map.
+func TestEveryDeclaredConnectionTypeIsKnown(t *testing.T) {
+	for _, value := range []string{"LINK_LAYER", "RAW", "BUSMONITOR"} {
+		_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"connection-type": {value}})
+		assert.NoError(t, err, value)
+	}
+	_, err := ParseKnxnetIpOptions(spiOptions.NewOptionReader(zerolog.Nop(), map[string][]string{"connection-type": {"TUNNEL_RAW"}}))
+	assert.Error(t, err, "the specification declares exactly the three values")
+}
+
+// The layer's own name and spaces around the value were accepted before the options were generated;
+// they still are, with a warning that names the declared value.
+func TestParseFromOptions_legacyConnectionTypeSpelling(t *testing.T) {
+	for value, want := range map[string]driverModel.KnxLayer{
+		"TUNNEL_RAW":        driverModel.KnxLayer_TUNNEL_RAW,
+		"tunnel_busmonitor": driverModel.KnxLayer_TUNNEL_BUSMONITOR,
+		" LINK_LAYER ":      driverModel.KnxLayer_TUNNEL_LINK_LAYER,
+	} {
+		t.Run(value, func(t *testing.T) {
+			var logged bytes.Buffer
+			options := map[string][]string{"connection-type": {value}}
+			configuration, err := ParseFromOptions(zerolog.New(&logged), options)
+			require.NoError(t, err)
+			assert.Equal(t, want, configuration.connectionType)
+			assert.Contains(t, logged.String(), "deprecated")
+			assert.Equal(t, []string{value}, options["connection-type"], "the caller's map is left as it is")
+		})
+	}
+}
+
+// request-timeout-ms is an int in the specification, as in plc4j: up to 2^31-1 ms.
+func TestParseFromOptions_requestTimeoutEndsAtTheLargestInt(t *testing.T) {
+	_, err := ParseFromOptions(zerolog.Nop(), map[string][]string{"request-timeout-ms": {"2147483647"}})
+	require.NoError(t, err)
+	_, err = ParseFromOptions(zerolog.Nop(), map[string][]string{"request-timeout-ms": {"2147483648"}})
+	require.Error(t, err)
+}
+
+// The driver takes its default transport and port from knxnetip.options.
+func TestDriver_defaultTransportAndPort(t *testing.T) {
+	assert.Equal(t, "udp", KnxnetIpDefaultTransport)
+	assert.Equal(t, map[string][]string{"defaultUdpPort": {"3671"}}, KnxnetIpDefaultPortOptions())
+	assert.Equal(t, KnxnetIpDefaultTransport, NewDriver().GetDefaultTransport())
 }
