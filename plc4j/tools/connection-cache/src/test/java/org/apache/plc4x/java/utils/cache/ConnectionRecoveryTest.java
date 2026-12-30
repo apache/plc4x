@@ -26,6 +26,8 @@ import org.apache.plc4x.java.api.listener.EventListener;
 import org.apache.plc4x.java.api.messages.PlcPingResponse;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionRequest;
 import org.apache.plc4x.java.api.messages.PlcSubscriptionResponse;
+import org.apache.plc4x.java.api.messages.PlcUnsubscriptionRequest;
+import org.apache.plc4x.java.api.messages.PlcUnsubscriptionResponse;
 import org.apache.plc4x.java.api.model.PlcConnectionStateChangedEvent;
 import org.apache.plc4x.java.api.model.PlcSubscriptionHandle;
 import org.apache.plc4x.java.api.model.PlcSubscriptionTag;
@@ -111,28 +113,59 @@ class ConnectionRecoveryTest {
     }
 
     @Test
-    void reconnectAfterTheIdleTimeoutRestoresTheSubscriptions() throws Exception {
-        ConnectionContainer shortIdle = new ConnectionContainer("test:tcp://localhost", () -> {
-            connectCount.incrementAndGet();
-            return ((FakeConnection) connects.poll()).connection;
-        }, scheduler, 1, 0, 10_000, 5_000, 60_000, 0);
+    void reconnectAfterTheIdleTimeoutRestoresTheEventListeners() throws Exception {
+        ConnectionContainer zeroIdle = zeroIdleContainer();
         FakeConnection first = new FakeConnection();
         FakeConnection second = new FakeConnection();
         connects.add(first);
         connects.add(second);
         try {
-            LeasedPlcConnection lease = (LeasedPlcConnection) shortIdle.lease().get(5, TimeUnit.SECONDS);
-            subscribe(lease);
+            LeasedPlcConnection lease = (LeasedPlcConnection) zeroIdle.lease().get(5, TimeUnit.SECONDS);
+            ConnectionStateListener listener = event -> { };
+            lease.addEventListener(listener);
             lease.close();
-            // The idle timeout (1 ms) closes the connection on the scheduler thread.
-            org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until(shortIdle::isClosed);
+            // The idle timeout (0 ms) closes the connection: an event listener alone does not keep it open.
+            drainScheduler();
+            assertTrue(zeroIdle.isClosed());
 
-            LeasedPlcConnection next = (LeasedPlcConnection) shortIdle.lease().get(5, TimeUnit.SECONDS);
+            LeasedPlcConnection next = (LeasedPlcConnection) zeroIdle.lease().get(5, TimeUnit.SECONDS);
             assertSame(second.connection, next.getDelegate().get());
-            assertEquals(1, second.subscriptions.get(), "the recorded subscription must be made again on the new connection");
+            assertTrue(second.listeners.contains(listener), "the recorded listener must be added to the new connection");
             next.close();
         } finally {
-            shortIdle.close();
+            zeroIdle.close();
+        }
+    }
+
+    @Test
+    void theIdleTimeoutKeepsAConnectionWithSubscriptionsOpenUntilTheyAreUnsubscribed() throws Exception {
+        ConnectionContainer zeroIdle = zeroIdleContainer();
+        FakeConnection first = new FakeConnection();
+        connects.add(first);
+        try {
+            // Subscribe and give the lease back: the subscription goes on delivering without a lease.
+            LeasedPlcConnection lease = (LeasedPlcConnection) zeroIdle.lease().get(5, TimeUnit.SECONDS);
+            PlcSubscriptionResponse response = subscribe(lease);
+            lease.close();
+            drainScheduler();
+            assertFalse(zeroIdle.isClosed(), "a connection with subscriptions is not idle");
+            verify(first.connection, never()).close();
+
+            // Unsubscribing takes a lease; once it is given back and the idle time has passed, the connection closes.
+            LeasedPlcConnection unsubscriber = (LeasedPlcConnection) zeroIdle.lease().get(5, TimeUnit.SECONDS);
+            unsubscriber.unsubscriptionRequestBuilder()
+                .addHandles(response.getSubscriptionHandles())
+                .build()
+                .execute()
+                .get(5, TimeUnit.SECONDS);
+            assertEquals(0, zeroIdle.getStateTracker().getSubscriptionCount());
+            unsubscriber.close();
+            drainScheduler();
+            assertTrue(zeroIdle.isClosed());
+            verify(first.connection).close();
+            assertEquals(1, connectCount.get());
+        } finally {
+            zeroIdle.close();
         }
     }
 
@@ -465,6 +498,17 @@ class ConnectionRecoveryTest {
             .get(5, TimeUnit.SECONDS);
     }
 
+    /**
+     * A container whose idle timeout is 0 ms: it is queued on the single scheduler thread as soon as a lease is
+     * given back, so {@link #drainScheduler()} waits for it.
+     */
+    ConnectionContainer zeroIdleContainer() {
+        return new ConnectionContainer("test:tcp://localhost", () -> {
+            connectCount.incrementAndGet();
+            return ((FakeConnection) connects.poll()).connection;
+        }, scheduler, 0, 0, 10_000, 5_000, 60_000, 0, scheduler);
+    }
+
     /** Lets every task queued on the (single-threaded) scheduler before this call run to completion. */
     void drainScheduler() throws Exception {
         scheduler.submit(() -> { }).get(10, TimeUnit.SECONDS);
@@ -486,6 +530,21 @@ class ConnectionRecoveryTest {
             doAnswer(inv -> listeners.add(inv.getArgument(0))).when(connection).addEventListener(any());
             doAnswer(inv -> listeners.remove(inv.getArgument(0))).when(connection).removeEventListener(any());
             when(connection.subscriptionRequestBuilder()).thenAnswer(inv -> newSubscriptionBuilder());
+            when(connection.unsubscriptionRequestBuilder()).thenAnswer(inv -> newUnsubscriptionBuilder());
+        }
+
+        private PlcUnsubscriptionRequest.Builder newUnsubscriptionBuilder() {
+            List<PlcSubscriptionHandle> handles = new CopyOnWriteArrayList<>();
+            PlcUnsubscriptionRequest request = mock(PlcUnsubscriptionRequest.class);
+            when(request.getSubscriptionHandles()).thenAnswer(inv -> List.copyOf(handles));
+            doReturn(CompletableFuture.completedFuture(mock(PlcUnsubscriptionResponse.class))).when(request).execute();
+            PlcUnsubscriptionRequest.Builder builder = mock(PlcUnsubscriptionRequest.Builder.class, RETURNS_SELF);
+            doAnswer(inv -> {
+                handles.addAll(inv.getArgument(0));
+                return builder;
+            }).when(builder).addHandles(anyCollection());
+            when(builder.build()).thenReturn(request);
+            return builder;
         }
 
         void failPings() {

@@ -337,7 +337,10 @@ public class PlcConnectionCache implements PlcConnectionManager {
          * Set the maximum idle time before a connection is closed.
          * <p>
          * If a connection is not leased for this amount of time, it will be
-         * automatically closed and removed from the pool.
+         * automatically closed; the next lease connects again. A connection with
+         * subscriptions made through a lease is not idle and stays open until they
+         * are unsubscribed (and the idle time has passed after that) or the cache
+         * is closed.
          *
          * @param maxIdleTime The maximum idle time
          * @param timeUnit    The time unit

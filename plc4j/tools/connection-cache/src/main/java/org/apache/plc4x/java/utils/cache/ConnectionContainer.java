@@ -476,11 +476,21 @@ class ConnectionContainer {
      * connection is still idle before closing it: a lease may have been granted between the time this
      * task was scheduled and the time it actually runs (the scheduler cannot interrupt an
      * already-started task), so closing unconditionally would race with an active lease.
+     * <p>
+     * A connection that carries subscriptions recorded through a lease is not idle: those subscriptions keep
+     * delivering events to their consumers without a lease, so it stays open. The timeout is not scheduled
+     * again; unsubscribing takes a lease, and giving that lease back starts the idle time anew. Event listeners
+     * alone do not keep a connection open.
      */
     private void onIdleTimeout() {
         lock.lock();
         try {
             if (leasedConnection == null) {
+                if (stateTracker.getSubscriptionCount() > 0) {
+                    LOGGER.debug("Idle timeout reached, keeping the connection open for its {} subscriptions: {}",
+                        stateTracker.getSubscriptionCount(), connectionString);
+                    return;
+                }
                 closeInternal();
             }
         } finally {

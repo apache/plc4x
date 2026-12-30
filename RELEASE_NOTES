@@ -880,6 +880,15 @@ Bug Fixes
   waited for subscription events got none after the connection
   dropped. If the reconnect fails, the next getConnection()
   tries again.
+- plc4j connection cache: the idle timeout (maxIdleTime, 5
+  minutes by default) closed a connection after its lease was
+  returned even when subscriptions made through the cache were
+  still delivering events on it, so a client that subscribed and
+  gave its lease back stopped getting events. A connection with
+  subscriptions is no longer idle: it stays open until they are
+  unsubscribed and the idle time has passed after that, or the
+  cache is closed or evicts it. A client that leaves without
+  unsubscribing keeps the connection open.
 
 ==============================================================
 Apache PLC4X 1.0.0
