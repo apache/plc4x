@@ -656,6 +656,13 @@ Bug Fixes
   transport buffer left the buffer full and stopped further
   messages from being received.
 
+- plc4go OPC UA: read responses now check a DataValue's status
+  code even when a value is also present, reporting a non-Good
+  status with its mapped error code and no value; before, the
+  status code was only checked when no value was specified, so a
+  DataValue carrying a value alongside a Bad or Uncertain status
+  was reported as OK.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

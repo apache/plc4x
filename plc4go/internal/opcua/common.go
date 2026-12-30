@@ -73,6 +73,39 @@ func getDateTime(dateTime int64) time.Time {
 	return time.UnixMilli((dateTime - EPOCH_OFFSET) / 10000)
 }
 
+// statusCodeSeverityMask selects the two severity bits (bits 30-31) of an OPC UA StatusCode:
+// 0x00000000 is Good, 0x40000000 is Uncertain, 0x80000000 is Bad.
+const statusCodeSeverityMask uint32 = 0xC0000000
+
+func mapReadStatusCode(statusCode readWriteModel.StatusCode) apiModel.PlcResponseCode {
+	if statusCode == nil {
+		return apiModel.PlcResponseCode_OK
+	}
+	raw := statusCode.GetStatusCode()
+	if raw&statusCodeSeverityMask == 0 {
+		return apiModel.PlcResponseCode_OK
+	}
+	switch readWriteModel.OpcuaStatusCode(raw & 0xFFFF0000) {
+	case readWriteModel.OpcuaStatusCode_BadNodeIdUnknown:
+		return apiModel.PlcResponseCode_NOT_FOUND
+	case readWriteModel.OpcuaStatusCode_BadTypeMismatch:
+		return apiModel.PlcResponseCode_INVALID_DATATYPE
+	case readWriteModel.OpcuaStatusCode_BadNotReadable,
+		readWriteModel.OpcuaStatusCode_BadNotWritable,
+		readWriteModel.OpcuaStatusCode_BadUserAccessDenied:
+		return apiModel.PlcResponseCode_ACCESS_DENIED
+	case readWriteModel.OpcuaStatusCode_BadAttributeIdInvalid,
+		readWriteModel.OpcuaStatusCode_BadIndexRangeNoData:
+		return apiModel.PlcResponseCode_INVALID_ADDRESS
+	case readWriteModel.OpcuaStatusCode_BadOutOfRange:
+		return apiModel.PlcResponseCode_OUT_OF_RANGE
+	case readWriteModel.OpcuaStatusCode_BadTimeout:
+		return apiModel.PlcResponseCode_REQUEST_TIMEOUT
+	default:
+		return apiModel.PlcResponseCode_REMOTE_ERROR
+	}
+}
+
 func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest, tagNames []string, results []readWriteModel.DataValue) (readRequest apiModel.PlcReadRequest, responseCodes map[string]apiModel.PlcResponseCode, values map[string]apiValues.PlcValue) {
 	readRequest = readRequestIn
 	responseCodes = map[string]apiModel.PlcResponseCode{}
@@ -81,12 +114,23 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 	for _, tagName := range tagNames {
 		responseCode := apiModel.PlcResponseCode_OK
 		var value apiValues.PlcValue
-		if count >= len(results) {
+		if count >= len(results) || results[count] == nil {
 			// The server answered fewer values than were asked for.
 			localLog.Debug().Str("tagName", tagName).Msg("No value in the response")
 			responseCodes[tagName] = apiModel.PlcResponseCode_INTERNAL_ERROR
 			values[tagName] = nil
+			count++
 			continue
+		}
+		if statusCode := results[count].GetStatusCode(); statusCode != nil {
+			responseCode = mapReadStatusCode(statusCode)
+			if responseCode != apiModel.PlcResponseCode_OK {
+				localLog.Error().Interface("statusCode", statusCode).Msg("Error while reading value from OPC UA server error code")
+				count++
+				responseCodes[tagName] = responseCode
+				values[tagName] = nil
+				continue
+			}
 		}
 		if results[count].GetValueSpecified() {
 			variant := results[count].GetValue()
@@ -253,16 +297,9 @@ func readResponse(localLog zerolog.Logger, readRequestIn apiModel.PlcReadRequest
 				responseCode = apiModel.PlcResponseCode_UNSUPPORTED
 				localLog.Error().Type("variant", variant).Msg("Data type is not supported ")
 			}
-		} else if results[count].GetStatusCode() == nil {
-			// Neither a value nor a status: the status is Good and the value null (OPC UA Part 6).
-			localLog.Debug().Str("tagName", tagName).Msg("No value and no status in the response")
 		} else {
-			if results[count].GetStatusCode().GetStatusCode() == uint32(readWriteModel.OpcuaStatusCode_BadNodeIdUnknown) {
-				responseCode = apiModel.PlcResponseCode_NOT_FOUND
-			} else {
-				responseCode = apiModel.PlcResponseCode_UNSUPPORTED
-			}
-			localLog.Error().Interface("statusCode", results[count].GetStatusCode()).Msg("Error while reading value from OPC UA server error code")
+			// No value and a Good (or omitted) status: the status is Good and the value null (OPC UA Part 6).
+			localLog.Debug().Str("tagName", tagName).Msg("No value in the response")
 		}
 		// A single value is that value, not a list of one, as in plc4j.
 		if value != nil && value.IsList() && len(value.GetList()) == 1 {

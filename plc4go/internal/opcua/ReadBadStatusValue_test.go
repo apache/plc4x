@@ -33,7 +33,6 @@ import (
 // server answers BadSensorFailure next to the last or a default value); readResponse looks at the status only
 // when no value is specified, so the read reports OK with that value.
 func TestReadResponse_aValueWithABadStatusIsNotOk(t *testing.T) {
-	t.Skip("fails until the fix lands: readResponse ignores the status code of a DataValue that also carries a value")
 	value := readWriteModel.NewVariantInt32(false, false, nil, nil, nil, []int32{42})
 	status := readWriteModel.NewStatusCode(uint32(readWriteModel.OpcuaStatusCode_BadSensorFailure))
 	dataValue := readWriteModel.NewDataValue(false, false, false, false, true, true, value, status, nil, nil, nil, nil)
