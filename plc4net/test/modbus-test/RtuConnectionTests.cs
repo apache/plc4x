@@ -107,7 +107,7 @@ namespace org.apache.plc4net.drivers.modbus.test
         public async Task A_write_single_coil_succeeds_on_the_echo()
         {
             var transport = NewTransport();
-            var connection = NewRtu(transport);
+            var connection = NewRtu(transport, "?single-coil-write=true");
             var answer = InjectAfterRequest(transport, ModbusFrames.Rtu(1, 0x05, 0x00, 0x0A, 0xFF, 0x00));
 
             var response = await WriteAsync(connection, "coil:11", true);
@@ -373,18 +373,21 @@ namespace org.apache.plc4net.drivers.modbus.test
 
         [Theory]
         [InlineData("?default-unit-identifier=21", 21)]
-        [InlineData("?unit-identifier=21", 21)] // the older spelling
-        [InlineData("?default-unit-identifier=1&unit-identifier=21", 1)]
         [InlineData("?default-unit-identifier=247", 247)]
+        // The range of plc4j and plc4go (modbus.options); a request to an address outside 1..247 is still
+        // refused, because no serial device answers there.
+        [InlineData("?default-unit-identifier=0", 0)]
+        [InlineData("?default-unit-identifier=255", 255)]
+        [InlineData("?default-unit-identifier=", 1)]
         public void The_unit_identifier_is_the_slave_address(string parameters, int expected)
         {
             Assert.Equal((byte)expected, NewRtu(NewTransport(), parameters).UnitIdentifier);
         }
 
         [Theory]
-        [InlineData("?default-unit-identifier=0")]
-        [InlineData("?default-unit-identifier=248")]
+        [InlineData("?default-unit-identifier=256")]
         [InlineData("?default-unit-identifier=-1")]
+        [InlineData("?default-unit-identifier=+1")]
         [InlineData("?default-unit-identifier=one")]
         [InlineData("?request-timeout-ms=0")]
         public void A_bad_parameter_is_rejected_instead_of_replaced_by_a_default(string parameters)

@@ -82,6 +82,19 @@ MODELS = (
 OPTIONS = (
     (
         REPOSITORY_ROOT
+        / "protocols"
+        / "modbus"
+        / "src"
+        / "main"
+        / "resources"
+        / "protocols"
+        / "modbus"
+        / "modbus.options",
+        Path("plc4net") / "drivers" / "modbus" / "model" / "ModbusOptions.cs",
+        "org.apache.plc4net.drivers.modbus",
+    ),
+    (
+        REPOSITORY_ROOT
         / "code-generation"
         / "protocol-test"
         / "src"

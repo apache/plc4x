@@ -25,6 +25,29 @@ The protocol code selects framing independently of the transport:
 | `modbus-rtu` | `serial`, `tcp`, `udp`, `tls` | `serial` |
 | `modbus-ascii` | `serial`, `tcp`, `udp`, `tls` | `serial` |
 
+The transports, their default ports and the connection options come from
+`protocols/modbus/.../modbus.options`, the description plc4j, plc4go and plc4py
+use too; `model/ModbusOptions.cs` is generated from it
+(`tools/code-gen/generate_protocol_models.py`). The options, with the
+names, defaults and accepted values of plc4j and plc4go:
+
+| Option | Default | Accepted |
+| --- | --- | --- |
+| `request-timeout-ms` | `5000` | 1 to 2147483647 |
+| `default-unit-identifier` | `1` | 0 to 255, for every protocol code |
+| `ping-address` | `holding-register:1:INT` | a tag address (plc4j and plc4go ping `4x00001:BOOL`; plc4net cannot read a holding register as BOOL yet) |
+| `default-payload-byte-order` | `BIG_ENDIAN` | `BIG_ENDIAN`, `LITTLE_ENDIAN`, `BIG_ENDIAN_BYTE_SWAP`, `LITTLE_ENDIAN_BYTE_SWAP`, exactly so written |
+| `max-coils-per-request` | `2000` | 0 to 65535 (see below) |
+| `max-registers-per-request` | `125` | 0 to 65535 (see below) |
+| `single-coil-write` | `false` | `true` or `false` in any case |
+
+A whole number is digits only, with no sign or blanks. An empty value is the
+default. A write of one coil uses write multiple coils (0x0F) unless
+`single-coil-write=true`, which uses write single coil (0x05) and checks the
+echo. A unit identifier outside 1 to 247 is accepted, as in plc4j and plc4go,
+but a request to it over `modbus-rtu` or `modbus-ascii` is refused: no serial
+device answers there.
+
 For example, `modbus-rtu:tcp://localhost:502` sends RTU frames over TCP.
 The peer must support the selected combination. Network transports use port
 502 by default; TLS uses port 802. TLS validates the server certificate and
@@ -82,13 +105,16 @@ beyond that address is rejected.
 ## Ping, subscriptions and identification
 
 `ModbusConnectionBase.PingAsync` reads `ping-address`, which defaults to
-`holding-register:1:INT`. Choose an address supported by the device. Timeout,
+`holding-register:1:INT` (see above). Choose an address supported by the device. Timeout,
 cancellation and device errors are propagated to the caller.
 
 Subscriptions use the shared polling subscription manager. Cyclic subscriptions
 publish sampled results; change-of-state subscriptions publish changes after
 their initial baseline. The default change-of-state sampling interval is
-1,000 ms, configurable with `subscription-polling-interval-ms`. Changes between
+1,000 ms, configurable with `subscription-polling-interval-ms`. Only
+plc4net has this option, so `modbus.options` does not declare it: plc4j polls
+change-of-state subscriptions every 1,000 ms without an option for it, and
+plc4go has no Modbus subscriptions. Changes between
 samples can be missed. Closing the connection stops its subscriptions.
 
 `ModbusTcpConnection.IdentifyAsync` reads basic device identification using

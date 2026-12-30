@@ -17,6 +17,7 @@
 // under the License.
 //
 
+using System.Linq;
 using org.apache.plc4net.api.authentication;
 using org.apache.plc4net.spi.drivers;
 using org.apache.plc4net.spi.transports;
@@ -39,16 +40,19 @@ namespace org.apache.plc4net.drivers.modbus
         public ModbusTcpDriver(ITransportManager transportManager)
             : base(transportManager)
         {
-            RegisterTransport(new TcpTransport(DefaultPort));
-            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(502));
-            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport());
+            RegisterTransport(new TcpTransport(ModbusTcpOptions.DefaultPorts["tcp"]));
+            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(ModbusTcpOptions.DefaultPorts["udp"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport(ModbusTcpOptions.DefaultPorts["tls"]));
         }
+
+        private static readonly string[] SupportedTransports =
+            ModbusTcpOptions.Transports.Where(transport => transport.NotHere == null).Select(transport => transport.Code).ToArray();
 
         public override string ProtocolCode => "modbus-tcp";
 
         public override string ProtocolName => "Modbus TCP";
 
-        public override string DefaultTransportCode => "tcp";
+        public override string DefaultTransportCode => ModbusTcpOptions.DefaultTransport;
 
         /// <summary>Probes one explicitly supplied endpoint using basic device identification.</summary>
         public async System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<byte, byte[]>> DiscoverAsync(
@@ -59,7 +63,8 @@ namespace org.apache.plc4net.drivers.modbus
             return await connection.IdentifyAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        protected override string[] SupportedTransportCodes => new[] { "tcp", "udp", "tls" };
+        // The transports modbus.options declares and plc4net has.
+        protected override string[] SupportedTransportCodes => SupportedTransports;
 
         /// <summary>Identifies explicitly supplied endpoints sequentially; failures remain visible per endpoint.</summary>
         public async System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<(string Endpoint,

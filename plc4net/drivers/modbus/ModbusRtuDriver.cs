@@ -17,6 +17,7 @@
 // under the License.
 //
 
+using System.Linq;
 using org.apache.plc4net.api.authentication;
 using org.apache.plc4net.spi.drivers;
 using org.apache.plc4net.spi.transports;
@@ -38,18 +39,22 @@ namespace org.apache.plc4net.drivers.modbus
             : base(transportManager)
         {
             RegisterTransport(new SerialTransport());
-            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(502));
-            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport());
-            RegisterTransport(new org.apache.plc4net.transports.tcp.TcpTransport(502));
+            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(ModbusRtuOptions.DefaultPorts["udp"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport(ModbusRtuOptions.DefaultPorts["tls"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TcpTransport(ModbusRtuOptions.DefaultPorts["tcp"]));
         }
+
+        private static readonly string[] SupportedTransports =
+            ModbusRtuOptions.Transports.Where(transport => transport.NotHere == null).Select(transport => transport.Code).ToArray();
 
         public override string ProtocolCode => "modbus-rtu";
 
         public override string ProtocolName => "Modbus RTU (Serial)";
 
-        public override string DefaultTransportCode => "serial";
+        public override string DefaultTransportCode => ModbusRtuOptions.DefaultTransport;
 
-        protected override string[] SupportedTransportCodes => new[] { "serial", "tcp", "udp", "tls" };
+        // The transports modbus.options declares and plc4net has.
+        protected override string[] SupportedTransportCodes => SupportedTransports;
 
         protected override ConnectionBase CreateConnection(
             ConnectionString connectionString,

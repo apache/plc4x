@@ -59,6 +59,7 @@ namespace org.apache.plc4net.drivers.modbus
         private readonly PollingSubscriptionManager _subscriptions;
         private readonly int _maxCoilsPerRequest;
         private readonly int _maxRegistersPerRequest;
+        private readonly bool _singleCoilWrite;
         private static readonly DefaultPlcConnectionMetadata Metadata = new DefaultPlcConnectionMetadata
         {
             CanRead = true,
@@ -66,27 +67,26 @@ namespace org.apache.plc4net.drivers.modbus
             CanSubscribe = true
         };
 
-        protected ModbusConnectionBase(ConnectionString connectionString, ITransportInstance transport)
+        private protected ModbusConnectionBase(
+            ConnectionString connectionString, ITransportInstance transport, ModbusSettings settings)
             : base(connectionString, transport)
         {
-            _maxCoilsPerRequest = ReadLimit(connectionString, "max-coils-per-request", 2000);
-            _maxRegistersPerRequest = ReadLimit(connectionString, "max-registers-per-request", 125);
-            var rawByteOrder = connectionString.GetParameter("default-payload-byte-order");
-            if (rawByteOrder == null)
-            {
-                _defaultByteOrder = ModbusByteOrder.BigEndian;
-            }
-            else if (!ModbusTag.TryParseByteOrder(rawByteOrder, out _defaultByteOrder))
-            {
-                throw new PlcConnectionException($"Unknown default-payload-byte-order '{rawByteOrder}'.");
-            }
-            _pingTag = ModbusTag.Parse(connectionString.GetParameter("ping-address")
-                ?? "holding-register:1:INT", _defaultByteOrder);
+            Settings = settings;
+            _maxCoilsPerRequest = ReadLimit(settings.MaxCoilsPerRequest, 2000);
+            _maxRegistersPerRequest = ReadLimit(settings.MaxRegistersPerRequest, 125);
+            _defaultByteOrder = settings.DefaultPayloadByteOrder;
+            _singleCoilWrite = settings.SingleCoilWrite;
+            _pingTag = ModbusTag.Parse(settings.PingAddress, _defaultByteOrder);
+            // Only plc4net polls a subscription; plc4j and plc4go have no such option, so it is read here
+            // and not generated from modbus.options.
             var interval = IntParameter(connectionString, 1000, "subscription-polling-interval-ms");
             if (interval < 1) throw new PlcConnectionException("subscription-polling-interval-ms must be positive.");
             _subscriptions = new PollingSubscriptionManager(this, Parse, TimeSpan.FromMilliseconds(interval),
                 ex => Logger.LogWarning(ex, "Modbus subscription failed"));
         }
+
+        /// <summary>The connection options of modbus.options, as the connection string sets them.</summary>
+        private protected ModbusSettings Settings { get; }
 
         /// <summary>
         /// Confirms device responsiveness by reading ping-address (the first holding register by default).
@@ -99,39 +99,22 @@ namespace org.apache.plc4net.drivers.modbus
         }
 
         /// <summary>
-        /// Reads an integer connection-string parameter. The names are tried in order, so
-        /// plc4j's current name comes first and an older spelling still works; a value that
-        /// is present but not a number is an error rather than a silent default, because a
-        /// mistyped unit identifier would address the wrong device.
+        /// Reads an integer connection-string parameter that modbus.options does not declare; a value that
+        /// is present but not a number is an error rather than a silent default.
         /// </summary>
-        protected static int IntParameter(ConnectionString connectionString, int defaultValue, params string[] names)
+        protected static int IntParameter(ConnectionString connectionString, int defaultValue, string name)
         {
-            foreach (var name in names)
+            var raw = connectionString.GetParameter(name);
+            if (raw == null)
             {
-                var raw = connectionString.GetParameter(name);
-                if (raw == null)
-                {
-                    continue;
-                }
-                if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
-                {
-                    throw new PlcConnectionException(
-                        $"The connection string parameter '{name}' must be a whole number, but was '{raw}'.");
-                }
-                return value;
+                return defaultValue;
             }
-            return defaultValue;
-        }
-
-        /// <summary>The request timeout in milliseconds; plc4j's <c>request-timeout-ms</c>, 5000 unless stated.</summary>
-        protected static int RequestTimeoutMs(ConnectionString connectionString)
-        {
-            var timeout = IntParameter(connectionString, 5000, "request-timeout-ms", "request-timeout");
-            if (timeout < 1)
+            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
             {
-                throw new PlcConnectionException($"request-timeout-ms must be positive, but was {timeout}.");
+                throw new PlcConnectionException(
+                    $"The connection string parameter '{name}' must be a whole number, but was '{raw}'.");
             }
-            return timeout;
+            return value;
         }
 
         public override IPlcConnectionMetadata PlcConnectionMetadata => Metadata;
@@ -227,14 +210,11 @@ namespace org.apache.plc4net.drivers.modbus
             return new DefaultPlcReadResponse(request, results);
         }
 
-        private static int ReadLimit(ConnectionString connectionString, string name, int ceiling)
-        {
-            var raw = connectionString.GetParameter(name);
-            if (raw == null) return ceiling;
-            if (!ushort.TryParse(raw, out var value))
-                throw new PlcConnectionException($"{name} must be an unsigned 16-bit integer.");
-            return value == 0 ? ceiling : Math.Min(value, ceiling);
-        }
+        /// <summary>
+        /// A request limit as plc4go applies it: 0 means the protocol's ceiling, and a larger value than the
+        /// ceiling is cut to it (modbus.options says so for plc4net and plc4go).
+        /// </summary>
+        private static int ReadLimit(ushort value, int ceiling) => value == 0 ? ceiling : Math.Min(value, ceiling);
 
         private (int Count, ushort Registers) PlanReadBlock(
             List<(string Name, ModbusTag Tag)> work, int start)
@@ -700,12 +680,19 @@ namespace org.apache.plc4net.drivers.modbus
                 case ModbusTag.TagType.Coil:
                     {
                         var values = ValuesOf(value, tag.Quantity);
-                        if (tag.Quantity == 1)
+                        if (tag.Quantity == 1 && _singleCoilWrite)
                         {
+                            // single-coil-write: function code 0x05, for devices without 0x0F. The device
+                            // echoes address and value; anything else is reported, as plc4j and plc4go do.
                             var on = Convert.ToBoolean(values[0], CultureInfo.InvariantCulture);
-                            await SendAsync<ModbusPDUWriteSingleCoilResponse>(
-                                new ModbusPDUWriteSingleCoilRequest(tag.WireAddress, on ? (ushort)0xFF00 : (ushort)0x0000),
-                                tag.UnitIdentifier, cancellationToken).ConfigureAwait(false);
+                            var request = new ModbusPDUWriteSingleCoilRequest(
+                                tag.WireAddress, on ? (ushort)0xFF00 : (ushort)0x0000);
+                            var response = await SendAsync<ModbusPDUWriteSingleCoilResponse>(
+                                request, tag.UnitIdentifier, cancellationToken).ConfigureAwait(false);
+                            if (response.Address != request.Address || response.Value != request.Value)
+                            {
+                                return PlcResponseCode.RemoteError;
+                            }
                         }
                         else
                         {

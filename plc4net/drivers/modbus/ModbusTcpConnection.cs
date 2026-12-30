@@ -24,6 +24,7 @@ using Microsoft.Extensions.Logging;
 using org.apache.plc4net.drivers.modbus.readwrite.model;
 using org.apache.plc4net.exceptions;
 using org.apache.plc4net.spi.drivers;
+using org.apache.plc4net.spi.drivers.options;
 using org.apache.plc4net.spi.transports;
 
 namespace org.apache.plc4net.drivers.modbus
@@ -49,16 +50,11 @@ namespace org.apache.plc4net.drivers.modbus
         private ModbusTcpADU? _response;
 
         public ModbusTcpConnection(ConnectionString connectionString, ITransportInstance transport)
-            : base(connectionString, transport)
+            : base(connectionString, transport,
+                ModbusSettings.From(ModbusTcpOptions.Parse(new OptionReader(connectionString))))
         {
-            var unitId = IntParameter(connectionString, 1, "default-unit-identifier", "unit-identifier");
-            if (unitId < 0 || unitId > 255)
-            {
-                throw new PlcConnectionException(
-                    $"default-unit-identifier must be between 0 and 255, but was {unitId}.");
-            }
-            UnitIdentifier = (byte)unitId;
-            _requestTimeoutMs = RequestTimeoutMs(connectionString);
+            UnitIdentifier = Settings.DefaultUnitIdentifier;
+            _requestTimeoutMs = Settings.RequestTimeoutMs;
 
             _codec = new ModbusTcpMessageCodec(transport, OnMessage);
 

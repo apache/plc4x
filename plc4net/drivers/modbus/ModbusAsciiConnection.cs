@@ -24,6 +24,7 @@ using Microsoft.Extensions.Logging;
 using org.apache.plc4net.drivers.modbus.readwrite.model;
 using org.apache.plc4net.exceptions;
 using org.apache.plc4net.spi.drivers;
+using org.apache.plc4net.spi.drivers.options;
 using org.apache.plc4net.spi.transports;
 
 namespace org.apache.plc4net.drivers.modbus
@@ -40,16 +41,11 @@ namespace org.apache.plc4net.drivers.modbus
         private ModbusAsciiADU? _response;
 
         public ModbusAsciiConnection(ConnectionString connectionString, ITransportInstance transport)
-            : base(connectionString, transport)
+            : base(connectionString, transport,
+                ModbusSettings.From(ModbusAsciiOptions.Parse(new OptionReader(connectionString))))
         {
-            var address = IntParameter(connectionString, 1, "default-unit-identifier", "unit-identifier");
-            if (address < 1 || address > 247)
-            {
-                throw new PlcConnectionException(
-                    $"The Modbus ASCII default-unit-identifier must be between 1 and 247, but was {address}.");
-            }
-            UnitIdentifier = (byte)address;
-            _requestTimeoutMs = RequestTimeoutMs(connectionString);
+            UnitIdentifier = Settings.DefaultUnitIdentifier;
+            _requestTimeoutMs = Settings.RequestTimeoutMs;
             _codec = new ModbusAsciiMessageCodec(transport, OnMessage);
             if (transport is IAsyncTransportInstance asyncTransport)
             {

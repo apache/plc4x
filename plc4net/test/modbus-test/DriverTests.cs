@@ -177,7 +177,7 @@ namespace org.apache.plc4net.drivers.modbus.test
 
         [Theory]
         [InlineData("modbus-tcp", "default-unit-identifier=300")]
-        [InlineData("modbus-rtu", "default-unit-identifier=0")]
+        [InlineData("modbus-rtu", "default-unit-identifier=256")]
         [InlineData("modbus-tcp", "request-timeout-ms=never")]
         public void A_bad_unit_identifier_fails_the_connect_and_closes_the_transport(
             string protocol, string parameter)

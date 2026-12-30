@@ -170,13 +170,42 @@ namespace org.apache.plc4net.drivers.modbus.test
         {
             var transport = NewTransport();
             transport.InjectTestData(ModbusFrames.Tcp(1, 1, 0x05, 0x00, 0x0A, high, 0x00));
-            var connection = NewTcp(transport);
+            var connection = NewTcp(transport, "?single-coil-write=true");
 
             var response = await WriteAsync(connection, "coil:11", on);
 
             Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("v"));
             Assert.Equal(
                 ModbusFrames.Tcp(1, 1, 0x05, 0x00, 0x0A, high, 0x00),
+                transport.GetAllWrittenData());
+        }
+
+        [Theory]
+        [InlineData(0x00, 0x0B, 0xFF)] // another address
+        [InlineData(0x00, 0x0A, 0x00)] // another value
+        public async Task A_write_single_coil_whose_echo_differs_is_a_remote_error(byte addressHigh, byte addressLow, byte high)
+        {
+            var transport = NewTransport();
+            transport.InjectTestData(ModbusFrames.Tcp(1, 1, 0x05, addressHigh, addressLow, high, 0x00));
+            var connection = NewTcp(transport, "?single-coil-write=true");
+
+            var response = await WriteAsync(connection, "coil:11", true);
+
+            Assert.Equal(PlcResponseCode.RemoteError, response.GetResponseCode("v"));
+        }
+
+        [Fact]
+        public async Task Without_single_coil_write_one_coil_goes_out_as_write_multiple_coils()
+        {
+            var transport = NewTransport();
+            transport.InjectTestData(ModbusFrames.Tcp(1, 1, 0x0F, 0x00, 0x0A, 0x00, 0x01));
+            var connection = NewTcp(transport);
+
+            var response = await WriteAsync(connection, "coil:11", true);
+
+            Assert.Equal(PlcResponseCode.Ok, response.GetResponseCode("v"));
+            Assert.Equal(
+                ModbusFrames.Tcp(1, 1, 0x0F, 0x00, 0x0A, 0x00, 0x01, 0x01, 0x01),
                 transport.GetAllWrittenData());
         }
 
@@ -531,9 +560,8 @@ namespace org.apache.plc4net.drivers.modbus.test
 
         [Theory]
         [InlineData("?default-unit-identifier=7", 7)]
-        [InlineData("?unit-identifier=7", 7)] // the older spelling
-        [InlineData("?default-unit-identifier=9&unit-identifier=7", 9)] // plc4j's name wins
         [InlineData("", 1)]
+        [InlineData("?default-unit-identifier=", 1)] // empty is unset, as in plc4go
         [InlineData("?default-unit-identifier=0", 0)]
         [InlineData("?default-unit-identifier=255", 255)]
         public async Task The_unit_identifier_comes_from_the_connection_string_and_is_sent(
@@ -555,7 +583,10 @@ namespace org.apache.plc4net.drivers.modbus.test
         [InlineData("?default-unit-identifier=-1")]
         [InlineData("?default-unit-identifier=256")]
         [InlineData("?default-unit-identifier=seven")]
-        [InlineData("?unit-identifier=")]
+        [InlineData("?default-unit-identifier= 7")]
+        [InlineData("?default-payload-byte-order=little_endian")] // the exact name, as plc4j's Enum.valueOf
+        [InlineData("?max-coils-per-request=65536")]
+        [InlineData("?single-coil-write=yes")]
         [InlineData("?request-timeout-ms=0")]
         [InlineData("?request-timeout-ms=-5")]
         [InlineData("?request-timeout-ms=soon")]
@@ -566,7 +597,6 @@ namespace org.apache.plc4net.drivers.modbus.test
 
         [Theory]
         [InlineData("?request-timeout-ms=100")]
-        [InlineData("?request-timeout=100")] // the older spelling
         public async Task The_request_timeout_comes_from_the_connection_string(string parameters)
         {
             var transport = NewTransport();

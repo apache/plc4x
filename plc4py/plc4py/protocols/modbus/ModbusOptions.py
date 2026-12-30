@@ -33,7 +33,7 @@ from plc4py.spi.configuration.Options import (
 )
 
 # The SHA-256 of modbus.options this module was generated from (its text with LF line breaks).
-SPEC_SHA256 = "83b353378be1e1283c5465847685b76f7819ae784977bd7d495940380ed63091"
+SPEC_SHA256 = "32405d9cf8c413aeaa2ffbafd6cc8225904fa08faed214a9e907fc5b436a9404"
 
 # The drivers modbus.options declares that plc4py does not have, with the reason.
 DRIVERS_NOT_HERE: Dict[str, str] = {

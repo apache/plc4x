@@ -17,6 +17,7 @@
 // under the License.
 //
 
+using System.Linq;
 using org.apache.plc4net.api.authentication;
 using org.apache.plc4net.spi.drivers;
 using org.apache.plc4net.spi.transports;
@@ -29,15 +30,19 @@ namespace org.apache.plc4net.drivers.modbus
         public ModbusAsciiDriver(ITransportManager transportManager) : base(transportManager)
         {
             RegisterTransport(new SerialTransport());
-            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(502));
-            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport());
-            RegisterTransport(new org.apache.plc4net.transports.tcp.TcpTransport(502));
+            RegisterTransport(new org.apache.plc4net.transports.udp.UdpTransport(ModbusAsciiOptions.DefaultPorts["udp"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TlsTransport(ModbusAsciiOptions.DefaultPorts["tls"]));
+            RegisterTransport(new org.apache.plc4net.transports.tcp.TcpTransport(ModbusAsciiOptions.DefaultPorts["tcp"]));
         }
+
+        private static readonly string[] SupportedTransports =
+            ModbusAsciiOptions.Transports.Where(transport => transport.NotHere == null).Select(transport => transport.Code).ToArray();
 
         public override string ProtocolCode => "modbus-ascii";
         public override string ProtocolName => "Modbus ASCII (Serial)";
-        public override string DefaultTransportCode => "serial";
-        protected override string[] SupportedTransportCodes => new[] { "serial", "tcp", "udp", "tls" };
+        public override string DefaultTransportCode => ModbusAsciiOptions.DefaultTransport;
+        // The transports modbus.options declares and plc4net has.
+        protected override string[] SupportedTransportCodes => SupportedTransports;
 
         protected override ConnectionBase CreateConnection(
             ConnectionString connectionString, ITransportInstance transportInstance,

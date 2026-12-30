@@ -233,6 +233,13 @@ namespace org.apache.plc4net.drivers.modbus.test
                 case 0x06:
                     Registers[address] = (ushort)second;
                     return (byte[])pdu.Clone();
+                case 0x0F:
+                    // Write multiple coils: quantity in the second word, the bits packed after the byte count.
+                    for (var i = 0; i < second; i++)
+                    {
+                        Coils[address + i] = (pdu[6 + i / 8] & (1 << (i % 8))) != 0;
+                    }
+                    return pdu[..5];
                 default:
                     return new byte[] { (byte)(function | 0x80), 0x01 };
             }

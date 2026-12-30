@@ -82,6 +82,22 @@ New Features
   max-coils-per-request and max-registers-per-request are not
   read yet (plc4py has no ping and no read optimizer).
 
+- plc4net Modbus (modbus-tcp, modbus-rtu, modbus-ascii): reads its
+  connection options through code generated from modbus.options,
+  with the names, defaults and accepted values of plc4j and plc4go.
+  Compared with the unreleased driver before: unit-identifier and
+  request-timeout are no longer read (use default-unit-identifier
+  and request-timeout-ms); default-unit-identifier accepts 0 to 255
+  for RTU and ASCII too (a request to an address outside 1 to 247 is
+  still refused there); default-payload-byte-order must be written
+  exactly as listed (BIG_ENDIAN, not big_endian); whole numbers take
+  digits only, and an empty value means the default. One coil is
+  now written with 0x0F, as in plc4j and plc4go; single-coil-write=true
+  writes it with 0x05 and reports a wrong echo as REMOTE_ERROR.
+  ping-address still defaults to holding-register:1:INT (plc4net
+  cannot read a holding register as BOOL yet), and tls-psk is not
+  available.
+
 Incompatible changes
 --------------------
 
