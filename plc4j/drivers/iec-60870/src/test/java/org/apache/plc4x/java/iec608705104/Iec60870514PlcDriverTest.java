@@ -47,6 +47,16 @@ class Iec60870514PlcDriverTest {
     }
 
     @Test
+    void theTransportsComeFromTheSpecification() {
+        assertEquals(java.util.List.of("tcp", "test"), driver.getSupportedTransportCodes());
+        assertEquals(java.util.Set.of(2404), driver.defaultPorts("tcp"));
+        assertEquals(java.util.Set.of(), driver.defaultPorts("udp"));
+        assertEquals(java.util.List.of("request-timeout-ms", "ack-threshold"),
+            driver.getMetadata().getProtocolConfigurationOptionMetadata().orElseThrow().getOptions().stream()
+                .map(org.apache.plc4x.java.api.metadata.Option::getKey).toList());
+    }
+
+    @Test
     void prepareTagReturnsIecTag() {
         Iec608705104Tag tag = assertInstanceOf(Iec608705104Tag.class, driver.prepareTag("1/2/3.4.5"));
         assertEquals(513, tag.getAdsuAddress());

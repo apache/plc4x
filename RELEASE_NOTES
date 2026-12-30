@@ -452,6 +452,15 @@ Incompatible changes
   and RemoteAddress). apdu-timeout-ms ends at 2147483647 ms, as an
   int does in plc4j (the option is not used yet).
 
+- plc4j IEC 60870-5-104: Iec608705014Configuration and
+  Iec608705014TcpTransportConfiguration are generated from
+  iec-60870-5-104.options, with the same names, options and
+  defaults; the driver takes its transports and default port from
+  the generated Iec608705014Transports. The field requestTimeout is
+  private (it was protected) and a configuration built with its
+  constructor has the defaults (request-timeout-ms 4000,
+  ack-threshold 8; it had 0). Connection strings keep their meaning.
+
 Bug Fixes
 ---------
 

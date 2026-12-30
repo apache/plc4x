@@ -249,6 +249,29 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/iec-60870/.../iec-60870-5-104.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>iec-60870-5-104</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <!-- The class names the hand-written classes had. -->
+                    <configurationClassNames>
+                      <iec-60870-5-104>Iec608705014Configuration</iec-60870-5-104>
+                    </configurationClassNames>
+                    <configurationClassPrefixes>
+                      <iec-60870-5-104>Iec608705014</iec-60870-5-104>
+                    </configurationClassPrefixes>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

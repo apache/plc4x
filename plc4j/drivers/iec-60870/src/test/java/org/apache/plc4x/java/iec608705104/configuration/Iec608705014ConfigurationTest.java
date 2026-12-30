@@ -33,12 +33,20 @@ class Iec608705014ConfigurationTest {
     }
 
     @Test
-    void requestTimeoutDefaultIsZeroBeforeAnnotationProcessing() {
-        // The @IntDefaultValue(4000) is applied by the SPI configuration
-        // factory, not the bare constructor; this guards against an
-        // accidental field-init that would silently shadow the annotation.
+    void theConstructorGivesTheDefaultsToo() {
+        // The class generated from iec-60870-5-104.options initialises its fields with the defaults of
+        // the specification, which the @IntDefaultValue annotations repeat for the configuration factory.
         Iec608705014Configuration cfg = new Iec608705014Configuration();
-        assertEquals(0, cfg.getRequestTimeout());
+        assertEquals(4000, cfg.getRequestTimeout());
+        assertEquals(8, cfg.getAckThreshold());
+    }
+
+    @Test
+    void aConnectionStringSetsEveryOption() {
+        Iec608705014Configuration cfg = new org.apache.plc4x.java.spi.config.ConfigurationFactory()
+            .createConfiguration(Iec608705014Configuration.class, "request-timeout-ms=1500&ack-threshold=4");
+        assertEquals(1500, cfg.getRequestTimeout());
+        assertEquals(4, cfg.getAckThreshold());
     }
 
     @Test

@@ -19,7 +19,7 @@
 package org.apache.plc4x.java.iec608705104;
 
 import org.apache.plc4x.java.iec608705104.configuration.Iec608705014Configuration;
-import org.apache.plc4x.java.iec608705104.configuration.Iec608705014TcpTransportConfiguration;
+import org.apache.plc4x.java.iec608705104.configuration.Iec608705014Transports;
 import org.apache.plc4x.java.iec608705104.tag.Iec608705104Tag;
 import org.apache.plc4x.java.iec608705104.tag.Iec608705104TagHandler;
 import org.apache.plc4x.java.spi.config.Configuration;
@@ -30,11 +30,9 @@ import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import org.apache.plc4x.java.iec608705104.readwrite.Constants;
 
 public class Iec60870514PlcDriver extends DriverBase {
 
@@ -53,30 +51,27 @@ public class Iec60870514PlcDriver extends DriverBase {
         return Iec608705014Configuration.class;
     }
 
+    // The transports, their default ports and configuration classes are declared in iec-60870-5-104.options.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return Iec608705014TcpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            Iec608705014Transports.configurationClass(transport.getTransportCode());
+        return configurationClass != null ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return Iec608705014Transports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "test");
+        return Iec608705014Transports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.DEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return Iec608705014Transports.defaultPorts(transportCode);
     }
 
     @Override
