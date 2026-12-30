@@ -95,6 +95,11 @@ class OpcuaPublishTimeoutTest {
 
         ExecutionException thrown = assertThrows(ExecutionException.class, () -> answer.get(5, TimeUnit.SECONDS));
         assertInstanceOf(TimeoutException.class, thrown.getCause());
+        // The future fails first and its listener is taken off the wire right after, on the timer's thread.
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (!wire.listeners.isEmpty() && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
         assertEquals(0, wire.listeners.size());
     }
 
