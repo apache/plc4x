@@ -113,6 +113,18 @@ public abstract class DriverBase implements PlcDriver, TransportManagerAware {
 
     protected abstract ConnectionBase<?> getConnection(Configuration configuration, TransportInstance<?> transportInstance, AuditLog auditLog);
 
+    /**
+     * Lets a driver derive a value of its transport's configuration from its own configuration. It runs after both
+     * have been read from the connection string and before the transport instance is created; a transport that
+     * opens its connection when the instance is created (COTP sends its connection request then) only sees what is
+     * set here. Does nothing by default.
+     *
+     * @param configuration          the driver's configuration
+     * @param transportConfiguration the configuration of the transport the connection uses
+     */
+    protected void configureTransport(Configuration configuration, TransportConfiguration transportConfiguration) {
+    }
+
     @Override
     public PlcDiscoveryRequest.Builder discoveryRequestBuilder() {
         if (canDiscover() && (this instanceof PlcDiscoverer plcDiscoverer)) {
@@ -226,18 +238,21 @@ public abstract class DriverBase implements PlcDriver, TransportManagerAware {
             .withConfiguration(auditLogConfiguration)
             .build();
 
+        // Create the configuration object for the protocol itself. It is read before the transport instance is
+        // created: the driver may derive a value of the transport's configuration from it (configureTransport), and a
+        // connection string the driver cannot read fails before any connection is opened.
+        Configuration configuration = configurationFactory.createConfiguration(getConfigurationClass(), paramString);
+        if (configuration == null) {
+            throw new PlcConnectionException("Unsupported configuration");
+        }
+        configureTransport(configuration, transportConfiguration);
+
         // Create an instance for the selected transport
         TransportInstance<?> transportInstance;
         try {
             transportInstance = transport.createTransportInstance(transportConfig, transportConfiguration, auditLog);
         } catch (TransportException e) {
             throw new PlcConnectionException("Unable to create transport instance", e);
-        }
-
-        // Create the configuration object for the protocol itself.
-        Configuration configuration = configurationFactory.createConfiguration(getConfigurationClass(), paramString);
-        if (configuration == null) {
-            throw new PlcConnectionException("Unsupported configuration");
         }
 
         if (auditLog.isEnabled()) {
