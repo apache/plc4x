@@ -193,6 +193,11 @@ namespace org.apache.plc4net.test.codegen
         [InlineData("[option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go values 'Y' reason 'x']]", "give that language its own 'default'")]
         [InlineData("[option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go default 'Z' reason 'x']]", "is not one of")]
         [InlineData("[in plc4go reason 'x']", "a driver can only be 'not-in' or 'only' a language")]
+        [InlineData("[transport tcp] [in plc4go default-transport tcp default '1' reason 'x']", "a driver has no 'values' or 'default'")]
+        [InlineData("[transport tcp] [option 'a' int doc 'A.' [in plc4go default-transport tcp reason 'x']]", "only a driver has a default transport")]
+        [InlineData("[transport tcp] [in plc4go default-transport udp reason 'x']", "default transport 'udp' of plc4go is not one of the transports of 'demo'")]
+        [InlineData("[transport tls [not-in plc4go reason 'y']] [in plc4go default-transport tls reason 'x']", "default transport 'tls' of plc4go is not available in plc4go")]
+        [InlineData("[not-in plc4go reason 'y'] [transport tcp] [in plc4go default-transport tcp reason 'x']", "describes a language that does not have it")]
         [InlineData("[not-in plc4j plc4go reason 'x']", "no language is left that has it")]
         [InlineData("[only plc4j reason '']", "every deviation says why")]
         [InlineData("[only plc4j reason 'x'] [transport tcp [not-in plc4go reason 'y']]", "'plc4go' does not have driver 'demo'")]
@@ -269,6 +274,39 @@ namespace org.apache.plc4net.test.codegen
         }
 
         [Fact]
+        public void A_language_can_have_a_default_transport_of_its_own()
+        {
+            const string spec = @"[languages plc4j plc4go]
+[options demo default-transport cotp
+    [in plc4go default-transport tcp reason 'plc4go speaks COTP itself, over tcp']
+    [transport cotp port '102' [not-in plc4go reason 'plc4go has no cotp transport']]
+    [transport tcp port '102' [not-in plc4j reason 'plc4j reaches the device through cotp']]
+]
+";
+            var demo = _sut.Parse(spec, "demo.options").Driver("demo")!;
+
+            Assert.Equal("cotp", demo.DefaultTransport);
+            Assert.Equal("cotp", demo.DefaultTransportIn("plc4j"));
+            Assert.Equal("tcp", demo.DefaultTransportIn("plc4go"));
+            // The 'in' says nothing about which languages have the driver.
+            Assert.True(demo.IsIn("plc4go"));
+
+            // Without it, the shared default is one plc4go does not have.
+            var without = spec.Replace("[in plc4go default-transport tcp reason 'plc4go speaks COTP itself, over tcp']", "");
+            var exception = Assert.Throws<OptionsSpecException>(() => _sut.Parse(without, "bad.options"));
+            Assert.Contains("bad.options:2:33: default transport 'cotp' is not available in every language that has 'demo'", exception.Message);
+
+            var same = spec.Replace("default-transport tcp reason", "default-transport cotp reason")
+                .Replace("[not-in plc4go reason 'plc4go has no cotp transport']", "");
+            exception = Assert.Throws<OptionsSpecException>(() => _sut.Parse(same, "bad.options"));
+            Assert.Contains("bad.options:3:34: 'cotp' is the default transport of 'demo' anyway", exception.Message);
+
+            var twice = spec.Replace("[in plc4go default-transport tcp reason", "[in plc4go default-transport tcp default-transport tcp reason");
+            exception = Assert.Throws<OptionsSpecException>(() => _sut.Parse(twice, "bad.options"));
+            Assert.Contains("'default-transport' is given twice", exception.Message);
+        }
+
+        [Fact]
         public void The_digest_does_not_depend_on_the_line_breaks()
         {
             const string spec = "[languages plc4j]\n[options demo\n    [option 'a' int doc 'A.']\n]\n";
@@ -310,7 +348,7 @@ namespace org.apache.plc4net.test.codegen
         [Theory]
         [InlineData("[group encoding [option 'a' int doc 'A.']]", "3:6: expected 'option', 'override', 'transport', 'not-in' or 'only', found 'group'")]
         [InlineData("[transport tcp [option 'a' int doc 'A.']]", "3:21: expected 'not-in', 'only' or 'in', found 'option'")]
-        [InlineData("[option 'a' int doc 'A.' [in plc4go alias 'b' reason 'x']]", "3:41: expected 'values', 'default' or 'reason', found 'alias'")]
+        [InlineData("[option 'a' int doc 'A.' [in plc4go alias 'b' reason 'x']]", "3:41: expected 'values', 'default', 'default-transport' or 'reason', found 'alias'")]
         public void Refuses_what_is_not_part_of_the_format(string declaration, string expectedMessage)
         {
             var spec = "[languages plc4j plc4go]\n[options demo\n    " + declaration + "\n]\n";
@@ -465,6 +503,8 @@ namespace org.apache.plc4net.test.codegen
             Assert.Equal("How long a request may take, queueing included.", serial.Options[0].DocText);
             Assert.Equal("baud-rate", serial.Options.Last().Name);
             Assert.Equal("TestSerial", serial.CamelName);
+            Assert.Equal("serial", serial.DefaultTransportIn("plc4net"));
+            Assert.Equal("udp", serial.DefaultTransportIn("plc4go"));
         }
 
         private OptionsSpec ParseRepositoryFile(string path)

@@ -71,11 +71,13 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
      * One driver: the options of one protocol code of a connection string.
      *
      * @param code             the protocol code ({@code modbus-tcp})
-     * @param defaultTransport the transport used when the connection string names none, or {@code null}
+     * @param defaultTransport the transport used when the connection string names none, or {@code null}; see
+     *                         {@link #defaultTransportIn(String)} for a language that has its own
      * @param options          its options, inherited ones first, in file order
      * @param transports       the transports it supports, in file order
-     * @param deviations       the languages that do not have the driver ({@code not-in}, {@code only}); not
-     *                         inherited by a driver that extends it
+     * @param deviations       the languages that do not have the driver ({@code not-in}, {@code only}) and those with
+     *                         a default transport of their own ({@code in}, whose {@code defaultValue} is that
+     *                         transport's code); not inherited by a driver that extends it
      */
     public record Driver(String code, String defaultTransport, List<Option> options, List<Transport> transports,
                          List<Deviation> deviations) {
@@ -86,6 +88,18 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
 
         public Optional<String> notInReason(String language) {
             return Deviation.notInReason(deviations, language);
+        }
+
+        /**
+         * The transport a language uses when the connection string names none: its own
+         * ({@code [in <language> default-transport <code> ...]}), else the shared one; {@code null} if there is none.
+         */
+        public String defaultTransportIn(String language) {
+            return deviations.stream()
+                .filter(deviation -> deviation.kind() == Deviation.Kind.IN && deviation.languages().contains(language))
+                .map(Deviation::defaultValue)
+                .findFirst()
+                .orElse(defaultTransport);
         }
 
         /**
@@ -260,7 +274,8 @@ public record OptionsSpec(String sourceName, List<String> languages, List<Driver
      * @param kind         which kind of deviation
      * @param languages    the languages it is about
      * @param values       other allowed values ({@code in} only)
-     * @param defaultValue another default ({@code in} only), or {@code null}
+     * @param defaultValue another default ({@code in} only), or {@code null}; for the {@code in} of a driver, the
+     *                     language's own default transport
      * @param reason       why, written for users
      */
     public record Deviation(Kind kind, List<String> languages, List<String> values, String defaultValue,

@@ -203,6 +203,11 @@ class OptionsParserTest {
         other values without the default   | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go values 'Y' reason 'x']] | give that language its own 'default'
         another default outside the values | [option 'a' enum E values 'X' 'Y' default 'X' doc 'A.' [in plc4go default 'Z' reason 'x']] | is not one of
         a driver that is in a language     | [in plc4go reason 'x']                                                   | a driver can only be 'not-in' or 'only' a language
+        a driver default for a language    | [transport tcp] [in plc4go default-transport tcp default '1' reason 'x'] | a driver has no 'values' or 'default'
+        an option with a default transport | [transport tcp] [option 'a' int doc 'A.' [in plc4go default-transport tcp reason 'x']] | only a driver has a default transport
+        an own default transport undeclared | [transport tcp] [in plc4go default-transport udp reason 'x']            | default transport 'udp' of plc4go is not one of the transports of 'demo'
+        an own default transport not there | [transport tls [not-in plc4go reason 'y']] [in plc4go default-transport tls reason 'x'] | default transport 'tls' of plc4go is not available in plc4go
+        an own default transport elsewhere | [not-in plc4go reason 'y'] [transport tcp] [in plc4go default-transport tcp reason 'x'] | describes a language that does not have it
         a driver no language has           | [not-in plc4j plc4go reason 'x']                                         | no language is left that has it
         a driver deviation without reason  | [only plc4j reason '']                                                   | every deviation says why
         a transport where the driver isn't | [only plc4j reason 'x'] [transport tcp [not-in plc4go reason 'y']]       | 'plc4go' does not have driver 'demo'
@@ -263,6 +268,39 @@ class OptionsParserTest {
     }
 
     @Test
+    void aLanguageCanHaveADefaultTransportOfItsOwn() {
+        String spec = """
+            [languages plc4j plc4go]
+            [options demo default-transport cotp
+                [in plc4go default-transport tcp reason 'plc4go speaks COTP itself, over tcp']
+                [transport cotp port '102' [not-in plc4go reason 'plc4go has no cotp transport']]
+                [transport tcp port '102' [not-in plc4j reason 'plc4j reaches the device through cotp']]
+            ]
+            """;
+        Driver demo = SUT.parse(spec, "demo.options").driver("demo").orElseThrow();
+
+        assertThat(demo.defaultTransport()).isEqualTo("cotp");
+        assertThat(demo.defaultTransportIn("plc4j")).isEqualTo("cotp");
+        assertThat(demo.defaultTransportIn("plc4go")).isEqualTo("tcp");
+        // The 'in' says nothing about which languages have the driver.
+        assertThat(demo.isIn("plc4go")).isTrue();
+
+        // Without it, the shared default is one plc4go does not have.
+        String without = spec.replace("[in plc4go default-transport tcp reason 'plc4go speaks COTP itself, over tcp']", "");
+        OptionsSpecException exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(without, "bad.options"));
+        assertThat(exception.getMessage()).contains("bad.options:2:33: default transport 'cotp' is not available in every language that has 'demo'");
+
+        String same = spec.replace("default-transport tcp reason", "default-transport cotp reason")
+            .replace("[not-in plc4go reason 'plc4go has no cotp transport']", "");
+        exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(same, "bad.options"));
+        assertThat(exception.getMessage()).contains("bad.options:3:34: 'cotp' is the default transport of 'demo' anyway");
+
+        String twice = spec.replace("[in plc4go default-transport tcp reason", "[in plc4go default-transport tcp default-transport tcp reason");
+        exception = assertThrows(OptionsSpecException.class, () -> SUT.parse(twice, "bad.options"));
+        assertThat(exception.getMessage()).contains("'default-transport' is given twice");
+    }
+
+    @Test
     void theDigestDoesNotDependOnTheLineBreaks() {
         String spec = "[languages plc4j]\n[options demo\n    [option 'a' int doc 'A.']\n]\n";
 
@@ -302,7 +340,7 @@ class OptionsParserTest {
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
         a group                       | [group encoding [option 'a' int doc 'A.']]                                | 3:6: expected 'option', 'override', 'transport', 'not-in' or 'only', found 'group'
         an option under a transport   | [transport tcp [option 'a' int doc 'A.']]                                 | 3:21: expected 'not-in', 'only' or 'in', found 'option'
-        an alias                      | [option 'a' int doc 'A.' [in plc4go alias 'b' reason 'x']]                | 3:41: expected 'values', 'default' or 'reason', found 'alias'
+        an alias                      | [option 'a' int doc 'A.' [in plc4go alias 'b' reason 'x']]                | 3:41: expected 'values', 'default', 'default-transport' or 'reason', found 'alias'
         """)
     void refusesWhatIsNotPartOfTheFormat(String description, String declaration, String expectedMessage) {
         String spec = "[languages plc4j plc4go]\n[options demo\n    " + declaration + "\n]\n";

@@ -144,10 +144,10 @@ ${prefix}_TRANSPORT_DECLARATIONS: List[TransportDeclaration] = [
     TransportDeclaration(${helper.transportDeclaration(transport)}),
 </#list>
 ]
-<#if driver.defaultTransport()??>
+<#if driver.defaultTransportIn("plc4py")??>
 
 # The transport a ${driver.code()} connection string that names none uses.
-${prefix}_DEFAULT_TRANSPORT = ${helper.quote(driver.defaultTransport())}
+${prefix}_DEFAULT_TRANSPORT = ${helper.quote(driver.defaultTransportIn("plc4py"))}
 </#if>
 
 # The ports the transports of ${driver.code()} use when the connection string names none.

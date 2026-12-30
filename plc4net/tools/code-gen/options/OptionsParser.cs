@@ -311,7 +311,7 @@ namespace org.apache.plc4net.tools.codegen.options
         private sealed record RawTransport(Token Code, Token? Port, List<RawDeviation> Deviations);
 
         private sealed record RawDeviation(Token Kind, List<Token> Languages, List<Token> Values, Token? DefaultValue,
-            Token Reason);
+            Token? DefaultTransport, Token Reason);
 
         private sealed class Parser
         {
@@ -524,6 +524,7 @@ namespace org.apache.plc4net.tools.codegen.options
                 var languages = new List<Token>();
                 var values = new List<Token>();
                 Token? defaultValue = null;
+                Token? defaultTransport = null;
                 switch (kind.Text)
                 {
                     case "not-in":
@@ -550,8 +551,12 @@ namespace org.apache.plc4net.tools.codegen.options
                                 case "default":
                                     defaultValue = Once(defaultValue, keyword, Expect(TokenKind.String, "the default value"));
                                     break;
+                                // Only for a driver; the checks say so for an option.
+                                case "default-transport":
+                                    defaultTransport = Once(defaultTransport, keyword, Expect(TokenKind.Word, "a transport code"));
+                                    break;
                                 default:
-                                    throw new SyntaxError(keyword, "expected 'values', 'default' or 'reason', found " + keyword.Describe());
+                                    throw new SyntaxError(keyword, "expected 'values', 'default', 'default-transport' or 'reason', found " + keyword.Describe());
                             }
                         }
                         break;
@@ -565,7 +570,7 @@ namespace org.apache.plc4net.tools.codegen.options
                 ExpectWord("reason");
                 var reason = Expect(TokenKind.String, "the reason");
                 Expect(TokenKind.Close, "']'");
-                return new RawDeviation(kind, languages, values, defaultValue, reason);
+                return new RawDeviation(kind, languages, values, defaultValue, defaultTransport, reason);
             }
 
             private List<Token> Strings(string what)
@@ -713,9 +718,18 @@ namespace org.apache.plc4net.tools.codegen.options
                 var driverDeviations = CheckDeviations(driver.Deviations, null);
                 foreach (var deviation in driver.Deviations)
                 {
-                    if (deviation.Kind.IsWord("in"))
+                    if (!deviation.Kind.IsWord("in"))
                     {
-                        Problem(deviation.Kind, "a driver can only be 'not-in' or 'only' a language");
+                        continue;
+                    }
+                    // 'in' a driver gives a language a default transport of its own, and nothing else.
+                    if (deviation.DefaultTransport == null)
+                    {
+                        Problem(deviation.Kind, "a driver can only be 'not-in' or 'only' a language, or 'in' one with its own 'default-transport'");
+                    }
+                    else if (deviation.Values.Count > 0 || deviation.DefaultValue != null)
+                    {
+                        Problem(deviation.Kind, "a driver has no 'values' or 'default'; 'in' a driver only gives a language its own 'default-transport'");
                     }
                 }
                 var driverLanguages = _languages.Where(language => Deviation.IsIn(driverDeviations, language)).ToList();
@@ -827,6 +841,31 @@ namespace org.apache.plc4net.tools.codegen.options
                     transports.Add(new TransportSpec(transportCode, port, deviations));
                 }
                 var defaultTransport = driver.DefaultTransport?.Text;
+                // The languages that have a default transport of their own ('in <language> default-transport ...').
+                var ownDefaults = new HashSet<string>();
+                foreach (var deviation in driver.Deviations)
+                {
+                    if (!deviation.Kind.IsWord("in") || deviation.DefaultTransport == null)
+                    {
+                        continue;
+                    }
+                    var language = deviation.Languages[0].Text;
+                    var own = deviation.DefaultTransport;
+                    ownDefaults.Add(language);
+                    var transport = transports.FirstOrDefault(candidate => candidate.Code == own.Text);
+                    if (transport == null)
+                    {
+                        Problem(own, "default transport '" + own.Text + "' of " + language + " is not one of the transports of '" + code + "'");
+                    }
+                    else if (!transport.IsIn(language))
+                    {
+                        Problem(own, "default transport '" + own.Text + "' of " + language + " is not available in " + language);
+                    }
+                    else if (own.Text == defaultTransport)
+                    {
+                        Problem(own, "'" + own.Text + "' is the default transport of '" + code + "' anyway; leave the 'in' out");
+                    }
+                }
                 var declaredDefault = defaultTransport == null
                     ? null
                     : transports.FirstOrDefault(transport => transport.Code == defaultTransport);
@@ -834,9 +873,11 @@ namespace org.apache.plc4net.tools.codegen.options
                 {
                     Problem(driver.DefaultTransport!, "default transport '" + defaultTransport + "' is not one of the transports of '" + code + "'");
                 }
-                else if (declaredDefault != null && driverLanguages.Any(language => !declaredDefault.IsIn(language)))
+                else if (declaredDefault != null && driverLanguages.Any(language =>
+                             !ownDefaults.Contains(language) && !declaredDefault.IsIn(language)))
                 {
-                    Problem(driver.DefaultTransport!, "default transport '" + defaultTransport + "' is not available in every language that has '" + code + "'");
+                    Problem(driver.DefaultTransport!, "default transport '" + defaultTransport + "' is not available in every language that has '" + code + "'"
+                        + " (a language can have its own: '[in <language> default-transport <code> reason ...]')");
                 }
                 var result = new OptionsDriver(code, defaultTransport, options.ToList(), transports, driverDeviations);
                 _resolved[code] = result;
@@ -990,7 +1031,20 @@ namespace org.apache.plc4net.tools.codegen.options
                                 + raw.Languages[0].Text + "'; give that language its own 'default'");
                         }
                     }
-                    deviations.Add(new Deviation(kind, Texts(raw.Languages), Texts(raw.Values), raw.DefaultValue?.Text,
+                    var defaultValue = raw.DefaultValue?.Text;
+                    if (raw.DefaultTransport != null)
+                    {
+                        if (option != null)
+                        {
+                            Problem(raw.DefaultTransport, "only a driver has a default transport");
+                        }
+                        else
+                        {
+                            // A driver's 'in': the language's own default transport.
+                            defaultValue = raw.DefaultTransport.Text;
+                        }
+                    }
+                    deviations.Add(new Deviation(kind, Texts(raw.Languages), Texts(raw.Values), defaultValue,
                         raw.Reason.Text));
                 }
                 if (hasOnly && hasNotIn)

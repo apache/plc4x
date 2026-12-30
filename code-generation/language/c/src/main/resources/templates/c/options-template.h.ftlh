@@ -52,8 +52,8 @@ ${helper.fileName}
 
 /* ${helper.comment(driver.code())} */
 #define ${name}_PROTOCOL_CODE ${helper.quote(driver.code())}
-<#if driver.defaultTransport()??>
-#define ${name}_DEFAULT_TRANSPORT ${helper.quote(driver.defaultTransport())}
+<#if driver.defaultTransportIn("plc4c")??>
+#define ${name}_DEFAULT_TRANSPORT ${helper.quote(driver.defaultTransportIn("plc4c"))}
 <#else>
 /* No default transport: a connection string has to name one. */
 #define ${name}_DEFAULT_TRANSPORT NULL

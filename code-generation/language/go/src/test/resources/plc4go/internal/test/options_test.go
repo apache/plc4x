@@ -192,7 +192,8 @@ func TestTheTransports(t *testing.T) {
 	assert.Equal(t, "tcp", TestDeviceDefaultTransport)
 	// udp is not-in plc4go and tls only plc4j, so only tcp gets a port here.
 	assert.Equal(t, map[string][]string{"defaultTcpPort": {"1234"}}, TestDeviceDefaultPortOptions())
-	assert.Equal(t, "serial", TestSerialDefaultTransport)
+	// test-serial gives plc4go a default transport of its own ('in plc4go default-transport udp').
+	assert.Equal(t, "udp", TestSerialDefaultTransport)
 	assert.Equal(t, map[string][]string{"defaultUdpPort": {"1235"}}, TestSerialDefaultPortOptions())
 }
 

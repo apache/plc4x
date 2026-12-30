@@ -274,9 +274,10 @@ public class ConfigurationGenerator {
             .addJavadoc("The transport used when the connection string names none.\n")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(ParameterizedTypeName.get(Optional.class, String.class));
-        if (driver.defaultTransport() != null
-            && transports.stream().anyMatch(transport -> transport.code().equals(driver.defaultTransport()))) {
-            defaultTransport.addStatement("return $T.of($S)", Optional.class, driver.defaultTransport());
+        String defaultTransportCode = driver.defaultTransportIn(LANGUAGE);
+        if (defaultTransportCode != null
+            && transports.stream().anyMatch(transport -> transport.code().equals(defaultTransportCode))) {
+            defaultTransport.addStatement("return $T.of($S)", Optional.class, defaultTransportCode);
         } else {
             defaultTransport.addStatement("return $T.empty()", Optional.class);
         }

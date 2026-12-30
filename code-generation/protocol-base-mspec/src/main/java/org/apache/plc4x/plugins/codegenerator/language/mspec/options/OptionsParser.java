@@ -274,7 +274,7 @@ public class OptionsParser {
     }
 
     private record RawDeviation(Token kind, List<Token> languages, List<Token> values, Token defaultValue,
-                                Token reason) {
+                                Token defaultTransport, Token reason) {
     }
 
     private static class Parser {
@@ -437,6 +437,7 @@ public class OptionsParser {
             List<Token> languages = new ArrayList<>();
             List<Token> values = new ArrayList<>();
             Token defaultValue = null;
+            Token defaultTransport = null;
             switch (kind.text()) {
                 case "not-in", "only" -> {
                     while (peek().kind() == TokenKind.WORD && !peek().isWord("reason")) {
@@ -455,7 +456,9 @@ public class OptionsParser {
                                 values = strings("at least one value");
                             }
                             case "default" -> defaultValue = once(defaultValue, keyword, expect(TokenKind.STRING, "the default value"));
-                            default -> throw new SyntaxError(keyword, "expected 'values', 'default' or 'reason', found " + keyword.describe());
+                            // Only for a driver; the checks say so for an option.
+                            case "default-transport" -> defaultTransport = once(defaultTransport, keyword, expect(TokenKind.WORD, "a transport code"));
+                            default -> throw new SyntaxError(keyword, "expected 'values', 'default', 'default-transport' or 'reason', found " + keyword.describe());
                         }
                     }
                 }
@@ -467,7 +470,7 @@ public class OptionsParser {
             expectWord("reason");
             Token reason = expect(TokenKind.STRING, "the reason");
             expect(TokenKind.CLOSE, "']'");
-            return new RawDeviation(kind, languages, values, defaultValue, reason);
+            return new RawDeviation(kind, languages, values, defaultValue, defaultTransport, reason);
         }
 
         private List<Token> strings(String what) {
@@ -580,8 +583,14 @@ public class OptionsParser {
             // Which languages have the driver. Not inherited: like its transports, a driver states it itself.
             List<Deviation> driverDeviations = checkDeviations(driver.deviations(), null);
             for (RawDeviation deviation : driver.deviations()) {
-                if (deviation.kind().isWord("in")) {
-                    problem(deviation.kind(), "a driver can only be 'not-in' or 'only' a language");
+                if (!deviation.kind().isWord("in")) {
+                    continue;
+                }
+                // 'in' a driver gives a language a default transport of its own, and nothing else.
+                if (deviation.defaultTransport() == null) {
+                    problem(deviation.kind(), "a driver can only be 'not-in' or 'only' a language, or 'in' one with its own 'default-transport'");
+                } else if (!deviation.values().isEmpty() || deviation.defaultValue() != null) {
+                    problem(deviation.kind(), "a driver has no 'values' or 'default'; 'in' a driver only gives a language its own 'default-transport'");
                 }
             }
             List<String> driverLanguages = languages.stream()
@@ -674,12 +683,33 @@ public class OptionsParser {
                 transports.add(new Transport(transportCode, port, deviations));
             }
             String defaultTransport = driver.defaultTransport() == null ? null : driver.defaultTransport().text();
+            // The languages that have a default transport of their own ('in <language> default-transport ...').
+            Set<String> ownDefaults = new HashSet<>();
+            for (RawDeviation deviation : driver.deviations()) {
+                if (!deviation.kind().isWord("in") || deviation.defaultTransport() == null) {
+                    continue;
+                }
+                String language = deviation.languages().get(0).text();
+                Token own = deviation.defaultTransport();
+                ownDefaults.add(language);
+                Transport transport = transports.stream()
+                    .filter(candidate -> candidate.code().equals(own.text())).findFirst().orElse(null);
+                if (transport == null) {
+                    problem(own, "default transport '" + own.text() + "' of " + language + " is not one of the transports of '" + code + "'");
+                } else if (!transport.isIn(language)) {
+                    problem(own, "default transport '" + own.text() + "' of " + language + " is not available in " + language);
+                } else if (own.text().equals(defaultTransport)) {
+                    problem(own, "'" + own.text() + "' is the default transport of '" + code + "' anyway; leave the 'in' out");
+                }
+            }
             Transport declaredDefault = defaultTransport == null ? null : transports.stream()
                 .filter(transport -> transport.code().equals(defaultTransport)).findFirst().orElse(null);
             if (defaultTransport != null && declaredDefault == null) {
                 problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not one of the transports of '" + code + "'");
-            } else if (declaredDefault != null && driverLanguages.stream().anyMatch(language -> !declaredDefault.isIn(language))) {
-                problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not available in every language that has '" + code + "'");
+            } else if (declaredDefault != null && driverLanguages.stream()
+                .anyMatch(language -> !ownDefaults.contains(language) && !declaredDefault.isIn(language))) {
+                problem(driver.defaultTransport(), "default transport '" + defaultTransport + "' is not available in every language that has '" + code + "'"
+                    + " (a language can have its own: '[in <language> default-transport <code> reason ...]')");
             }
             Driver result = new Driver(code, defaultTransport, List.copyOf(options.values()), List.copyOf(transports),
                 driverDeviations);
@@ -807,8 +837,17 @@ public class OptionsParser {
                             + raw.languages().get(0).text() + "'; give that language its own 'default'");
                     }
                 }
-                deviations.add(new Deviation(kind, texts(raw.languages()), texts(raw.values()),
-                    raw.defaultValue() == null ? null : raw.defaultValue().text(), raw.reason().text()));
+                String defaultValue = raw.defaultValue() == null ? null : raw.defaultValue().text();
+                if (raw.defaultTransport() != null) {
+                    if (option != null) {
+                        problem(raw.defaultTransport(), "only a driver has a default transport");
+                    } else {
+                        // A driver's 'in': the language's own default transport.
+                        defaultValue = raw.defaultTransport().text();
+                    }
+                }
+                deviations.add(new Deviation(kind, texts(raw.languages()), texts(raw.values()), defaultValue,
+                    raw.reason().text()));
             }
             if (hasOnly && hasNotIn) {
                 problem(rawDeviations.get(0).kind(), "'only' and 'not-in' do not mix: say which languages have it, or which do not");

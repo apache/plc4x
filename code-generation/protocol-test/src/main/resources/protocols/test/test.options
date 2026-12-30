@@ -72,6 +72,7 @@
 
 [options test-serial extends test-device default-transport serial
     [not-in plc4py reason 'plc4py has no serial driver']
+    [in plc4go default-transport udp reason 'plc4go reaches the test serial device over UDP unless told otherwise']
     [override 'request-timeout-ms' doc 'How long a request may take, queueing included.']
     [option 'baud-rate' int default '9600' range '1..'
         doc 'An option of the extending driver only.']

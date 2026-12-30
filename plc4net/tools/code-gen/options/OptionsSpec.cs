@@ -53,6 +53,14 @@ namespace org.apache.plc4net.tools.codegen.options
 
         public string? NotInReason(string language) => Deviation.NotInReason(Deviations, language);
 
+        /// <summary>
+        /// The transport a language uses when the connection string names none: its own
+        /// (<c>[in &lt;language&gt; default-transport &lt;code&gt; ...]</c>, kept as that deviation's
+        /// <c>DefaultValue</c>), else the shared one; <c>null</c> if there is none.
+        /// </summary>
+        public string? DefaultTransportIn(string language) => Deviations.FirstOrDefault(deviation =>
+            deviation.Kind == DeviationKind.In && deviation.Languages.Contains(language))?.DefaultValue ?? DefaultTransport;
+
         public IReadOnlyList<OptionSpec> OptionsIn(string language) =>
             Options.Where(option => option.IsIn(language)).ToList();
 

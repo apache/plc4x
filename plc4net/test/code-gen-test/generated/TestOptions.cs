@@ -30,7 +30,7 @@ namespace org.apache.plc4net.test.codegen.options
     public static class TestOptionsSpecification
     {
         /// <summary>The SHA-256 of test.options (UTF-8, LF line breaks) this code was generated from.</summary>
-        public const string Sha256 = "267b135ae386a018da6fbfa287bb9d0b363a09c181647b595e093b6ffc778ff0";
+        public const string Sha256 = "d8dd7a237ae63807dfa5822d7a862afec2c016a2bf684ec3e1b73f424e0f4458";
 
         /// <summary>The drivers of the specification plc4net does not have, with the reason.</summary>
         public static readonly IReadOnlyDictionary<string, string> DriversNotHere = new Dictionary<string, string>

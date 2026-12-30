@@ -327,9 +327,9 @@ namespace org.apache.plc4net.tools.codegen.options
             code.Append("        };\n\n");
 
             code.Append("        /// <summary>The transport of a connection string that names none.</summary>\n")
-                .Append(driver.DefaultTransport == null
+                .Append(driver.DefaultTransportIn(Language) == null
                     ? "        public const string? DefaultTransport = null;\n\n"
-                    : "        public const string DefaultTransport = " + Quote(driver.DefaultTransport) + ";\n\n")
+                    : "        public const string DefaultTransport = " + Quote(driver.DefaultTransportIn(Language)!) + ";\n\n")
                 .Append("        /// <summary>The port of each transport plc4net has, when the connection string names none.</summary>\n")
                 .Append("        public static readonly IReadOnlyDictionary<string, int> DefaultPorts = new Dictionary<string, int>\n        {\n");
             foreach (var transport in driver.TransportsIn(Language).Where(transport => transport.Port != null))

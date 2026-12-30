@@ -122,10 +122,10 @@ var ${typeName}Declarations = []spiOptions.Declaration{
 	{${helper.declaration(option)}},
 </#list>
 }
-<#if driver.defaultTransport()??>
+<#if driver.defaultTransportIn("plc4go")??>
 
 // ${driver.camelName()}DefaultTransport is the transport a ${driver.code()} connection string that names none uses.
-const ${driver.camelName()}DefaultTransport = ${helper.quote(driver.defaultTransport())}
+const ${driver.camelName()}DefaultTransport = ${helper.quote(driver.defaultTransportIn("plc4go"))}
 </#if>
 
 // ${driver.camelName()}DefaultPortOptions are the driver options that give the transports of ${driver.code()} their
