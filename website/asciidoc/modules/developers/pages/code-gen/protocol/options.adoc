@@ -18,7 +18,8 @@
 = The options specification
 
 Status: *pilot*. Modbus (TCP, RTU, ASCII) generates its Java, Go, Python and C# configuration code, and
-what PLC4C has of it, from `modbus.options`; the other protocols and languages still declare their options by hand. This page describes
+what PLC4C has of it, from `modbus.options`; EtherNet/IP (`eip`, `logix`) generates its Java and Go code from
+`eip.options`; the other protocols and languages still declare their options by hand. This page describes
 what the parser and the generators implement; what later protocols will need is listed under <<open>>.
 
 == Why
@@ -323,7 +324,11 @@ of the options file) to `generate`; that needs a build-tools release and is not 
 
 The output flavor `configuration` of the Java language output. Each driver's classes go into the package the
 `configurationPackages` option names for its code (default `org.apache.plc4x.java.<protocol>.configuration`);
-Modbus keeps its packages `...modbus.tcp.config`, `...rtu.config` and `...ascii.config`, so no class moves:
+Modbus keeps its packages `...modbus.tcp.config`, `...rtu.config` and `...ascii.config`, so no class moves.
+The option `configurationClassNames` names a driver's configuration class where it is not `<Code>Configuration`:
+EtherNet/IP keeps `EIPConfiguration`, which its drivers `eip` and `logix` share. Drivers that name the same class in
+the same package share it; it is generated once, and the generation fails when it would come out differently for one
+of them (an `override`, a deviation, another language list):
 
 * `<Code>Configuration implements Configuration` (`ModbusTcpConfiguration`): one field per option in file
   order, with the annotations the hand-written classes had (`@ConfigurationParameter`, `@Description` with the
@@ -592,6 +597,15 @@ and PLC4Go do. It keeps its own `subscription-polling-interval-ms` (default 1000
 | |scope |`cotp.local-rack`, `cotp.local-slot`, `cotp.remote-rack`, `cotp.remote-slot`: a transport option in Java,
 a driver option in Go, same names
 
+|EtherNet/IP |aliases in Go |`bigEndian`, `forceUnconnectedOperation`, `communicationPath`, `connectionSerialNumber`
+(old camel-case names, which PLC4J never read): kept by hand in `Configuration.go` with a deprecation warning, the
+camel-case one winning when both are given, as before
+| |ranges |`backplane`, `slot` (-128..127), `connection-serial-number` (0..65535), `request-timeout-ms` (from 1;
+PLC4J fails every request at once with 0): PLC4Go refuses a value outside,
+PLC4J takes it and casts it to the field it travels in, or fails when that is written (the generated Java does not
+enforce ranges yet)
+| |both ignore |`big-endian` on `logix`: both drivers always speak little-endian there
+
 |ADS |aliases in Go |`sourceAmsNetId`, `sourceAmsPort`, `targetAmsNetId`, `targetAmsPort`, `requestTimeoutMs`,
 `loadSymbolAndDataTypeTables` (old camel-case names)
 | |only Go |`traceEnabled`, read by the connection, not the configuration
@@ -626,7 +640,7 @@ Later, not part of the pilot:
   description.
 . *Options under a prefix and old spellings.* S7 needs driver options under its transport's prefix
   (`cotp.remote-slot`), OPC UA a group of options under a prefix (`encoding.*`), ADS the old camel-case names Go
-  still accepts. Each is added to the format, the parser and both generators by the protocol that is migrated with
+  still accepts (EtherNet/IP translates its four by hand until then). Each is added to the format, the parser and both generators by the protocol that is migrated with
   it, so the format never describes what no generator does.
 . *Transport specifications.* The same format, one file per transport (`tcp.options`, `serial.options`), once
   two protocols are migrated; until then transports keep their Java configuration classes and Go its
