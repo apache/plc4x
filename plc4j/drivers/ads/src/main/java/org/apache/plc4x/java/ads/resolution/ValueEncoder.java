@@ -62,11 +62,20 @@ public final class ValueEncoder {
         // Partial-array write: caller supplied a nested PlcList for remaining dims.
         if (!tag.remainingArrayInfo().isEmpty()) {
             AdsDataTypeTableEntry dataType = dataTypeTable.get(tag.dataTypeName());
-            if (dataType == null) {
-                throw new BufferException("Unknown array data type: " + tag.dataTypeName());
-            }
             if (!(value instanceof PlcList list)) {
                 throw new PlcRuntimeException("Expected PlcList for array tag " + tag.dataTypeName());
+            }
+            if (dataType == null || dataType.getArrayInfo().isEmpty()) {
+                // A direct address's selection (0x4040/0[0..3]:INT): the type it names is that
+                // of each element, which need not be in the table at all.
+                encodeDimensions(wb, tag.remainingArrayInfo(), list, element -> {
+                    if (dataType != null) {
+                        encodeEntry(wb, dataType, element, "element");
+                    } else {
+                        encodePrimitive(wb, element, tag.dataTypeName(), tag.stringLength());
+                    }
+                });
+                return;
             }
             encodePartialArray(wb, dataType, tag.remainingArrayInfo(), list);
             return;
@@ -76,10 +85,9 @@ public final class ValueEncoder {
             if (dataType == null) {
                 throw new BufferException("Unknown struct data type: " + tag.dataTypeName());
             }
-            if (!(value instanceof PlcStruct s)) {
-                throw new PlcRuntimeException("Expected PlcStruct for struct tag " + tag.dataTypeName());
-            }
-            encodeStruct(wb, AdsTypeResolution.underlyingType(dataTypeTable, dataType, resolved), s);
+            // Encoded as the type it stands for: a direct address may name an enum or an alias
+            // of the table, which is no struct.
+            encodeEntry(wb, dataType, value, "tag " + tag.dataTypeName());
             return;
         }
         if (tag.plcValueType() == PlcValueType.List) {
@@ -101,8 +109,20 @@ public final class ValueEncoder {
                                     AdsDataTypeTableEntry arrayDataType,
                                     List<AdsDataTypeArrayInfo> dims,
                                     PlcList list) throws BufferException {
+        encodeDimensions(wb, dims, list, v -> encodeLeafElement(wb, arrayDataType, v));
+    }
+
+    /**
+     * Encodes {@code dims.size()} levels of nested PlcList, handing each innermost value - one
+     * element, whatever its type - to {@code element}. A list given for an element is that
+     * element's value, as the decoder reads an element that is itself an array: spreading it over
+     * the elements wrote the inner array's values as elements of the outer one.
+     */
+    private void encodeDimensions(WriteBuffer wb, List<AdsDataTypeArrayInfo> dims, PlcList list,
+                                  ElementWriter element) throws BufferException {
         if (dims.isEmpty()) {
-            encodeArrayElement(wb, arrayDataType, list);
+            // No dimension left to spread it over, as the decoder reads it: one element.
+            element.write(list);
             return;
         }
         AdsDataTypeArrayInfo cur = dims.get(0);
@@ -114,29 +134,20 @@ public final class ValueEncoder {
         List<AdsDataTypeArrayInfo> rest = dims.subList(1, dims.size());
         for (PlcValue v : list.getList()) {
             if (rest.isEmpty()) {
-                // One element, whatever its type: a list where the element is itself an array, as
-                // the decoder reads it. Spreading a list over the elements here wrote the inner
-                // array's values as elements of the outer one.
-                encodeLeafElement(wb, arrayDataType, v);
+                element.write(v);
             } else {
                 if (!(v instanceof PlcList inner)) {
                     throw new PlcRuntimeException("Expected nested PlcList for multi-dim array");
                 }
-                encodePartialArray(wb, arrayDataType, rest, inner);
+                encodeDimensions(wb, rest, inner, element);
             }
         }
     }
 
-    /**
-     * For the inner-most array level when the element is itself a PlcList (struct etc. is handled
-     * via {@link #encodeLeafElement}). This shouldn't actually be reached in practice — kept as a
-     * safety net.
-     */
-    private void encodeArrayElement(WriteBuffer wb, AdsDataTypeTableEntry arrayDataType,
-                                    PlcList listValue) throws BufferException {
-        for (PlcValue v : listValue.getList()) {
-            encodeLeafElement(wb, arrayDataType, v);
-        }
+    /** Encodes one element of an array. */
+    @FunctionalInterface
+    private interface ElementWriter {
+        void write(PlcValue element) throws BufferException;
     }
 
     /** Encode a single element of {@code arrayDataType}; element type from secondary name. */

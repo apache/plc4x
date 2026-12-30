@@ -139,8 +139,12 @@ public final class ValueDecoder {
         // the element type for the inner-most level.
         if (!tag.remainingArrayInfo().isEmpty()) {
             AdsDataTypeTableEntry dataType = dataTypeTable.get(tag.dataTypeName());
-            if (dataType == null) {
-                throw new BufferException("Unknown array data type: " + tag.dataTypeName());
+            if (dataType == null || dataType.getArrayInfo().isEmpty()) {
+                // A direct address's selection (0x4040/0[0..3]:INT): the type it names is that
+                // of each element, which need not be in the table at all.
+                return decodeDimensions(d, tag.dataTypeName(), tag.remainingArrayInfo(),
+                    () -> dataType != null ? decodeEntry(d, rb, dataType)
+                        : decodePrimitive(d, rb, tag.dataTypeName(), tag.stringLength()));
             }
             return decodeDimensions(d, rb, dataType, tag.remainingArrayInfo());
         }
@@ -151,7 +155,9 @@ public final class ValueDecoder {
             if (dataType == null) {
                 throw new BufferException("Unknown struct data type: " + tag.dataTypeName());
             }
-            return decodeStruct(d, rb, AdsTypeResolution.underlyingType(dataTypeTable, dataType, resolved));
+            // Decoded as the type it stands for: a direct address may name an enum or an alias
+            // of the table, which is no struct.
+            return decodeEntry(d, rb, dataType);
         }
         if (tag.plcValueType() == PlcValueType.List) {
             // Whole array — type table has the dimensions.
@@ -171,10 +177,19 @@ public final class ValueDecoder {
      */
     private PlcValue decodeDimensions(Decoding d, ReadBuffer rb, AdsDataTypeTableEntry arrayDataType,
                                       List<AdsDataTypeArrayInfo> dims) throws BufferException {
+        return decodeDimensions(d, arrayDataType.getMainName(), dims, () -> decodeArrayElement(d, rb, arrayDataType));
+    }
+
+    /**
+     * Decode {@code dims.size()} levels of nested PlcList whose innermost values {@code element}
+     * decodes, one call per element.
+     */
+    private PlcValue decodeDimensions(Decoding d, String typeName, List<AdsDataTypeArrayInfo> dims,
+                                      ValueReader element) throws BufferException {
         if (dims.isEmpty()) {
-            return decodeArrayElement(d, rb, arrayDataType);
+            return element.read();
         }
-        return decodeValue(d, COST_PER_VALUE, arrayDataType.getMainName(), () -> {
+        return decodeValue(d, COST_PER_VALUE, typeName, () -> {
             AdsDataTypeArrayInfo cur = dims.get(0);
             List<AdsDataTypeArrayInfo> rest = dims.subList(1, dims.size());
             long count = cur.getNumElements();
@@ -183,11 +198,11 @@ public final class ValueDecoder {
             // saying so up front spares the loop. The list is not pre-sized to the untrusted count.
             if (count > d.budget / COST_PER_VALUE + d.readingNothingLeft) {
                 throw new BufferException("The data type table describes " + count + " elements of '"
-                    + arrayDataType.getMainName() + "', more than the data holds");
+                    + typeName + "', more than the data holds");
             }
             List<PlcValue> elements = new ArrayList<>((int) Math.min(count, MAX_INITIAL_CAPACITY));
             for (long i = 0; i < count; i++) {
-                elements.add(decodeDimensions(d, rb, arrayDataType, rest));
+                elements.add(decodeDimensions(d, typeName, rest, element));
             }
             return new PlcList(elements);
         });
@@ -265,8 +280,8 @@ public final class ValueDecoder {
     }
 
     /**
-     * Decodes a value of the type a data type table entry describes, such as the type of a
-     * subscribed symbol. An enum, alias or subrange is decoded as the type it names.
+     * Decodes a value of the type a data type table entry describes. An enum, alias or subrange is
+     * decoded as the type it names.
      */
     public PlcValue decodeValueOf(ReadBuffer rb, AdsDataTypeTableEntry type) throws BufferException {
         return decodeEntry(new Decoding(rb, Long.MAX_VALUE), rb, type);

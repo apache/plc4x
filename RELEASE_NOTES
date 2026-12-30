@@ -634,6 +634,14 @@ Bug Fixes
   read nor written: the value failed to decode or encode, which
   answered INTERNAL_ERROR. It is a list of the elements now.
 
+- plc4j ADS: reading a direct address with a selection
+  (0x4040/0[0..3]:INT) answered INTERNAL_ERROR and writing it
+  INVALID_DATA, and a direct address naming an enum or alias of
+  the device's data type table (0x4040/0:E_MODE) was read as an
+  empty struct and could not be written. The first is read and
+  written as a list of its elements now, the second as the type
+  the enum or alias stands for.
+
 - plc4j ADS: writing an array whose elements are arrays (ARRAY
   [0..1] OF ARRAY [1..3] OF INT) failed with INVALID_DATA, while
   reading it worked. It is written from the same list of lists a
