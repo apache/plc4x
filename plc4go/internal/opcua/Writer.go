@@ -138,13 +138,14 @@ func (m *Writer) WriteSync(ctx context.Context, writeRequest apiModel.PlcWriteRe
 			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrapf(err, "Unable to read the reply")))
 			return
 		}
-		if writeResponse, ok := reply.(readWriteModel.WriteResponse); ok {
+		// The response is the body of the extension object, not the object itself.
+		if writeResponse, ok := reply.GetBody().(readWriteModel.WriteResponse); ok {
 			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, spiModel.NewDefaultPlcWriteResponse(m.writeResponse(writeRequest, writeResponse.GetResults())), nil))
 			return
 		} else {
-			if serviceFault, ok := reply.(readWriteModel.ServiceFault); ok {
+			if serviceFault, ok := reply.GetBody().(readWriteModel.ServiceFault); ok {
 				header := serviceFault.GetResponseHeader()
-				m.log.Error().Interface("header", header).Msg("Read request ended up with ServiceFault")
+				m.log.Error().Interface("header", header).Msg("Write request ended up with ServiceFault")
 			} else {
 				m.log.Error().Interface("reply", reply).Msg("Remote party returned an error")
 			}

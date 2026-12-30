@@ -359,6 +359,41 @@ func TestConnection_read_withAPeer(t *testing.T) {
 	assert.NotEqual(t, "OK", response.GetResponseCode("unknown").GetName())
 }
 
+// Values written to scalar nodes of a few types reach the server and read back the same.
+func TestConnection_write_withAPeer(t *testing.T) {
+	connection, _, _ := connectToPeer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	values := map[string]any{
+		"int16":  int16(-1234),
+		"int32":  int32(-12345678),
+		"uint32": uint32(305419896),
+		"float":  float32(3.25),
+		"double": 2.718281828459045,
+		"string": "Hello PLC4X",
+	}
+	writeBuilder := connection.WriteRequestBuilder()
+	for name, value := range values {
+		writeBuilder.AddTagAddress(name, peerTags[name], value)
+	}
+	writeRequest, err := writeBuilder.Build()
+	require.NoError(t, err)
+	writeResult := <-writeRequest.Execute(ctx)
+	require.NoError(t, writeResult.GetErr())
+	for name := range values {
+		assert.Equal(t, "OK", writeResult.GetResponse().GetResponseCode(name).GetName(), "write %s", name)
+	}
+
+	response := readFromPeer(t, ctx, connection, peerTags)
+	assert.Equal(t, int16(-1234), response.GetValue("int16").GetInt16())
+	assert.Equal(t, int32(-12345678), response.GetValue("int32").GetInt32())
+	assert.Equal(t, uint32(305419896), response.GetValue("uint32").GetUint32())
+	assert.Equal(t, float32(3.25), response.GetValue("float").GetFloat32())
+	assert.Equal(t, 2.718281828459045, response.GetValue("double").GetFloat64())
+	assert.Equal(t, "Hello PLC4X", response.GetValue("string").GetString())
+}
+
 // A server that answers a read with fewer results than items fails the items without one.
 func TestConnection_read_withoutResults(t *testing.T) {
 	connection, peer, _ := connectToPeer(t)
