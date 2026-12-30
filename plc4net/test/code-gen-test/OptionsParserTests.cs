@@ -198,6 +198,7 @@ namespace org.apache.plc4net.test.codegen
         [InlineData("[transport tcp] [in plc4go default-transport udp reason 'x']", "default transport 'udp' of plc4go is not one of the transports of 'demo'")]
         [InlineData("[transport tls [not-in plc4go reason 'y']] [in plc4go default-transport tls reason 'x']", "default transport 'tls' of plc4go is not available in plc4go")]
         [InlineData("[not-in plc4go reason 'y'] [transport tcp] [in plc4go default-transport tcp reason 'x']", "describes a language that does not have it")]
+        [InlineData("[only plc4j reason 'y'] [transport tcp] [in plc4go default-transport tcp reason 'x']", "describes a language that does not have it")]
         [InlineData("[not-in plc4j plc4go reason 'x']", "no language is left that has it")]
         [InlineData("[only plc4j reason '']", "every deviation says why")]
         [InlineData("[only plc4j reason 'x'] [transport tcp [not-in plc4go reason 'y']]", "'plc4go' does not have driver 'demo'")]
@@ -304,6 +305,26 @@ namespace org.apache.plc4net.test.codegen
             var twice = spec.Replace("[in plc4go default-transport tcp reason", "[in plc4go default-transport tcp default-transport tcp reason");
             exception = Assert.Throws<OptionsSpecException>(() => _sut.Parse(twice, "bad.options"));
             Assert.Contains("'default-transport' is given twice", exception.Message);
+        }
+
+        // 'only' says which languages have the driver; the own default transport is one of them, and a language the
+        // driver is not in needs no default transport, also not the shared one.
+        [Fact]
+        public void A_language_of_only_can_have_a_default_transport_of_its_own()
+        {
+            const string spec = @"[languages plc4j plc4go plc4py]
+[options demo default-transport cotp
+    [only plc4j plc4go reason 'plc4py has no demo driver']
+    [in plc4go default-transport tcp reason 'plc4go speaks COTP itself, over tcp']
+    [transport cotp port '102' [not-in plc4go reason 'plc4go has no cotp transport']]
+    [transport tcp port '102' [not-in plc4j reason 'plc4j reaches the device through cotp']]
+]
+";
+            var demo = _sut.Parse(spec, "demo.options").Driver("demo")!;
+
+            Assert.Equal("cotp", demo.DefaultTransportIn("plc4j"));
+            Assert.Equal("tcp", demo.DefaultTransportIn("plc4go"));
+            Assert.False(demo.IsIn("plc4py"));
         }
 
         [Fact]
