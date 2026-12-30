@@ -2544,21 +2544,36 @@ public class OpcuaConnection extends ConnectionBase<OpcuaConfiguration> implemen
             });
     }
 
+    /** The longest publishing interval the client follows; publish timeouts are ten of them. */
+    static final long MAX_PUBLISHING_INTERVAL_MS = 3_600_000L;
+
     /**
-     * The publishing interval the server actually granted, in milliseconds. Servers are free to
-     * revise the interval we requested (typically upwards, to their smallest supported rate).
-     * Falls back to the requested value if the server reports something unusable.
+     * The shortest publishing interval a server can make the client follow, unless the client
+     * asked for a shorter one itself. Publish requests of all subscriptions share one scheduler.
      */
-    private static long revisedPublishingInterval(CreateSubscriptionResponse response, long requestedCycleTime) {
+    static final long MIN_REVISED_PUBLISHING_INTERVAL_MS = 50L;
+
+    /**
+     * The interval publish requests are sent at, in milliseconds: the one the server granted.
+     * Servers are free to revise the interval we requested, upwards to their smallest supported
+     * rate or downwards to their largest. A revision is followed down to
+     * {@link #MIN_REVISED_PUBLISHING_INTERVAL_MS} (or the requested interval, if that is shorter),
+     * so the server cannot make the client send publish requests at any rate it likes, and capped
+     * at {@link #MAX_PUBLISHING_INTERVAL_MS}. The requested value is kept when the server reports
+     * something unusable. Never below 1 ms, which a schedule needs.
+     */
+    static long revisedPublishingInterval(CreateSubscriptionResponse response, long requestedCycleTime) {
         double revised = response.getRevisedPublishingInterval();
-        if (revised <= 0) {
-            return requestedCycleTime;
+        long effective = requestedCycleTime;
+        if (Double.isFinite(revised) && revised > 0) {
+            long revisedMillis = Math.min(Math.round(revised), MAX_PUBLISHING_INTERVAL_MS);
+            effective = Math.max(revisedMillis, Math.min(requestedCycleTime, MIN_REVISED_PUBLISHING_INTERVAL_MS));
+            if (revisedMillis != requestedCycleTime) {
+                LOGGER.debug("Server revised the publishing interval from {}ms to {}ms, publishing every {}ms",
+                    requestedCycleTime, revisedMillis, effective);
+            }
         }
-        long revisedMillis = Math.round(revised);
-        if (revisedMillis != requestedCycleTime) {
-            LOGGER.debug("Server revised the publishing interval from {}ms to {}ms", requestedCycleTime, revisedMillis);
-        }
-        return revisedMillis;
+        return Math.max(effective, 1L);
     }
 
     private CompletableFuture<CreateSubscriptionResponse> onSubscribeCreateSubscription(long cycleTime) {
