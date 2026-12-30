@@ -377,6 +377,14 @@ func writeAndReadBack(t *testing.T, ctx context.Context, connection *Connection,
 	assert.Equal(t, value, response.GetValue("string").GetString())
 }
 
+// sendingKeys are the keys the connection sends with now.
+func sendingKeys(connection *Connection) symmetricKeys {
+	security := connection.channel.codec.security.Load()
+	security.lock.Lock()
+	defer security.lock.Unlock()
+	return security.current.sending
+}
+
 func messageSecurityOption(mode readWriteModel.MessageSecurityMode) string {
 	if mode == modeSign {
 		return "SIGN"
@@ -411,11 +419,9 @@ func TestConnection_secured_withAPeer(t *testing.T) {
 
 			// 32000 bytes: several chunks of at most 8196 bytes each way.
 			writeAndReadBack(t, ctx, connection, strings.Repeat("0123456789abcdef", 2000))
-			keys := connection.channel.codec.security.Load().current.sending
+			keys := sendingKeys(connection)
 			require.Eventually(t, func() bool { return slices.Contains(peer.saw(), "RenewSecureChannel") }, 5*time.Second, 10*time.Millisecond, "a renewal: %v", peer.saw())
-			assert.Eventually(t, func() bool {
-				return !assert.ObjectsAreEqual(keys, connection.channel.codec.security.Load().current.sending)
-			}, 5*time.Second, 10*time.Millisecond, "new keys")
+			assert.Eventually(t, func() bool { return !assert.ObjectsAreEqual(keys, sendingKeys(connection)) }, 5*time.Second, 10*time.Millisecond, "new keys")
 			writeAndReadBack(t, ctx, connection, "after the renewal")
 			writeAndReadBack(t, ctx, connection, strings.Repeat("after the renewal ", 1000))
 
