@@ -662,6 +662,12 @@ Bug Fixes
   status code was only checked when no value was specified, so a
   DataValue carrying a value alongside a Bad or Uncertain status
   was reported as OK.
+- plc4go SPI: with trace logging, the message codec rendered every
+  message it received once for each request waiting for an answer,
+  before handing the message to the request it answers. For a large
+  message, such as an ADS data-type table, that took longer than
+  the request timeout. The trace log there now names the message
+  type only; the codec worker's trace still logs the message.
 
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this

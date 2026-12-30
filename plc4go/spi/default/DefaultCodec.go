@@ -331,8 +331,13 @@ func (m *defaultCodec) HandleMessages(message spi.Message) bool {
 		expectationLog.Trace().Msg("Checking expectation")
 		// Check if the current message matches the expectations
 		// If it does, let it handle the message.
+		// The message is named by its type only: the receive worker logs it in full ("got message",
+		// with traceDefaultMessageCodecWorker). Rendering it here would happen for every expectation
+		// checked, and before the matching one gets the message, on the clock of the request
+		// waiting for it: a large message (the ADS data-type table) took longer than the ADS
+		// request timeout to render with the testing logger under the race detector.
 		if accepts := expectation.GetAcceptsMessage()(message); accepts {
-			expectationLog.Trace().Interface("handleMessage", message).Msg("accepts message")
+			expectationLog.Trace().Type("handleMessage", message).Msg("accepts message")
 			// TODO: decouple from worker thread
 			if err := expectation.GetHandleMessage()(message); err != nil {
 				expectationLog.Debug().Err(err).Msg("errored handling the message")
@@ -349,7 +354,7 @@ func (m *defaultCodec) HandleMessages(message spi.Message) bool {
 			messageHandled = true
 			return true
 		} else {
-			expectationLog.Trace().Interface("handleMessage", message).Msg("doesn't accept message")
+			expectationLog.Trace().Type("handleMessage", message).Msg("doesn't accept message")
 			return false
 		}
 	})
