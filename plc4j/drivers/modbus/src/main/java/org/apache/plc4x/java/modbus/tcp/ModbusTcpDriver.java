@@ -19,7 +19,6 @@
 package org.apache.plc4x.java.modbus.tcp;
 
 import org.apache.plc4x.java.modbus.base.tag.ModbusTag;
-import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.apache.plc4x.java.modbus.tcp.config.*;
 import org.apache.plc4x.java.api.messages.PlcDiscoveryRequest;
 import org.apache.plc4x.java.modbus.tcp.discovery.ModbusPlcDiscoverer;
@@ -31,9 +30,7 @@ import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
-import org.apache.plc4x.java.transport.udp.UdpTransport;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -55,40 +52,28 @@ public class ModbusTcpDriver extends DriverBase {
         return ModbusTcpConfiguration.class;
     }
 
+    // Which transports the driver supports, and on which ports, is declared in modbus.options; the generated
+    // ModbusTcpTransports says it.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if ("tcp".equals(transport.getTransportCode())) {
-            return ModbusTcpTcpTransportConfiguration.class;
-        } else if ("tls".equals(transport.getTransportCode())) {
-            return ModbusTcpTlsTransportConfiguration.class;
-        } else if ("tls-psk".equals(transport.getTransportCode())) {
-            return ModbusTcpPskTlsTransportConfiguration.class;
-        } else if (transport instanceof UdpTransport) {
-            return ModbusTcpUdpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            ModbusTcpTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("tcp");
+        return ModbusTcpTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("tcp", "tls", "tls-psk", "udp", "test");
+        return ModbusTcpTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSTCPDEFAULTPORT);
-        } else if ("tls".equalsIgnoreCase(transportCode) || "tls-psk".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSTCPTLSDEFAULTPORT);
-        } else if ("udp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSUDPDEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return ModbusTcpTransports.defaultPorts(transportCode);
     }
 
     @Override

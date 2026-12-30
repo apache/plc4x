@@ -57,6 +57,6 @@ class ModbusAsciiConfigurationTest {
         String result = config.toString();
         assertTrue(result.contains("ModbusAsciiConfiguration"));
         assertTrue(result.contains("requestTimeout=7000"));
-        assertTrue(result.contains("unitIdentifier=3"));
+        assertTrue(result.contains("defaultUnitIdentifier=3"));
     }
 }

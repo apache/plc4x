@@ -57,6 +57,6 @@ class ModbusRtuConfigurationTest {
         String result = config.toString();
         assertTrue(result.contains("ModbusRtuConfiguration"));
         assertTrue(result.contains("requestTimeout=3000"));
-        assertTrue(result.contains("unitIdentifier=2"));
+        assertTrue(result.contains("defaultUnitIdentifier=2"));
     }
 }

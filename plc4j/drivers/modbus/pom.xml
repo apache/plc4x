@@ -292,6 +292,30 @@
                   <outputDir>src/main/generated</outputDir>
                 </configuration>
               </execution>
+              <!-- The configuration classes, from protocols/modbus/.../modbus.options -->
+              <execution>
+                <id>generate-driver-configuration</id>
+                <phase>generate-sources</phase>
+                <goals>
+                  <goal>generate-driver</goal>
+                </goals>
+                <configuration>
+                  <protocolName>modbus</protocolName>
+                  <languageName>java</languageName>
+                  <outputFlavor>configuration</outputFlavor>
+                  <outputDir>src/main/generated</outputDir>
+                  <options>
+                    <configurationPackages>
+                      <modbus-tcp>org.apache.plc4x.java.modbus.tcp.config</modbus-tcp>
+                      <modbus-rtu>org.apache.plc4x.java.modbus.rtu.config</modbus-rtu>
+                      <modbus-ascii>org.apache.plc4x.java.modbus.ascii.config</modbus-ascii>
+                    </configurationPackages>
+                    <externalTypes>
+                      <ModbusByteOrder>org.apache.plc4x.java.modbus.types.ModbusByteOrder</ModbusByteOrder>
+                    </externalTypes>
+                  </options>
+                </configuration>
+              </execution>
             </executions>
           </plugin>
         </plugins>

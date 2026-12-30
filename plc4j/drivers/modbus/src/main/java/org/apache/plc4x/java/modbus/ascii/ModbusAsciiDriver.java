@@ -20,21 +20,14 @@ package org.apache.plc4x.java.modbus.ascii;
 
 import org.apache.plc4x.java.modbus.ascii.config.*;
 import org.apache.plc4x.java.modbus.base.tag.ModbusTag;
-import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
 import org.apache.plc4x.java.spi.drivers.DriverBase;
 import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
-import org.apache.plc4x.java.transport.serial.SerialTransport;
-import org.apache.plc4x.java.transport.tcp.TcpTransport;
-import org.apache.plc4x.java.transport.tls.PskTlsTransport;
-import org.apache.plc4x.java.transport.tls.TlsTransport;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
-import org.apache.plc4x.java.transport.udp.UdpTransport;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -56,44 +49,28 @@ public class ModbusAsciiDriver extends DriverBase {
         return ModbusAsciiConfiguration.class;
     }
 
+    // Which transports the driver supports, and on which ports, is declared in modbus.options; the generated
+    // ModbusAsciiTransports says it.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if (transport instanceof SerialTransport) {
-            return ModbusAsciiSerialTransportConfiguration.class;
-        }
-        // ASCII can use TCP for serial-to-IP gateways
-        else if (transport instanceof TcpTransport) {
-            return ModbusAsciiTcpTransportConfiguration.class;
-        } else if (transport instanceof TlsTransport) {
-            return ModbusAsciiTlsTransportConfiguration.class;
-        } else if (transport instanceof PskTlsTransport) {
-            return ModbusAsciiPskTlsTransportConfiguration.class;
-        } else if (transport instanceof UdpTransport) {
-            return ModbusAsciiUdpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            ModbusAsciiTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("serial");
+        return ModbusAsciiTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("serial", "tcp", "tls", "tls-psk", "udp", "test");
+        return ModbusAsciiTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSTCPDEFAULTPORT);
-        } else if ("tls".equalsIgnoreCase(transportCode) || "tls-psk".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSTCPTLSDEFAULTPORT);
-        } else if ("udp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSUDPDEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return ModbusAsciiTransports.defaultPorts(transportCode);
     }
 
     @Override

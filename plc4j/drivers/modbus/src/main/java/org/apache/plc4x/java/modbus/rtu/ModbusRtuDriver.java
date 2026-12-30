@@ -19,7 +19,6 @@
 package org.apache.plc4x.java.modbus.rtu;
 
 import org.apache.plc4x.java.modbus.base.tag.ModbusTag;
-import org.apache.plc4x.java.modbus.readwrite.Constants;
 import org.apache.plc4x.java.modbus.rtu.config.*;
 import org.apache.plc4x.java.spi.config.Configuration;
 import org.apache.plc4x.java.spi.drivers.ConnectionBase;
@@ -27,14 +26,8 @@ import org.apache.plc4x.java.spi.drivers.DriverBase;
 import org.apache.plc4x.java.spi.transports.api.Transport;
 import org.apache.plc4x.java.spi.transports.api.TransportInstance;
 import org.apache.plc4x.java.spi.transports.api.config.TransportConfiguration;
-import org.apache.plc4x.java.transport.serial.SerialTransport;
-import org.apache.plc4x.java.transport.tcp.TcpTransport;
-import org.apache.plc4x.java.transport.tls.PskTlsTransport;
-import org.apache.plc4x.java.transport.tls.TlsTransport;
 import org.apache.plc4x.java.utils.auditlog.api.AuditLog;
-import org.apache.plc4x.java.transport.udp.UdpTransport;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -56,44 +49,28 @@ public class ModbusRtuDriver extends DriverBase {
         return ModbusRtuConfiguration.class;
     }
 
+    // Which transports the driver supports, and on which ports, is declared in modbus.options; the generated
+    // ModbusRtuTransports says it.
     @Override
     protected Class<? extends TransportConfiguration> getTransportConfigurationClass(Transport<?> transport) {
-        if (transport instanceof SerialTransport) {
-            return ModbusRtuSerialTransportConfiguration.class;
-        }
-        // ASCII can use TCP for serial-to-IP gateways
-        else if (transport instanceof TcpTransport) {
-            return ModbusRtuTcpTransportConfiguration.class;
-        } else if (transport instanceof TlsTransport) {
-            return ModbusRtuTlsTransportConfiguration.class;
-        } else if (transport instanceof PskTlsTransport) {
-            return ModbusRtuPskTlsTransportConfiguration.class;
-        } else if (transport instanceof UdpTransport) {
-            return ModbusRtuUdpTransportConfiguration.class;
-        }
-        return super.getTransportConfigurationClass(transport);
+        Class<? extends TransportConfiguration> configurationClass =
+            ModbusRtuTransports.configurationClass(transport.getTransportCode());
+        return (configurationClass != null) ? configurationClass : super.getTransportConfigurationClass(transport);
     }
 
     @Override
     public Optional<String> getDefaultTransportCode() {
-        return Optional.of("serial");
+        return ModbusRtuTransports.defaultTransportCode();
     }
 
     @Override
     public List<String> getSupportedTransportCodes() {
-        return List.of("serial", "tcp", "tls", "tls-psk", "udp", "test");
+        return ModbusRtuTransports.supportedTransportCodes();
     }
 
     @Override
     public Set<Integer> defaultPorts(String transportCode) {
-        if ("tcp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSTCPDEFAULTPORT);
-        } else if ("tls".equalsIgnoreCase(transportCode) || "tls-psk".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSTCPTLSDEFAULTPORT);
-        } else if ("udp".equalsIgnoreCase(transportCode)) {
-            return Set.of(Constants.MODBUSUDPDEFAULTPORT);
-        }
-        return Collections.emptySet();
+        return ModbusRtuTransports.defaultPorts(transportCode);
     }
 
     @Override

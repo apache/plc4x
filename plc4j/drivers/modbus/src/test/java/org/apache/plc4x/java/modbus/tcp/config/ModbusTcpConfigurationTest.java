@@ -60,7 +60,7 @@ class ModbusTcpConfigurationTest {
 
         String result = config.toString();
         assertTrue(result.contains("requestTimeout=5000"));
-        assertTrue(result.contains("unitIdentifier=1"));
+        assertTrue(result.contains("defaultUnitIdentifier=1"));
         assertTrue(result.contains("pingAddress=4x00001:BOOL"));
         assertTrue(result.contains("BIG_ENDIAN"));
         assertTrue(result.contains("maxCoilsPerRequest=2000"));

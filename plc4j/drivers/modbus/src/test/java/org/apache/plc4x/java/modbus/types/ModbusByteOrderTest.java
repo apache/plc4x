@@ -18,7 +18,13 @@
  */
 package org.apache.plc4x.java.modbus.types;
 
+import org.apache.plc4x.java.modbus.ascii.config.ModbusAsciiConfiguration;
+import org.apache.plc4x.java.modbus.rtu.config.ModbusRtuConfiguration;
+import org.apache.plc4x.java.modbus.tcp.config.ModbusTcpConfiguration;
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,5 +38,15 @@ class ModbusByteOrderTest {
         assertNotNull(ModbusByteOrder.valueOf("LITTLE_ENDIAN"));
         assertNotNull(ModbusByteOrder.valueOf("BIG_ENDIAN_BYTE_SWAP"));
         assertNotNull(ModbusByteOrder.valueOf("LITTLE_ENDIAN_BYTE_SWAP"));
+    }
+
+    // ModbusByteOrder is hand-written, the values of default-payload-byte-order come from modbus.options: a value
+    // one has and the other lacks would be documented and refused, or accepted and undocumented.
+    @Test
+    void hasExactlyTheValuesTheOptionsSpecificationAllows() {
+        List<String> names = Arrays.stream(ModbusByteOrder.values()).map(Enum::name).toList();
+        assertEquals(ModbusTcpConfiguration.DEFAULT_PAYLOAD_BYTE_ORDER_VALUES, names);
+        assertEquals(ModbusRtuConfiguration.DEFAULT_PAYLOAD_BYTE_ORDER_VALUES, names);
+        assertEquals(ModbusAsciiConfiguration.DEFAULT_PAYLOAD_BYTE_ORDER_VALUES, names);
     }
 }
