@@ -76,7 +76,9 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 }
 
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
-	m.log.Trace().Str("interactionInfo", interactionInfo).Interface("message", message).Msg("Sending message")
+	// The type only: the body can carry the password of a UserName token, which goes as it is
+	// when the user token policy has security policy None (allow-insecure-credentials).
+	m.log.Trace().Str("interactionInfo", interactionInfo).Type("message", message).Msg("Sending message")
 	// Cast the message to the correct type of struct
 	opcuaApu, ok := message.(readWriteModel.OpcuaAPU)
 	if !ok {

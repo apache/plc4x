@@ -20,14 +20,20 @@
 package opcua
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"sync"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	readWriteModel "github.com/apache/plc4x/plc4go/protocols/opcua/readwrite/model"
+	"github.com/apache/plc4x/plc4go/spi/options"
+	"github.com/apache/plc4x/plc4go/spi/transports/test"
 )
 
 // A Hello goes out with its chunk type as the letter "F" (OPC UA Part 6, message header) and with
@@ -58,4 +64,47 @@ func TestMessageCodec_helloOnTheWire(t *testing.T) {
 func TestMessageCodec_pascalStringLength(t *testing.T) {
 	assert.Equal(t, uint64(4+5), readWriteModel.NewPascalString(new("hello")).GetLengthInBytes(t.Context()))
 	assert.Equal(t, uint64(4), readWriteModel.NewPascalString(nil).GetLengthInBytes(t.Context()))
+}
+
+// lockedBuffer is a log output the codec and the test can use at once.
+type lockedBuffer struct {
+	lock sync.Mutex
+	buf  bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+	return b.buf.String()
+}
+
+// The body of a message sent stays out of the log at every level: it can carry the password of a
+// UserName token, which allow-insecure-credentials sends as it is when the user token policy has
+// security policy None.
+func TestMessageCodec_sendLogsNoBody(t *testing.T) {
+	output := &lockedBuffer{}
+	log := zerolog.New(output).Level(zerolog.TraceLevel)
+	transportInstance := test.NewTransportInstance(test.NewTransport(), options.WithCustomLogger(zerolog.Nop()), test.WithSimulatedLatency(0))
+	codec := NewMessageCodec(transportInstance, options.WithCustomLogger(log))
+	require.NoError(t, transportInstance.Connect(t.Context()))
+
+	body := []byte("not-in-the-log-0123456789")
+	message := readWriteModel.NewOpcuaAPU(readWriteModel.NewOpcuaMessageRequest(
+		readWriteModel.ChunkType_FINAL,
+		readWriteModel.NewSecurityHeader(1, 2),
+		readWriteModel.NewBinaryPayload(readWriteModel.NewSequenceHeader(3, 3), body),
+	))
+	require.NoError(t, codec.Send(t.Context(), "test", message))
+
+	logged := output.String()
+	assert.NotEmpty(t, logged, "the send is traced")
+	for _, encoded := range []string{string(body), base64.StdEncoding.EncodeToString(body), hex.EncodeToString(body)} {
+		assert.NotContains(t, logged, encoded)
+	}
 }

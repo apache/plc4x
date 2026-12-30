@@ -167,7 +167,8 @@ Incompatible changes
   security policy None now has the password sent unencrypted, and
   only with allow-insecure-credentials=true; without it the
   connection fails. A user token policy with Basic128Rsa15 is not
-  supported.
+  supported. The trace log of a message sent names its type, not
+  its content, so such a password does not reach the log.
 - plc4j OPC UA: a server certificate pinned with
   server-certificate-file is trusted only within its validity
   period, as plc4go and a trust store check it. An expired
