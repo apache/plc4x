@@ -265,3 +265,32 @@ func TestSubscribe_anIntervalTooLongRefusesTheWholeRequest(t *testing.T) {
 	assert.Empty(t, device.addRequests(), "nothing is subscribed")
 	assert.Empty(t, connection.subscriptions)
 }
+
+// A cyclic subscription was sent as an ON_CHANGE notification, so the device reported the value
+// only when it changed instead of every interval. As in plc4j, a cyclic subscription is sent as
+// CYCLIC and every other kind as ON_CHANGE.
+func TestSubscribe_theTransmissionModeFollowsTheSubscriptionType(t *testing.T) {
+	tag := model.DirectPlcTag{IndexGroup: 0x4040, IndexOffset: 0x3e, DataType: SynthesizePrimitiveType("INT")}
+	for subscriptionType, mode := range map[apiModel.PlcSubscriptionType]readWriteModel.AdsTransMode{
+		apiModel.SubscriptionCyclic:        readWriteModel.AdsTransMode_CYCLIC,
+		apiModel.SubscriptionChangeOfState: readWriteModel.AdsTransMode_ON_CHANGE,
+		apiModel.SubscriptionEvent:         readWriteModel.AdsTransMode_ON_CHANGE,
+	} {
+		t.Run(subscriptionType.String(), func(t *testing.T) {
+			device := &fakeDevice{addHandles: []uint32{41}}
+			connection := connectionWithFakeDevice(t, device)
+			request := spiModel.NewDefaultPlcSubscriptionRequest(connection, []string{"value"},
+				map[string]apiModel.PlcSubscriptionTag{"value": tag},
+				map[string]apiModel.PlcSubscriptionType{"value": subscriptionType},
+				map[string]time.Duration{"value": time.Second},
+				map[string][]apiModel.PlcSubscriptionEventConsumer{"value": nil})
+
+			result := <-connection.subscribe(t.Context(), request)
+			require.NoError(t, result.GetErr())
+			added := device.addRequests()
+			require.Len(t, added, 1)
+			assert.Equal(t, mode, added[0].GetTransmissionMode())
+			assert.Equal(t, uint32(10_000_000), added[0].GetCycleTimeInMs())
+		})
+	}
+}

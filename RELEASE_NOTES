@@ -53,6 +53,11 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go ADS: a cyclic subscription was sent to the device as
+  an on-change notification, so values came only when they
+  changed instead of every interval. As in plc4j, a cyclic
+  subscription is now sent as CYCLIC and the others as
+  ON_CHANGE; the connect-time version watches stay ON_CHANGE.
 - plc4go BACnet/IP: a COV notification was delivered to every
   consumer registered with the subscription request, whatever
   tag it registered for, so a consumer of one tag also got the

@@ -231,8 +231,10 @@ func (m *Connection) setupConnection(ctx context.Context) error {
 	m.startIncomingMessageWorker()
 
 	// Subscribe for changes to the symbol or the offline-versions
-	// (Cyclic with a 1s check interval: the wire request is an ON_CHANGE device notification
-	// whose cycle time is the interval, matching the Java driver's Duration.ofMillis(1000).
+	// (Change-of-state with a 1s check interval: an ON_CHANGE device notification whose cycle
+	// time is the interval, matching the Java driver's CHANGE_OF_STATE with Duration.ofMillis(1000).
+	// The builder takes an interval only for a cyclic tag, so the tags are added as cyclic ones
+	// and turned into change-of-state ones by changeOfState below.
 	// The online- before offline-version order matches the Java driver and the driver testsuite.)
 	// The online half watches a symbol a TwinCAT2 device does not have. Subscribing to it there
 	// fails on the missing symbol and would take the whole connection down with it, so the
@@ -273,13 +275,31 @@ func (m *Connection) setupConnection(ctx context.Context) error {
 	if err != nil {
 		return errors.Wrap(err, "error building subscription request")
 	}
-	subscriptionResultChan := versionChangeRequest.Execute(ctx)
+	subscriptionResultChan := m.changeOfState(versionChangeRequest).Execute(ctx)
 	subscriptionRequestResult := <-subscriptionResultChan
 	if err := subscriptionRequestResult.GetErr(); err != nil {
 		return errors.Wrap(err, "error subscribing to version change")
 	}
 
 	return nil
+}
+
+// changeOfState returns request with every tag subscribed as change-of-state, keeping its tags,
+// check intervals and pre-registered consumers.
+func (m *Connection) changeOfState(request apiModel.PlcSubscriptionRequest) apiModel.PlcSubscriptionRequest {
+	defaultRequest := request.(*spiModel.DefaultPlcSubscriptionRequest)
+	tagNames := defaultRequest.GetTagNames()
+	tags := map[string]apiModel.PlcSubscriptionTag{}
+	types := map[string]apiModel.PlcSubscriptionType{}
+	intervals := map[string]time.Duration{}
+	consumers := map[string][]apiModel.PlcSubscriptionEventConsumer{}
+	for _, tagName := range tagNames {
+		tags[tagName] = defaultRequest.GetTag(tagName)
+		types[tagName] = apiModel.SubscriptionChangeOfState
+		intervals[tagName] = defaultRequest.GetInterval(tagName)
+		consumers[tagName] = defaultRequest.GetPreRegisteredConsumers(tagName)
+	}
+	return spiModel.NewDefaultPlcSubscriptionRequest(m, tagNames, tags, types, intervals, consumers)
 }
 
 func (m *Connection) readSymbolTableAndDatatypeTable(ctx context.Context) error {

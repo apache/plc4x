@@ -193,7 +193,13 @@ func (m *Connection) subscribe(ctx context.Context, subscriptionRequest apiModel
 			))
 			return
 		}
-		response, err := m.ExecuteAdsAddDeviceNotificationRequest(ctx, directTag.IndexGroup, directTag.IndexOffset, directTag.DataType.GetSize(), model.AdsTransMode_ON_CHANGE, 0, cycleTime)
+		// As in plc4j: a cyclic subscription is reported every cycle time, any other kind when
+		// the value changes, checked every cycle time.
+		transmissionMode := model.AdsTransMode_ON_CHANGE
+		if subscriptionRequest.(*spiModel.DefaultPlcSubscriptionRequest).GetType(tagName) == apiModel.SubscriptionCyclic {
+			transmissionMode = model.AdsTransMode_CYCLIC
+		}
+		response, err := m.ExecuteAdsAddDeviceNotificationRequest(ctx, directTag.IndexGroup, directTag.IndexOffset, directTag.DataType.GetSize(), transmissionMode, 0, cycleTime)
 		if err != nil {
 			utils.DeliverResult(m.log, responseChan, spiModel.NewDefaultPlcSubscriptionRequestResult(
 				subscriptionRequest,
