@@ -334,4 +334,36 @@
       </ModbusADU>
     </xml>
   </testcase>
+
+  <!--
+    Rejected testcases: input every parser must refuse with an error (see the
+    parser-serializer-testsuite.xsd).
+  -->
+  <rejected-testcase>
+    <name>Read Input Registers Response with a byte count beyond the message</name>
+    <description>
+      The byte count (0xc6, 198) announces more register data than the two bytes that follow.
+    </description>
+    <raw>000100000005ff04c60000</raw>
+    <root-type>ModbusADU</root-type>
+    <parser-arguments>
+      <driverType>MODBUS_TCP</driverType>
+      <response>true</response>
+    </parser-arguments>
+  </rejected-testcase>
+
+  <rejected-testcase>
+    <name>Read File Record Response with a byte count beyond the message</name>
+    <description>
+      The byte count of the sub-responses (0xff, 255) is larger than the 24 bytes of sub-responses
+      that follow.
+    </description>
+    <raw>000a0000001b0114ff050600000000110600000000000000000000000000000000</raw>
+    <root-type>ModbusADU</root-type>
+    <parser-arguments>
+      <driverType>MODBUS_TCP</driverType>
+      <response>true</response>
+    </parser-arguments>
+  </rejected-testcase>
+
 </test:testsuite>
