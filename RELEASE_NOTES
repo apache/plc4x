@@ -896,6 +896,12 @@ Bug Fixes
   timeout. The request is now withdrawn, and a lease handed over
   in that moment is returned at once. getConnection() keeps the
   thread's interrupt status.
+- plc4j connection cache: with closeTimeout 0, a connection
+  listener that closes its lease when it is told DISCONNECTED
+  could deadlock against the lessee closing the same lease while
+  the cache replaced a connection reported lost (or closed the
+  container). The cache now closes such a connection after
+  releasing its lock.
 
 ==============================================================
 Apache PLC4X 1.0.0

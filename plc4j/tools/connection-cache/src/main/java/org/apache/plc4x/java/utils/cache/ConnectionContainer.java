@@ -90,6 +90,9 @@ class ConnectionContainer {
     private final ConnectionStateTracker stateTracker;
 
     private PlcConnection connection;
+    // Set by close(), under the lock. A reconnect after a reported loss closes the lost connection without the
+    // lock and checks this before it connects again, so a container closed meanwhile gets no new connection.
+    private boolean closed;
     // The listener watching `connection` for a loss, or null when it does not support events. Guarded by
     // the lock; removed from the connection before the container closes or replaces it.
     private ConnectionStateListener lossListener;
@@ -573,12 +576,21 @@ class ConnectionContainer {
             outstandingLease.close();
         }
 
+        PlcConnection toClose;
         lock.lock();
         try {
-            closeInternal();
+            closed = true;
+            cancelIdleTimeout();
+            cancelMaxLeaseTimeout();
+            toClose = connection;
+            unwatch(toClose);
+            connection = null;
         } finally {
             lock.unlock();
         }
+        // Closed without the lock, for the reason given in onConnectionLost: a lease handed out after the one
+        // closed above may be given back by a listener the close calls.
+        closeBounded(toClose);
     }
 
     /**
@@ -627,7 +639,21 @@ class ConnectionContainer {
             }
             unwatch(lost);
             connection = null;
-            closeBounded(lost);
+        } finally {
+            lock.unlock();
+        }
+        // Closed without the lock: the driver calls the client's listeners from close() (DISCONNECTED), and a
+        // listener that gives its lease back takes the lease's lock and then this container's lock. Closing
+        // under the lock would take them in the opposite order and deadlock against a lessee that gives the
+        // lease back at the same time, for good when the close is not bounded (closeTimeoutMs = 0).
+        closeBounded(lost);
+        lock.lock();
+        try {
+            if (closed || connection != null) {
+                // The container was closed, or a lease or a return connected (and restored), while the lost
+                // connection was being closed.
+                return;
+            }
             if (leasedConnection == null && !stateTracker.hasStateToRestore()) {
                 LOGGER.info("Idle connection reported lost, dropped it: {}", connectionString);
                 return;

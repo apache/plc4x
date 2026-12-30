@@ -170,6 +170,66 @@ class ConnectionRecoveryTest {
     }
 
     @Test
+    void aListenerThatGivesItsLeaseBackOnDisconnectedDoesNotBlockTheReconnect() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        java.util.concurrent.CountDownLatch closing = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseClose = new java.util.concurrent.CountDownLatch(1);
+        // A driver reports DISCONNECTED from close(), on the thread that closes.
+        doAnswer(inv -> {
+            closing.countDown();
+            assertTrue(releaseClose.await(10, TimeUnit.SECONDS));
+            first.fire(ConnectionStateChangeType.DISCONNECTED);
+            return null;
+        }).when(first.connection).close();
+        java.util.concurrent.ExecutorService reconnector = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "reconnector");
+            thread.setDaemon(true);
+            return thread;
+        });
+        ConnectionContainer unboundedClose = new ConnectionContainer("test:tcp://localhost", () -> {
+            connectCount.incrementAndGet();
+            return ((FakeConnection) connects.poll()).connection;
+        }, scheduler, 60_000, 0, 10_000, 5_000, 60_000, 0, reconnector);
+        Thread lessee = null;
+        try {
+            LeasedPlcConnection lease = (LeasedPlcConnection) unboundedClose.lease().get(5, TimeUnit.SECONDS);
+            subscribe(lease);
+            lease.addEventListener((ConnectionStateListener) event -> {
+                if (event.getChangeType() == ConnectionStateChangeType.DISCONNECTED) {
+                    lease.close();
+                }
+            });
+
+            // The reconnect closes the lost connection while the lessee gives the lease back.
+            first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+            assertTrue(closing.await(10, TimeUnit.SECONDS));
+            lessee = new Thread(lease::close, "lessee");
+            lessee.setDaemon(true);
+            lessee.start();
+            Thread started = lessee;
+            org.awaitility.Awaitility.await().atMost(10, TimeUnit.SECONDS)
+                .until(() -> started.getState() == Thread.State.WAITING || !started.isAlive());
+            releaseClose.countDown();
+
+            lessee.join(10_000);
+            assertFalse(lessee.isAlive(), "giving the lease back must not wait for the listener the close calls");
+            reconnector.submit(() -> { }).get(10, TimeUnit.SECONDS);
+            assertTrue(lease.isReturned());
+            assertSame(second.connection, unboundedClose.getConnection());
+            assertEquals(1, second.subscriptions.get());
+        } finally {
+            releaseClose.countDown();
+            if (lessee == null || !lessee.isAlive()) {
+                unboundedClose.close();
+            }
+            reconnector.shutdownNow();
+        }
+    }
+
+    @Test
     void lossDuringALeaseResubscribesOnANewConnectionTheLeaseThenUses() throws Exception {
         FakeConnection first = new FakeConnection();
         FakeConnection second = new FakeConnection();
@@ -342,6 +402,35 @@ class ConnectionRecoveryTest {
         ((ConnectionStateListener) watching.get(0)).onConnectionStateChanged(
             new PlcConnectionStateChangedEvent(ConnectionStateChangeType.CONNECTION_LOST, "after shutdown"));
         assertEquals(1, connectCount.get());
+    }
+
+    @Test
+    void aContainerClosedWhileTheLostConnectionClosesDoesNotConnectAgain() throws Exception {
+        FakeConnection first = new FakeConnection();
+        FakeConnection second = new FakeConnection();
+        connects.add(first);
+        connects.add(second);
+        java.util.concurrent.CountDownLatch closing = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseClose = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(inv -> {
+            closing.countDown();
+            releaseClose.await(10, TimeUnit.SECONDS);
+            return null;
+        }).when(first.connection).close();
+        try {
+            LeasedPlcConnection lease = (LeasedPlcConnection) container.lease().get(5, TimeUnit.SECONDS);
+            subscribe(lease);
+            lease.close();
+
+            first.fire(ConnectionStateChangeType.CONNECTION_LOST);
+            assertTrue(closing.await(10, TimeUnit.SECONDS));
+            container.close();
+        } finally {
+            releaseClose.countDown();
+        }
+        drainScheduler();
+        assertTrue(container.isClosed());
+        assertEquals(1, connectCount.get(), "a closed container must not connect again");
     }
 
     @Test
