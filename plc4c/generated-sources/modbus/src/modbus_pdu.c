@@ -829,8 +829,14 @@ if( ( errorFlag == false ) && ( functionFlag == 0x14 ) && ( response == false ) 
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
       uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_read_file_record_request_item* _value = NULL;
@@ -867,8 +873,14 @@ if( ( errorFlag == false ) && ( functionFlag == 0x14 ) && ( response == true ) )
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
       uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_read_file_record_response_item* _value = NULL;
@@ -905,8 +917,14 @@ if( ( errorFlag == false ) && ( functionFlag == 0x15 ) && ( response == false ) 
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
       uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_write_file_record_request_item* _value = NULL;
@@ -943,8 +961,14 @@ if( ( errorFlag == false ) && ( functionFlag == 0x15 ) && ( response == true ) )
   }
   {
     // Length array
-    uint8_t _itemsLength = byteCount;
-    uint8_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + _itemsLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _itemsLength = byteCount;
+    if((_itemsLength < 0) || (_itemsLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(items);
+      return PARSE_ERROR;
+    }
+    uint32_t itemsEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _itemsLength;
     while(plc4c_spi_read_get_pos(readBuffer) < itemsEndPos) {
       uint32_t _itemsPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_modbus_read_write_modbus_pdu_write_file_record_response_item* _value = NULL;

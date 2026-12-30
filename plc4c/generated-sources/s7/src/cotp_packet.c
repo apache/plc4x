@@ -250,8 +250,14 @@ if( tpduCode == 0x70 ) { /* COTPPacketTpduError */
   }
   {
     // Length array
-    uint8_t _parametersLength = (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos));
-    uint8_t parametersEndPos = plc4c_spi_read_get_pos(readBuffer) + _parametersLength;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _parametersLength = (((headerLength) + (1))) - ((plc4c_spi_read_get_pos(readBuffer) - startPos));
+    if((_parametersLength < 0) || (_parametersLength > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(parameters);
+      return PARSE_ERROR;
+    }
+    uint32_t parametersEndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _parametersLength;
     while(plc4c_spi_read_get_pos(readBuffer) < parametersEndPos) {
       uint32_t _parametersPosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
       plc4c_s7_read_write_cotp_parameter* _value = NULL;

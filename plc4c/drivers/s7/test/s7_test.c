@@ -21,6 +21,8 @@
 #include "plc4c/spi/read_buffer.h"
 #include "tpkt_packet.h"
 #include "stdio.h"
+#include <stdlib.h>
+#include <string.h>
 
 void parser_serializer_test_s7_read_write();
 
@@ -126,6 +128,48 @@ void parse_cotp_connection_request() {
                        0x00, 0x0f, 0x00, 0xc2, 0x02, 0x01, 0x00, 0xc1,
                        0x02, 0x03, 0x11, 0xc0, 0x01, 0x0a};
   internal_parse_serialize_test(payload, sizeof(payload));
+}
+
+// Parses the COTP connection request above from a buffer in which it starts at the given
+// offset, so its parameters (an array with a length) start past the first 255 bytes.
+static plc4c_return_code parse_cotp_connection_request_at(uint16_t offset,
+                                                         plc4c_s7_read_write_tpkt_packet** message) {
+  uint8_t request[] = {0x03, 0x00, 0x00, 0x16, 0x11, 0xe0, 0x00, 0x00,
+                       0x00, 0x0f, 0x00, 0xc2, 0x02, 0x01, 0x00, 0xc1,
+                       0x02, 0x03, 0x11, 0xc0, 0x01, 0x0a};
+  static uint8_t data[300 + sizeof(request)];
+  memset(data, 0, sizeof(data));
+  memcpy(data + offset, request, sizeof(request));
+
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(data, offset + sizeof(request), &read_buffer));
+  for (uint16_t i = 0; i < offset; i++) {
+    uint8_t ignored;
+    TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_unsigned_byte(read_buffer, 8, &ignored));
+  }
+  plc4c_return_code result =
+      plc4c_s7_read_write_tpkt_packet_parse(plc4x_spi_context_background(), read_buffer, message);
+  free(read_buffer);
+  return result;
+}
+
+void parse_a_length_array_past_the_first_255_bytes(void) {
+  plc4c_s7_read_write_tpkt_packet* message = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, parse_cotp_connection_request_at(300, &message));
+  TEST_ASSERT_NOT_NULL(message->payload);
+  TEST_ASSERT_EQUAL_size_t(3, plc4c_utils_list_size(message->payload->parameters));
+}
+
+void parse_refuses_a_length_array_longer_than_the_buffer(void) {
+  // The COTP header length (0x11) names 17 bytes; only the first 12 are in the buffer.
+  uint8_t payload[] = {0x03, 0x00, 0x00, 0x16, 0x11, 0xe0, 0x00, 0x00,
+                       0x00, 0x0f, 0x00, 0xc2, 0x02, 0x01, 0x00, 0xc1};
+  plc4c_spi_read_buffer* read_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_read_buffer_create(payload, sizeof(payload), &read_buffer));
+  plc4c_s7_read_write_tpkt_packet* message = NULL;
+  TEST_ASSERT_EQUAL_INT(
+      PARSE_ERROR, plc4c_s7_read_write_tpkt_packet_parse(plc4x_spi_context_background(), read_buffer, &message));
+  free(read_buffer);
 }
 
 void parse_cotp_connection_response() {
@@ -270,6 +314,8 @@ int main(void) {
 
   RUN_TEST(parse_refuses_a_context_already_at_the_bound);
   RUN_TEST(parse_cotp_connection_request);
+  RUN_TEST(parse_a_length_array_past_the_first_255_bytes);
+  RUN_TEST(parse_refuses_a_length_array_longer_than_the_buffer);
   RUN_TEST(parse_cotp_connection_response);
   RUN_TEST(parse_s7_communication_setup_request);
   RUN_TEST(parse_s7_communication_setup_response);

@@ -172,8 +172,14 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
             <#-- For a length array, we read data till the read position of the buffer reaches a given position -->
             <#elseif arrayField.isLengthArrayField()>
     // Length array
-    uint8_t _${arrayField.name}Length = ${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)};
-    uint8_t ${arrayField.name}EndPos = plc4c_spi_read_get_pos(readBuffer) + _${arrayField.name}Length;
+    // The length and the end position do not fit a byte: a length taken from the message is
+    // checked against what is left of the buffer before the first element is read.
+    int64_t _${arrayField.name}Length = ${helper.toParseExpression(baseType, arrayField, arrayField.loopExpression, parserArguments)};
+    if((_${arrayField.name}Length < 0) || (_${arrayField.name}Length > ((int64_t) plc4c_spi_read_get_total_bytes(readBuffer) - (int64_t) plc4c_spi_read_get_pos(readBuffer)))) {
+      free(${arrayField.name});
+      return PARSE_ERROR;
+    }
+    uint32_t ${arrayField.name}EndPos = plc4c_spi_read_get_pos(readBuffer) + (uint32_t) _${arrayField.name}Length;
     while(plc4c_spi_read_get_pos(readBuffer) < ${arrayField.name}EndPos) {
       uint32_t _${arrayField.name}PosBefore = plc4c_spi_read_get_pos_in_bits(readBuffer);
                 <#-- Inizialize a local variable with the simple type (Intentionally keeping the java-style names so they can be used in expressions) -->
