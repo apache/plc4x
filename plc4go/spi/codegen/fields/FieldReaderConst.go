@@ -27,6 +27,7 @@ import (
 
 	"github.com/apache/plc4x/plc4go/spi/codegen"
 	"github.com/apache/plc4x/plc4go/spi/codegen/io"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
@@ -45,8 +46,11 @@ func (f *FieldReaderConst[T]) ReadConstField(ctx context.Context, logicalName st
 	value, err := f.SwitchParseByteOrderIfNecessary(ctx, func(ctx context.Context) (T, error) {
 		return dataReader.Read(ctx, logicalName, readerArgs...)
 	}, dataReader, f.ExtractByteOrder(utils.UpcastReaderArgs(readerArgs...)...))
+	if err != nil {
+		return value, errors.Wrapf(err, "error reading const field %s", logicalName)
+	}
 	if value != expectedValue {
-		return value, utils.ParseAssertError{Message: fmt.Sprintf("Checksum value %v: doesn't match expected %v", value, expectedValue), Err: err}
+		return value, utils.ParseAssertError{Message: fmt.Sprintf("Const value %v: doesn't match expected %v", value, expectedValue)}
 	}
 	return value, nil
 }

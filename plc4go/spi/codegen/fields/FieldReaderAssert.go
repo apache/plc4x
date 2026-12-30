@@ -49,8 +49,11 @@ func (f *FieldReaderAssert[T]) ReadAssertField(ctx context.Context, logicalName 
 	if errors.Is(err, io2.EOF) {
 		return assertValue, utils.ParseAssertError{Message: "Field: " + logicalName + ": Not enough data", Err: err}
 	}
+	if err != nil {
+		return assertValue, errors.Wrapf(err, "error reading assert field %s", logicalName)
+	}
 	if assertValue != expectedValue {
-		return assertValue, utils.ParseAssertError{Message: fmt.Sprintf("Assert value %v: doesn't match expected %v", assertValue, expectedValue), Err: err}
+		return assertValue, utils.ParseAssertError{Message: fmt.Sprintf("Assert value %v: doesn't match expected %v", assertValue, expectedValue)}
 	}
 	return assertValue, nil
 }

@@ -39,6 +39,12 @@ import (
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
+// defaultReadPollTimeout bounds reads that carry no explicit deadline (the
+// codec's receive worker polls with a deadline-less long-lived context): a
+// silent peer must yield a retryable timeout instead of blocking a worker
+// goroutine forever. Mirrors the TCP transport's defaultReadPollTimeout.
+const defaultReadPollTimeout = time.Second
+
 type TransportInstance struct {
 	LocalAddress  *net.UDPAddr
 	RemoteAddress *net.UDPAddr
@@ -211,9 +217,13 @@ func (m *TransportInstance) PeekReadableBytes(ctx context.Context, numBytes uint
 	if !m.IsConnected() {
 		return nil, errors.New("working on a unconnected connection")
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		m.log.Trace().Time("deadline", deadline).Msg("deadline set")
-		if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+	if m.udpConn != nil {
+		if deadline, ok := ctx.Deadline(); ok {
+			m.log.Trace().Time("deadline", deadline).Msg("deadline set")
+			if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+				return nil, errors.Wrap(err, "error setting read deadline")
+			}
+		} else if err := m.udpConn.SetReadDeadline(time.Now().Add(defaultReadPollTimeout)); err != nil {
 			return nil, errors.Wrap(err, "error setting read deadline")
 		}
 	}
@@ -233,9 +243,13 @@ func (m *TransportInstance) Read(ctx context.Context, numBytes uint32) ([]byte, 
 	if numBytes > maxFrameSize {
 		return nil, errors.Errorf("requested %d bytes exceeds the maximum frame size of %d bytes", numBytes, maxFrameSize)
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		m.log.Trace().Time("deadline", deadline).Msg("deadline set")
-		if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+	if m.udpConn != nil {
+		if deadline, ok := ctx.Deadline(); ok {
+			m.log.Trace().Time("deadline", deadline).Msg("deadline set")
+			if err := m.udpConn.SetReadDeadline(deadline); err != nil {
+				return nil, errors.Wrap(err, "error setting read deadline")
+			}
+		} else if err := m.udpConn.SetReadDeadline(time.Now().Add(defaultReadPollTimeout)); err != nil {
 			return nil, errors.Wrap(err, "error setting read deadline")
 		}
 	}

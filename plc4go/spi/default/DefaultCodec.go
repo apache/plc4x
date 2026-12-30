@@ -549,23 +549,40 @@ mainLoop:
 				}
 				message, err = m.Receive(ctx)
 			})
-			timeoutTimer := time.NewTimer(m.receiveTimeout)
-			select {
-			case <-syncer:
-				if !m.isRunActive(ctx) {
-					// Disconnect stopped this run while Receive ran: what Receive returned belongs to the stopped
-					// run, the "not running" error above among it. Handing that error on would run the fatal path
-					// (a transport classifies "not running" as fatal) and invalidate a connection that is being
-					// closed normally. Disconnect closes the transport and fails the expectations itself.
-					workerLog.Trace().Msg("run stopped during receive, exiting receive work")
+			var timeoutTimer *time.Timer
+			var timeoutCh <-chan time.Time
+			if m.receiveTimeout > 0 {
+				timeoutTimer = time.NewTimer(m.receiveTimeout)
+				timeoutCh = timeoutTimer.C
+			}
+			for {
+				select {
+				case <-syncer:
+					if timeoutTimer != nil {
+						timeoutTimer.Stop()
+					}
+					if !m.isRunActive(ctx) {
+						// Disconnect stopped this run while Receive ran: what Receive returned belongs to the stopped
+						// run, the "not running" error above among it. Handing that error on would run the fatal path
+						// (a transport classifies "not running" as fatal) and invalidate a connection that is being
+						// closed normally. Disconnect closes the transport and fails the expectations itself.
+						workerLog.Trace().Msg("run stopped during receive, exiting receive work")
+						return
+					}
+				case <-ctx.Done():
+					if timeoutTimer != nil {
+						timeoutTimer.Stop()
+					}
+					workerLog.Trace().Msg("context done, exiting receive work")
 					return
+				case <-timeoutCh:
+					// Never start a second Receive while this one still reads the transport:
+					// keep waiting for it to return or for the run to stop.
+					workerLog.Error().Dur("receiveTimeout", m.receiveTimeout).Msg("receive timeout")
+					timeoutCh = nil
+					continue
 				}
-			case <-ctx.Done():
-				workerLog.Trace().Msg("context done, exiting receive work")
-				return
-			case <-timeoutTimer.C:
-				workerLog.Error().Dur("receiveTimeout", m.receiveTimeout).Msg("receive timeout")
-				continue mainLoop
+				break
 			}
 		}
 		if err != nil {
@@ -662,31 +679,31 @@ func (m *defaultCodec) handleTransportError(workerLog zerolog.Logger, err error)
 	case transports.TransportErrorFatal:
 		workerLog.Error().Err(err).Msg("fatal transport error; shutting down codec")
 		wrappedErr := transports.NewTransportError(kind, err)
-		m.failAllExpectations(wrappedErr)
+		if m.ctxCancel != nil {
+			m.ctxCancel()
+		}
+		m.running.Store(false)
 		if m.transportInstance != nil {
 			if closeErr := m.transportInstance.Close(); closeErr != nil {
 				workerLog.Warn().Err(closeErr).Msg("error closing transport after fatal condition")
 			}
 		}
-		if m.ctxCancel != nil {
-			m.ctxCancel()
-		}
-		m.running.Store(false)
+		m.failAllExpectations(wrappedErr)
 		m.emitTransportError(kind, wrappedErr)
 		return false
 	default:
 		workerLog.Error().Err(err).Msg("unexpected transport error classification; treating as fatal")
 		wrappedErr := transports.NewTransportError(transports.TransportErrorFatal, err)
-		m.failAllExpectations(wrappedErr)
+		if m.ctxCancel != nil {
+			m.ctxCancel()
+		}
+		m.running.Store(false)
 		if m.transportInstance != nil {
 			if closeErr := m.transportInstance.Close(); closeErr != nil {
 				workerLog.Warn().Err(closeErr).Msg("error closing transport after unexpected classification")
 			}
 		}
-		if m.ctxCancel != nil {
-			m.ctxCancel()
-		}
-		m.running.Store(false)
+		m.failAllExpectations(wrappedErr)
 		m.emitTransportError(transports.TransportErrorFatal, wrappedErr)
 		return false
 	}

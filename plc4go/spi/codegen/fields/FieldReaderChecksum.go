@@ -27,6 +27,7 @@ import (
 
 	"github.com/apache/plc4x/plc4go/spi/codegen"
 	"github.com/apache/plc4x/plc4go/spi/codegen/io"
+	"github.com/apache/plc4x/plc4go/spi/errors"
 	"github.com/apache/plc4x/plc4go/spi/utils"
 )
 
@@ -45,8 +46,11 @@ func (f *FieldReaderChecksum[T]) ReadChecksumField(ctx context.Context, logicalN
 	checksumValue, err := f.SwitchParseByteOrderIfNecessary(ctx, func(ctx context.Context) (T, error) {
 		return dataReader.Read(ctx, logicalName, readerArgs...)
 	}, dataReader, f.ExtractByteOrder(utils.UpcastReaderArgs(readerArgs...)...))
+	if err != nil {
+		return checksumValue, errors.Wrapf(err, "error reading checksum field %s", logicalName)
+	}
 	if checksumValue != referenceValue {
-		return checksumValue, utils.ParseAssertError{Message: fmt.Sprintf("Checksum value %v: doesn't match expected %v", checksumValue, referenceValue), Err: err}
+		return checksumValue, utils.ParseAssertError{Message: fmt.Sprintf("Checksum value %v: doesn't match expected %v", checksumValue, referenceValue)}
 	}
 	return checksumValue, nil
 }

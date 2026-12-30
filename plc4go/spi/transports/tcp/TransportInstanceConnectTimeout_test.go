@@ -71,7 +71,6 @@ func unansweredLoopbackAddress(t *testing.T) *net.TCPAddr {
 // a context without deadline waited for the operating system to give up on its SYN retries (about
 // two minutes on Linux).
 func TestTransportInstance_ConnectGivesUpAfterTheConnectTimeout(t *testing.T) {
-	t.Skip("fails until the fix lands: the dial ignores tcp.connect-timeout-ms")
 	address := unansweredLoopbackAddress(t)
 	transportInstance := NewTcpTransportInstance(address, 300, nil, options.WithCustomLogger(zerolog.Nop()))
 

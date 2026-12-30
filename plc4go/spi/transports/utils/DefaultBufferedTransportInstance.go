@@ -99,7 +99,15 @@ func (m *defaultBufferedTransportInstance) GetNumBytesAvailableInBuffer() (uint3
 	if m.GetReader() == nil {
 		return 0, nil
 	}
-	_, _ = m.GetReader().Peek(1)
+	if _, err := m.GetReader().Peek(1); err != nil {
+		// A poll timeout means no bytes arrived before the read deadline,
+		// not that the transport failed.
+		var timeoutErr interface{ Timeout() bool }
+		if transports.ErrorAs(err, &timeoutErr) && timeoutErr.Timeout() {
+			return uint32(m.GetReader().Buffered()), nil
+		}
+		return uint32(m.GetReader().Buffered()), err
+	}
 	return uint32(m.GetReader().Buffered()), nil
 }
 

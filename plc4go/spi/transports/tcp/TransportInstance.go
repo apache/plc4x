@@ -90,7 +90,9 @@ func (m *TransportInstance) Connect(ctx context.Context) error {
 		return errors.New("Required remote address missing")
 	}
 	var err error
-	var d net.Dialer
+	d := net.Dialer{
+		Timeout: time.Duration(m.ConnectTimeout) * time.Millisecond,
+	}
 	m.tcpConn, err = d.DialContext(ctx, "tcp", m.RemoteAddress.String())
 	if err != nil {
 		return errors.Wrap(err, "error connecting to remote address")

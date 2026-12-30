@@ -471,6 +471,18 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- plc4go SPI: the default message codec no longer starts a second
+  concurrent Receive on the same transport reader when a slow read
+  outlasts receiveTimeout.
+- plc4go SPI: buffered transports propagate read errors and EOF
+  from GetNumBytesAvailableInBuffer instead of dropping them.
+- plc4go SPI: checksum, const and assert field readers return read
+  errors before comparing against expected values, so truncated
+  input no longer passes when the expected value is zero.
+- plc4go transports: the TCP transport applies tcp.connect-timeout-ms
+  when dialling, and the UDP transport bounds reads without a
+  context deadline by a one-second poll timeout.
+
 - plc4j Firmata: the driver advertises port 3030 as the default
   port of its tcp transport (defaultPorts), the port it connects
   to when the connection string names none, as plc4go does. It

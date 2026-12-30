@@ -47,7 +47,6 @@ import (
 // The test runs a Receive that outlasts several receive timeouts and counts the Receives running at
 // the same time: one, until the slow one has returned.
 func Test_defaultCodec_ReceiveWork_slowReceive_startsNoSecondReceive(t *testing.T) {
-	t.Skip("fails until the fix lands: the receive worker starts a second Receive next to one that outlasts the receive timeout")
 	synctest.Test(t, func(t *testing.T) {
 		const receiveTimeout = time.Second
 		var reading, maxReading, receives atomic.Int32

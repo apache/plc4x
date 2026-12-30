@@ -39,7 +39,6 @@ import (
 // the same reader. The TCP transport bounds such a read by its poll timeout (one second) and
 // returns a retryable timeout instead; the UDP one has to return in a bounded time as well.
 func TestTransportInstance_FillBufferWithoutDeadlineReturnsOnASilentPeer(t *testing.T) {
-	t.Skip("fails until the fix lands: a fill without a context deadline reads a silent UDP peer forever")
 	silentPeer, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = silentPeer.Close() })
