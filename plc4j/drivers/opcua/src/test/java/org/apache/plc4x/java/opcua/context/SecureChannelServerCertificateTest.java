@@ -175,6 +175,57 @@ class SecureChannelServerCertificateTest {
     }
 
     /**
+     * An endpoint offering a username token policy that encrypts and one that does not: without a
+     * server certificate only the one that does not can be used, and with
+     * allow-insecure-credentials it is. Preferring the encrypting one made the login fail for want
+     * of a certificate, although the operator had allowed the other.
+     */
+    @Test
+    void choosesTheUnencryptedTokenPolicyWithoutAServerCertificateWhenExplicitlyAllowed() {
+        configuration.setAllowInsecureCredentials(true);
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(NO_CERTIFICATE,
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.NONE)));
+
+        UserNameIdentityToken token = sentUsernameToken();
+        assertEquals("secret", new String(token.getPassword().getStringValue(), StandardCharsets.UTF_8));
+        assertNull(token.getEncryptionAlgorithm().getStringValue());
+    }
+
+    /** Without the opt-in, the password is not sent either way. */
+    @Test
+    void stillRefusesBothTokenPoliciesWithoutAServerCertificateUnlessAllowed() {
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        assertThrows(PlcRuntimeException.class, () ->
+            channel.onConnectActivateSessionRequest(createSessionResponse(NO_CERTIFICATE,
+                tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256),
+                tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.NONE))));
+
+        assertNothingSent();
+    }
+
+    /** With a certificate, the token policy that encrypts is still preferred. */
+    @Test
+    void stillPrefersTheEncryptingTokenPolicyWhenTheServerSendsACertificate() throws Exception {
+        configuration.setAllowInsecureCredentials(true);
+        Entry<PrivateKey, X509Certificate> server = TestCertificateGenerator.generate(2048, "CN=server", 3600);
+        when(driverContext.getCertificateVerifier()).thenReturn(new PinnedCertificateVerifier(server.getValue()));
+        SecureChannel channel = new SecureChannel(conversation, driverContext, configuration,
+            new PlcUsernamePasswordAuthentication("user", "secret"));
+
+        channel.onConnectActivateSessionRequest(createSessionResponse(encoded(server.getValue()),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.NONE),
+            tokenPolicy(UserTokenType.userTokenTypeUserName, SecurityPolicy.Basic256Sha256)));
+
+        assertEquals("secret", decryptedPassword(sentUsernameToken(), server.getKey()));
+    }
+
+    /**
      * A token policy that encrypts the password needs the server's key even on an unprotected
      * channel. Without a certificate the password is not sent at all - neither in the clear nor
      * "encrypted" to nothing.
@@ -436,17 +487,17 @@ class SecureChannelServerCertificateTest {
 
     /**
      * A CreateSession response from a server with one endpoint of security policy None, offering
-     * the given user token policy.
+     * the given user token policies.
      */
     private static CreateSessionResponse createSessionResponse(PascalByteString serverCertificate,
-                                                               UserTokenPolicy userTokenPolicy) {
+                                                               UserTokenPolicy... userTokenPolicies) {
         EndpointDescription endpoint = new EndpointDescription(
             new PascalString("opc.tcp://localhost:4840"),
             Mockito.mock(ApplicationDescription.class),
             serverCertificate,
             MessageSecurityMode.messageSecurityModeNone,
             new PascalString(SecurityPolicy.NONE.getSecurityPolicyUri()),
-            List.of(userTokenPolicy),
+            List.of(userTokenPolicies),
             NULL_STRING,
             (short) 0);
         return new CreateSessionResponse(null, null, null, 0d,

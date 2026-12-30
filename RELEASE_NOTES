@@ -307,6 +307,10 @@ Bug Fixes
   encoding.max-message-size and encoding.max-chunk-count only. A
   request over the server's limits, or over the client's own, is
   refused before it is sent.
+- plc4j OPC UA: with allow-insecure-credentials=true, a server that
+  sends no certificate and offers a username token policy that
+  encrypts next to one that does not had the login fail for want of
+  a certificate. The token policy that needs none is now chosen.
 - plc4go OPC UA: a username/password login encrypted the password
   to the server certificate of the CreateSession response, which
   this driver does not verify. A connection string with a

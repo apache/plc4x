@@ -373,8 +373,12 @@ public class SecureChannel {
         }
         conversation.setRemoteNonce(sessionResponse.getServerNonce().getStringValue());
 
+        // Without a server certificate, a user token can be neither encrypted to it nor signed over
+        // it; with allow-insecure-credentials a token policy that needs neither is chosen instead.
+        boolean withoutServerCertificate = conversation.getRemoteCertificate() == null
+            && configuration.isAllowInsecureCredentials();
         Entry<EndpointDescription, UserTokenPolicy> selectedEndpoint = selectEndpoint(sessionResponse.getServerEndpoints(),
-            configuration.getSecurityPolicy(), configuration.getMessageSecurity());
+            configuration.getSecurityPolicy(), configuration.getMessageSecurity(), withoutServerCertificate);
         if (selectedEndpoint == null) {
             // Endpoints are matched on the host as written in the connection string; the driver
             // performs no name resolution. Servers commonly advertise a different name than the
@@ -482,7 +486,7 @@ public class SecureChannel {
 
         return conversation.submit(endpointsRequest, GetEndpointsResponse.class).thenApply(response -> {
             Entry<EndpointDescription, UserTokenPolicy> entry = selectEndpoint(response.getEndpoints(),
-                this.configuration.getSecurityPolicy(), this.configuration.getMessageSecurity());
+                this.configuration.getSecurityPolicy(), this.configuration.getMessageSecurity(), false);
 
             if (entry == null) {
                 Set<String> endpointUris = response.getEndpoints().stream()
@@ -613,10 +617,12 @@ public class SecureChannel {
      * @param extensionObjects Endpoint descriptions returned by the server.
      * @param securityPolicy Security policy searched in endpoints.
      * @param messageSecurity Message security needed by client.
+     * @param withoutServerCertificate prefer a user token policy that needs no server certificate.
      * @return Endpoint matching given.
      */
     private Entry<EndpointDescription, UserTokenPolicy> selectEndpoint(List<EndpointDescription> extensionObjects,
-        SecurityPolicy securityPolicy, MessageSecurity messageSecurity) throws PlcRuntimeException {
+        SecurityPolicy securityPolicy, MessageSecurity messageSecurity, boolean withoutServerCertificate)
+        throws PlcRuntimeException {
         // Get a list of the endpoints which match ours.
         MessageSecurityMode effectiveMessageSecurity = SecurityPolicy.NONE == securityPolicy ? MessageSecurityMode.messageSecurityModeNone : messageSecurity.getMode();
         List<Entry<EndpointDescription, UserTokenPolicy>> serverEndpoints = new ArrayList<>();
@@ -644,6 +650,18 @@ public class SecureChannel {
 
         if (serverEndpoints.isEmpty()) {
             return null;
+        }
+
+        if (withoutServerCertificate) {
+            // No server certificate, so a token policy that encrypts (or signs) the credentials has
+            // nothing to encrypt them to and the login fails; with the opt-in, one that sends them
+            // as they are does not. Without the opt-in both are refused, so nothing changes there.
+            List<Entry<EndpointDescription, UserTokenPolicy>> usable = serverEndpoints.stream()
+                .filter(candidate -> !needsServerCertificate(candidate))
+                .toList();
+            if (!usable.isEmpty()) {
+                serverEndpoints = usable;
+            }
         }
 
         // The strongest of the endpoints that match, not the weakest. Sorting ascending and taking
@@ -691,6 +709,12 @@ public class SecureChannel {
                 .equals(candidate.getKey().getSecurityPolicyUri().getStringValue());
         }
         return !SecurityPolicy.NONE.getSecurityPolicyUri().equals(tokenPolicyUri.getStringValue());
+    }
+
+    /** Whether the user token of this endpoint is encrypted to or signed over the server certificate. */
+    static boolean needsServerCertificate(Entry<EndpointDescription, UserTokenPolicy> candidate) {
+        return candidate.getValue().getTokenType() != UserTokenType.userTokenTypeAnonymous
+            && protectsUserToken(candidate);
     }
 
     private boolean isMatchingEndpointDescription(EndpointDescription endpointDescription) {
