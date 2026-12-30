@@ -54,6 +54,9 @@ Be sure to secure this directory with the correct permissions.
 are neither signed nor encrypted. Passwords still have to be sent encrypted over it.
 - *disableAnonymousAccess:* Defaults to `true`: every session authenticates with a username and password or with a
 trusted user certificate. Set it to `false` to accept anonymous sessions, which can read and write every configured tag.
+- *bindAddress:* the address every endpoint binds to. Defaults to `0.0.0.0` (all interfaces); `127.0.0.1` accepts
+local clients only. The command line option `-b` / `--bind-address` takes precedence. The server does not start
+when it cannot bind to the address.
 - *tcpPort:* this can be used to change the opc.tcp port.
 - *httpPort:* this can be used to change the http.tcp port.
 - *devices:* is a list of PLC's or devices that the server should communicate with. Each device should include a
