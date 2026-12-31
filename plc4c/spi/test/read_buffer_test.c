@@ -21,6 +21,7 @@
 #include <plc4c/spi/system_private.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <unity.h>
 
 void test_plc4c_spi_read_buffer_create_args(
@@ -788,7 +789,11 @@ void test_plc4c_spi_read_string_encodings(void) {
   TEST_ASSERT_EQUAL_INT(0, plc4c_spi_utf8_first_code_point(""));
   TEST_ASSERT_EQUAL_INT('a', plc4c_spi_utf8_first_code_point("ab"));
   TEST_ASSERT_EQUAL_INT(0x20AC, plc4c_spi_utf8_first_code_point("\xE2\x82\xAC"));
+#if WCHAR_MAX > 0xFFFF
   TEST_ASSERT_EQUAL_INT(0x1F600, plc4c_spi_utf8_first_code_point("\xF0\x9F\x98\x80"));
+#else
+  TEST_ASSERT_EQUAL_INT(0xFFFD, plc4c_spi_utf8_first_code_point("\xF0\x9F\x98\x80"));
+#endif
   TEST_ASSERT_EQUAL_INT(0xFFFD, plc4c_spi_utf8_first_code_point("\xE2\x82"));
   TEST_ASSERT_EQUAL_INT(0xFFFD, plc4c_spi_utf8_first_code_point("\x80"));
 }

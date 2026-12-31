@@ -20,6 +20,7 @@
 #include <plc4c/spi/read_buffer.h>
 #include <plc4c/spi/system_private.h>
 #include <string.h>
+#include <wchar.h>
 #include <math.h>
 
 // This matrix contains constants for reading X bits starting with bit Y.
@@ -784,6 +785,10 @@ wchar_t plc4c_spi_utf8_first_code_point(const char* str) {
       return 0xFFFD;
     }
     code_point = (code_point << 6) | (s[i] & 0x3F);
+  }
+  // A 16-bit wchar_t (Windows) cannot hold a character above U+FFFF.
+  if (code_point > (uint32_t) WCHAR_MAX) {
+    return 0xFFFD;
   }
   return (wchar_t) code_point;
 }

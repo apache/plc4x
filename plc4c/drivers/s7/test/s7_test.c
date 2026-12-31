@@ -23,6 +23,7 @@
 #include "stdio.h"
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <plc4c/spi/types_private.h>
 #include <plc4c/system.h>
 #include <plc4c/transport_tcp.h>
@@ -993,9 +994,11 @@ void a_write_request_sends_chars_and_wide_chars(void) {
   assert_writes_bytes("%DB1:0:WCHAR", wide_value, wide_expected, sizeof(wide_expected));
   plc4c_data_destroy(wide_value);
 
+#if WCHAR_MAX > 0xFFFF
   plc4c_data* too_wide = plc4c_data_create_wchar_data(0x1F600);
   assert_write_refused("%DB1:0:WCHAR", too_wide);
   plc4c_data_destroy(too_wide);
+#endif
 }
 
 // A default STRING (254 characters) takes 256 bytes on the wire. The generated serializer counted
