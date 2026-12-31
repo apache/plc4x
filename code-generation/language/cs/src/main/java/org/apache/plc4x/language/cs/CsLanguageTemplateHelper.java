@@ -850,7 +850,7 @@ public class CsLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
             return toStaticCallParseExpression(field, resultType, variableLiteral, parserArguments, tracer);
         }
         // Call a built-in global static function
-        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) { // All uppercase names are not fields, but utility methods.
+        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) { // All uppercase names are not fields, but utility methods.
             return toFunctionCallParseExpression(field, resultType, variableLiteral, parserArguments, tracer);
         }
         // The synthetic checksumRawData is a local field and should not be accessed as bean property.
@@ -1006,7 +1006,7 @@ public class CsLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
             return toStaticCallSerializationExpression(field, resultType, variableLiteral, serialzerArguments, tracer);
         }
         // All uppercase names are not fields, but utility methods.
-        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toGlobalFunctionCallSerializationExpression(field, resultType, variableLiteral, serialzerArguments, tracer);
         } else if (isVariableLiteralImplicitField(variableLiteral)) { // If we are accessing implicit fields, we need to rely on a local variable instead.
             tracer = tracer.dive("implicit field");

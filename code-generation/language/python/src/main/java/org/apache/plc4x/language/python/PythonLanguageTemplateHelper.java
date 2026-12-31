@@ -87,7 +87,7 @@ public class PythonLanguageTemplateHelper extends BaseFreemarkerLanguageTemplate
         // replace periods with forward slashes
         sanitizedName = sanitizedName.replaceAll("\\.", "/");
         // convert to lower case
-        sanitizedName = sanitizedName.toLowerCase();
+        sanitizedName = sanitizedName.toLowerCase(Locale.ROOT);
         return sanitizedName;
     }
 
@@ -1307,7 +1307,7 @@ public class PythonLanguageTemplateHelper extends BaseFreemarkerLanguageTemplate
         } else if (term instanceof BooleanLiteral) {
             // Return a string literal with the boolean value
             String bool = Boolean.toString(((BooleanLiteral) term).getValue());
-            return tracer + bool.substring(0,1).toUpperCase() + bool.substring(1);
+            return tracer + bool.substring(0,1).toUpperCase(Locale.ROOT) + bool.substring(1);
         } else if (term instanceof NumericLiteral) {
             // Return a numeric literal with the appropriate type cast,
             // unless the type reference is a string type reference
@@ -1444,7 +1444,7 @@ public class PythonLanguageTemplateHelper extends BaseFreemarkerLanguageTemplate
         }
         // All uppercase names are not fields, but utility methods.
         // TODO: It seems we also run into this, in case of using enum constants in type-switches.
-        else if (variableLiteralName.equals(variableLiteralName.toUpperCase())) {
+        else if (variableLiteralName.equals(variableLiteralName.toUpperCase(Locale.ROOT))) {
             tracer = tracer.dive("utility");
             return toUppercaseVariableExpression(field, typeReference, variableLiteral, parserArguments, serializerArguments, serialize, suppressPointerAccess, tracer);
         }
@@ -1569,7 +1569,7 @@ public class PythonLanguageTemplateHelper extends BaseFreemarkerLanguageTemplate
      */
     private String toUppercaseVariableExpression(Field field, TypeReference typeReference, VariableLiteral variableLiteral, List<Argument> parserArguments, List<Argument> serializerArguments, boolean serialize, boolean suppressPointerAccess, Tracer tracer) {
         tracer = tracer.dive("toUppercaseVariableExpression");
-        StringBuilder sb = new StringBuilder(variableLiteral.getName().toUpperCase());
+        StringBuilder sb = new StringBuilder(variableLiteral.getName().toUpperCase(Locale.ROOT));
         if (variableLiteral.getArgs().isPresent()) {
             sb.append("(");
             boolean firstArg = true;
@@ -2676,7 +2676,7 @@ public class PythonLanguageTemplateHelper extends BaseFreemarkerLanguageTemplate
         StringBuilder snakeCase = new StringBuilder();
         final char[] chars = camelCase.toCharArray();
         for (int i = 0; i < chars.length; i++) {
-            String lowerCaseChar = String.valueOf(chars[i]).toLowerCase();
+            String lowerCaseChar = String.valueOf(chars[i]).toLowerCase(Locale.ROOT);
             // If the previous letter is a lowercase letter and this one is uppercase, create a new snake-segment.
             if ((i > 0) && !Character.isUpperCase(chars[i - 1]) && Character.isUpperCase(chars[i])) {
                 snakeCase.append('_').append(lowerCaseChar);

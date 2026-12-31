@@ -801,7 +801,7 @@ public abstract class BaseGenerator<T> {
             return toStaticCallParseExpression(typeDefinition, targetPackage + ".utils", field, resultType, variableLiteral, parserArguments);
         }
         // All uppercase names are not fields, but utility methods.
-        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toStaticCallParseExpression(typeDefinition, "org.apache.plc4x.java.spi.utils", field, resultType, variableLiteral, parserArguments);
         }
         // If we're referencing an implicit field, we need to handle that differently.
@@ -976,7 +976,7 @@ public abstract class BaseGenerator<T> {
             return toStaticCallSerializationExpression(typeDefinition, targetPackage + ".utils", field, resultType, variableLiteral, serializerArguments);
         }
         // All uppercase names are not fields, but utility methods.
-        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        else if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toStaticCallSerializationExpression(typeDefinition, "org.apache.plc4x.java.spi.utils", field, resultType, variableLiteral, serializerArguments);
         }
         // If we are accessing implicit fields, we need to rely on a local variable instead.
@@ -1401,7 +1401,7 @@ public abstract class BaseGenerator<T> {
         CodeBlock writeBlock = getDataWriterCall(fieldType);
 
         CodeBlock.Builder parseBlockBuilder = CodeBlock.builder();
-        String reservedValue = constField.getName().toUpperCase();
+        String reservedValue = constField.getName().toUpperCase(Locale.ROOT);
         parseBlockBuilder.add("// Const Field: $L\n", fieldName);
         parseBlockBuilder.addStatement("$T $L = $T.readConstField($L, $L, $L)", fieldTypeClassName, constField.getName(), fieldReaderFactory, readBlock, reservedValue, attributesCodeBlock);
         caseCodeBlocksParse.add(parseBlockBuilder.build());

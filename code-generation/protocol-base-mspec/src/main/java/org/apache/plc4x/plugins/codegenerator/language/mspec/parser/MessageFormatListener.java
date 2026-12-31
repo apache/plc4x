@@ -325,7 +325,7 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
     @Override
     public void enterArrayField(MSpecParser.ArrayFieldContext ctx) {
         var name = getIdString(ctx.name);
-        var loopType = ArrayField.LoopType.valueOf(ctx.loopType.getText().toUpperCase());
+        var loopType = ArrayField.LoopType.valueOf(ctx.loopType.getText().toUpperCase(Locale.ROOT));
         var loopExpression = getExpressionTerm(ctx.loopExpression);
         var field = new DefaultArrayField(getCuratedAttributes(ctx), getCurFieldAttributeNames(ctx), name, loopType, loopExpression, consumePendingComment(ctx));
         getTypeReference(ctx.type).whenComplete((typeReference, throwable) -> {
@@ -439,7 +439,7 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
     public void enterManualArrayField(MSpecParser.ManualArrayFieldContext ctx) {
         String name = getIdString(ctx.name);
         ManualArrayField.LoopType loopType = ManualArrayField.LoopType.valueOf(
-            ctx.loopType.getText().toUpperCase());
+            ctx.loopType.getText().toUpperCase(Locale.ROOT));
         Term loopExpression = getExpressionTerm(ctx.loopExpression);
         Term parseExpression = getExpressionTerm(ctx.parseExpression);
         Term serializeExpression = getExpressionTerm(ctx.serializeExpression);
@@ -863,7 +863,7 @@ public class MessageFormatListener extends MSpecBaseListener implements LazyType
 
     private SimpleTypeReference getSimpleTypeReference(MSpecParser.DataTypeContext ctx) {
         var simpleBaseType = SimpleTypeReference.SimpleBaseType
-            .valueOf(ctx.base.getText().toUpperCase());
+            .valueOf(ctx.base.getText().toUpperCase(Locale.ROOT));
         // String types need an additional length expression.
         if (simpleBaseType == SimpleTypeReference.SimpleBaseType.VSTRING) {
             if (ctx.length != null) {

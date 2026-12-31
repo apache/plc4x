@@ -728,6 +728,14 @@ Bug Fixes
 - plc4go Firmata: subscription events are now delivered outside
   the incoming worker goroutine so a consumer callback can call
   Connection.Close without deadlocking on the worker wait group.
+- code generation: with a Turkish or Azerbaijani default locale
+  the mspec parser did not recognise type names and array loop
+  types containing an "i" (uint, bit, terminated, ...), so code
+  could not be generated or the code generation tests run, and
+  the generators upper- and lower-cased names with that locale,
+  giving identifiers with a dotted capital I. Both now use
+  Locale.ROOT, also for templates. Only building PLC4X was
+  affected, not the drivers.
 
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this

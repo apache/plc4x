@@ -37,6 +37,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class ConstantsTypeGenerator extends BaseGenerator<ConstantsTypeDefinition> {
@@ -59,7 +60,7 @@ public class ConstantsTypeGenerator extends BaseGenerator<ConstantsTypeDefinitio
 
             // Generate some java constants for holing their values
             for (ConstField constField : constantsTypeDefinition.getConstFields()) {
-                complexTypeBuilder.addField(FieldSpec.builder(toTypeName(constField.getType(), false), constField.getName().toUpperCase())
+                complexTypeBuilder.addField(FieldSpec.builder(toTypeName(constField.getType(), false), constField.getName().toUpperCase(Locale.ROOT))
                     .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                     .initializer("$L", toParseExpression(constantsTypeDefinition, constField, constField.getType(), constField.getReferenceValue(), parserArguments))
                     .build());
@@ -70,7 +71,7 @@ public class ConstantsTypeGenerator extends BaseGenerator<ConstantsTypeDefinitio
                 complexTypeBuilder.addMethod(MethodSpec.methodBuilder("get" + StaticHelper.CAPITALIZE(constField.getName()))
                     .addModifiers(Modifier.PUBLIC)
                     .returns(toTypeName(constField.getType(), !constField.isOptionalField()))
-                    .addStatement("return $L", constField.getName().toUpperCase())
+                    .addStatement("return $L", constField.getName().toUpperCase(Locale.ROOT))
                     .build());
             }
 

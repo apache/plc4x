@@ -147,7 +147,7 @@ public class ComplexTypeGenerator extends BaseGenerator<ComplexTypeDefinition> {
             //  If the current type contains "const" fields, generate some java constants for holing their values
             if (!complexTypeDefinition.getConstFields().isEmpty()) {
                 for (ConstField constField : complexTypeDefinition.getConstFields()) {
-                    complexTypeBuilder.addField(FieldSpec.builder(toTypeName(constField.getType(), false), constField.getName().toUpperCase())
+                    complexTypeBuilder.addField(FieldSpec.builder(toTypeName(constField.getType(), false), constField.getName().toUpperCase(Locale.ROOT))
                         .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
                         .initializer("$L", toParseExpression(complexTypeDefinition, constField, constField.getType(), constField.getReferenceValue(), parserArguments))
                         .build());
@@ -250,7 +250,7 @@ public class ComplexTypeGenerator extends BaseGenerator<ComplexTypeDefinition> {
                     .addModifiers(Modifier.PUBLIC)
                     .addJavadoc("Const field $L", constField.getName())
                     .returns(toTypeName(constField.getType(), !constField.isOptionalField()))
-                    .addStatement("return $L", constField.getName().toUpperCase())
+                    .addStatement("return $L", constField.getName().toUpperCase(Locale.ROOT))
                     .build());
             }
 

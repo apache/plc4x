@@ -54,9 +54,9 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
      * @return c-style type name
      */
     public String getCTypeName(String typeName) {
-        return "plc4c_" + camelCaseToSnakeCase(getProtocolName()).toLowerCase() +
-            "_" + camelCaseToSnakeCase(getFlavorName()).toLowerCase() +
-            "_" + camelCaseToSnakeCase(typeName).toLowerCase();
+        return "plc4c_" + camelCaseToSnakeCase(getProtocolName()).toLowerCase(Locale.ROOT) +
+            "_" + camelCaseToSnakeCase(getFlavorName()).toLowerCase(Locale.ROOT) +
+            "_" + camelCaseToSnakeCase(typeName).toLowerCase(Locale.ROOT);
     }
 
     public String getFieldName(ComplexTypeDefinition baseType, NamedField field) {
@@ -78,7 +78,7 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
         StringBuilder snakeCase = new StringBuilder();
         final char[] chars = camelCase.toCharArray();
         for (int i = 0; i < chars.length; i++) {
-            String lowerCaseChar = String.valueOf(chars[i]).toLowerCase();
+            String lowerCaseChar = String.valueOf(chars[i]).toLowerCase(Locale.ROOT);
             // If the previous letter is a lowercase letter and this one is uppercase, create a new snake-segment.
             if ((i > 0) && !Character.isUpperCase(chars[i - 1]) && Character.isUpperCase(chars[i])) {
                 snakeCase.append('_').append(lowerCaseChar);
@@ -816,7 +816,7 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
         if ("STATIC_CALL".equals(variableLiteral.getName())) {
             return toStaticCallVariableParseExpression(baseType, field, variableLiteral, parserArguments, tracer);
         }
-        if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toUpperCaseVariableParseExpression(baseType, field, variableLiteral, parserArguments, tracer);
         } else if ("readBuffer".equals(variableLiteral.getName())) {
             return toReadBufferVariableParseExpression(baseType, variableLiteral, tracer);
@@ -842,7 +842,7 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
         // If the literal is referencing a constant field, we need to reference the constant variable instead.
         final Optional<NamedField> namedField = ((ComplexTypeDefinition) baseType).getNamedFieldByName(name);
         if(namedField.isPresent() && namedField.get() instanceof ConstField) {
-            return getCTypeName(baseType.getName()).toUpperCase() + "_" + camelCaseToSnakeCase(name).toUpperCase() + "()";
+            return getCTypeName(baseType.getName()).toUpperCase(Locale.ROOT) + "_" + camelCaseToSnakeCase(name).toUpperCase(Locale.ROOT) + "()";
         }
 
         // Try to find the type of the addressed property.
@@ -964,7 +964,7 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
      */
     private String toUpperCaseVariableParseExpression(TypeDefinition baseType, Field field, VariableLiteral variableLiteral, List<Argument> parserArguments, Tracer tracer) {
         tracer = tracer.dive("UPPER");
-        StringBuilder sb = new StringBuilder("plc4c_spi_evaluation_helper_" + variableLiteral.getName().toLowerCase());
+        StringBuilder sb = new StringBuilder("plc4c_spi_evaluation_helper_" + variableLiteral.getName().toLowerCase(Locale.ROOT));
         if (variableLiteral.getArgs().isPresent()) {
             // TODO: replace with map join
             sb.append("(");
@@ -1075,7 +1075,7 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
             return toStaticCallSerializationExpression(baseType, field, serializerArguments, variableLiteral, tracer);
         }
         // All uppercase names are not fields, but utility methods.
-        if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase())) {
+        if (variableLiteral.getName().equals(variableLiteral.getName().toUpperCase(Locale.ROOT))) {
             return toUppercaseSerializationExpression(baseType, field, serializerArguments, variableLiteral, tracer);
         }
         // If we are accessing implicit fields, we need to rely on that referenced field's expression instead.
@@ -1172,7 +1172,7 @@ public class CLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelpe
 
     private String toUppercaseSerializationExpression(TypeDefinition baseType, Field field, List<Argument> serializerArguments, VariableLiteral vl, Tracer tracer) {
         tracer = tracer.dive("UPPER_CASE");
-        StringBuilder sb = new StringBuilder("plc4c_spi_evaluation_helper_" + vl.getName().toLowerCase());
+        StringBuilder sb = new StringBuilder("plc4c_spi_evaluation_helper_" + vl.getName().toLowerCase(Locale.ROOT));
         if (vl.getArgs().isPresent()) {
             sb.append("(");
             boolean firstArg = true;

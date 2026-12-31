@@ -69,6 +69,9 @@ public class GoLanguageOutput extends FreemarkerLanguageOutput {
             OptionsSpecs.load(protocolName, getClass().getClassLoader()), protocolName);
         Configuration configuration = new Configuration(Configuration.VERSION_2_3_28);
         configuration.setDefaultEncoding("UTF-8");
+        // Template built-ins such as ?upper_case use the configuration's locale; keep the
+        // generated code the same whatever the default locale of the build is.
+        configuration.setLocale(Locale.ROOT);
         configuration.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
         configuration.setLogTemplateExceptions(false);
         configuration.setWrapUncheckedExceptions(true);

@@ -67,7 +67,7 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
     public String getSanitizedPackageName() {
         String sanitizedName = getProtocolName().replaceAll("-", "");
         sanitizedName = sanitizedName.replaceAll("\\.", "/");
-        sanitizedName = sanitizedName.toLowerCase();
+        sanitizedName = sanitizedName.toLowerCase(Locale.ROOT);
         return sanitizedName;
     }
 
@@ -1155,7 +1155,7 @@ public class GoLanguageTemplateHelper extends BaseFreemarkerLanguageTemplateHelp
         }
         // All uppercase names are not fields, but utility methods.
         // TODO: It seems we also run into this, in case of using enum constants in type-switches.
-        else if (variableLiteralName.equals(variableLiteralName.toUpperCase())) {
+        else if (variableLiteralName.equals(variableLiteralName.toUpperCase(Locale.ROOT))) {
             tracer = tracer.dive("utility");
             return toUppercaseVariableExpression(field, typeReference, variableLiteral, parserArguments, serializerArguments, serialize, suppressPointerAccess, tracer);
         }

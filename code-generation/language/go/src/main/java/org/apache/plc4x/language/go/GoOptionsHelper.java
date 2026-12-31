@@ -28,6 +28,7 @@ import org.apache.plc4x.plugins.codegenerator.types.exceptions.GenerationExcepti
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 
@@ -102,7 +103,7 @@ public class GoOptionsHelper {
     }
 
     public String getPackageName() {
-        return protocolName.replace("-", "").replace("_", "").toLowerCase();
+        return protocolName.replace("-", "").replace("_", "").toLowerCase(Locale.ROOT);
     }
 
     public String getFileName() {
@@ -178,7 +179,7 @@ public class GoOptionsHelper {
             return null;
         }
         return switch (option.type()) {
-            case BOOLEAN -> value.toLowerCase();
+            case BOOLEAN -> value.toLowerCase(Locale.ROOT);
             case STRING, FILE -> quote(value);
             case ENUM -> enumConstant(option.enumName(), value);
             case DURATION -> value + " * time.Millisecond";

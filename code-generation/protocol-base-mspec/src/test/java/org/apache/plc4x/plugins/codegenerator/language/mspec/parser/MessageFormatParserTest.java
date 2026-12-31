@@ -22,6 +22,7 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.D
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.DefaultComplexTypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.DefaultEnumTypeDefinition;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.definitions.DefaultTypeDefinition;
+import org.apache.plc4x.plugins.codegenerator.language.mspec.model.fields.DefaultArrayField;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.fields.DefaultSimpleField;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.fields.DefaultTypedField;
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.fields.DefaultTypedNamedField;
@@ -31,12 +32,14 @@ import org.apache.plc4x.plugins.codegenerator.language.mspec.model.terms.Default
 import org.apache.plc4x.plugins.codegenerator.language.mspec.model.terms.DefaultVariableLiteral;
 import org.apache.plc4x.plugins.codegenerator.protocol.TypeContext;
 import org.apache.plc4x.plugins.codegenerator.types.enums.EnumValue;
+import org.apache.plc4x.plugins.codegenerator.types.fields.ArrayField;
 import org.apache.plc4x.plugins.codegenerator.types.references.SimpleTypeReference;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -784,6 +787,32 @@ class MessageFormatParserTest {
             """;
         TypeContext typeContext = SUT.parse(toStream(mspec), "valid.mspec", null);
         assertThat(typeContext.getTypeDefinitions()).containsKey("A");
+    }
+
+    @Test
+    void parsesTypeNamesAndLoopTypesUnderTurkishLocale() {
+        // Under a Turkish default locale "uint".toUpperCase() is "UİNT", which is not a SimpleBaseType.
+        String mspec = """
+            [type A
+                [simple uint 8 count]
+                [simple bit    flag]
+                [array  uint 8 items count 'count']
+            ]
+            """;
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            TypeContext typeContext = SUT.parse(toStream(mspec), "turkish.mspec", null);
+            assertThat(typeContext.getTypeDefinitions()).containsKey("A");
+            DefaultComplexTypeDefinition a = (DefaultComplexTypeDefinition) typeContext.getTypeDefinitions().get("A");
+            assertThat(a.getFields()).hasSize(3);
+            assertThat(a.getFields().get(2))
+                .asInstanceOf(type(DefaultArrayField.class))
+                .extracting(DefaultArrayField::getLoopType)
+                .isEqualTo(ArrayField.LoopType.COUNT);
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     private static InputStream toStream(String mspec) {
