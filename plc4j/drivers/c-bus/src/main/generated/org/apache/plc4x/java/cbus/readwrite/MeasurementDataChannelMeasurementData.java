@@ -101,7 +101,7 @@ public class MeasurementDataChannelMeasurementData extends MeasurementData imple
    * Virtual field rawValue
    */
   public int getRawValue() {
-    return (int) (((msb) << (8)) | (lsb));
+    return (int) ((((msb) * (256))) + (lsb));
   }
 
   /**
@@ -135,7 +135,7 @@ public class MeasurementDataChannelMeasurementData extends MeasurementData imple
     short lsb = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("lsb"));
 
     // Virtual Field: rawValue (doesn't parse anything, just makes the value available)
-    int rawValue = FieldReaderFactory.readVirtualField(int.class, ((msb) << (8)) | (lsb), WithOption.WithName("rawValue"));
+    int rawValue = FieldReaderFactory.readVirtualField(int.class, (((msb) * (256))) + (lsb), WithOption.WithName("rawValue"));
 
     // Virtual Field: value (doesn't parse anything, just makes the value available)
     double value = FieldReaderFactory.readVirtualField(double.class, ((rawValue) * (multiplier)) * (10), WithOption.WithName("value"));

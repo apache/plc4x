@@ -21,6 +21,7 @@ package org.apache.plc4x.java.cbus;
 import org.apache.plc4x.java.cbus.readwrite.*;
 import org.apache.plc4x.java.cbus.readwrite.utils.StaticHelper;
 import org.apache.plc4x.java.spi.buffers.bytebased.ReadBufferByteBased;
+import org.apache.plc4x.java.spi.buffers.bytebased.WriteBufferByteBased;
 import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.ThrowingSupplier;
@@ -94,5 +95,21 @@ class LengthTest {
         assertValidationFails(() -> SecurityData.staticParse(buffer(0x00, 0x01, 0x55)));
         // telephony line off hook of 1 byte: argument and reason are 2
         assertValidationFails(() -> TelephonyData.staticParse(buffer(0xA1, 0x02, 0x01, 0x55)));
+    }
+
+    // The raw value of a measurement is its two value bytes, the first the high byte.
+    @Test
+    void measurementRawValueKeepsTheHighByte() throws Exception {
+        int[] raw = {0x0E, 0x01, 0x02, 0x00, 0x01, 0x12, 0x34};
+        MeasurementData data = MeasurementData.staticParse(buffer(raw));
+        assertThat(data).isInstanceOf(MeasurementDataChannelMeasurementData.class);
+        MeasurementDataChannelMeasurementData measurement = (MeasurementDataChannelMeasurementData) data;
+        assertThat(measurement.getMsb()).isEqualTo((short) 0x12);
+        assertThat(measurement.getLsb()).isEqualTo((short) 0x34);
+        assertThat(measurement.getRawValue()).isEqualTo(0x1234);
+
+        WriteBufferByteBased writeBuffer = new WriteBufferByteBased(new byte[raw.length], StaticHelper.OPTIONS);
+        measurement.serialize(writeBuffer);
+        assertThat(writeBuffer.getBytes()).containsExactly(0x0E, 0x01, 0x02, 0x00, 0x01, 0x12, 0x34);
     }
 }

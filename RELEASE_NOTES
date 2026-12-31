@@ -2110,6 +2110,10 @@ Bug Fixes
   addresses were read as none, or up to 255 bytes after the message
   were read as its data.
 
+- C-Bus: plc4go read the raw value of a measurement without its
+  high byte (0x12 0x34 as 0x34). It now reads the value bytes as
+  plc4j does.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================
