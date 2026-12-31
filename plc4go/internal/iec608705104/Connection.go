@@ -302,6 +302,10 @@ func (c *Connection) startIncomingWorker() {
 			}
 		}()
 		for {
+			if workerCtx.Err() != nil {
+				c.log.Info().Msg("Ending incoming message transfer")
+				return
+			}
 			select {
 			case <-workerCtx.Done():
 				c.log.Info().Msg("Ending incoming message transfer")
@@ -380,7 +384,33 @@ func (c *Connection) handleDataFrame(ctx context.Context, apdu readWriteModel.AP
 		return
 	}
 	for _, subscriber := range c.activeSubscribers() {
-		subscriber.publish(asdu)
+		if ctx.Err() != nil {
+			return
+		}
+		c.deliver(ctx, func() { subscriber.publish(asdu) })
+	}
+}
+
+// deliver runs fn outside the incoming worker goroutine and waits for it to finish or for ctx to
+// end. That keeps event delivery in order while letting a consumer close the connection from inside
+// its callback without making Close wait for the goroutine it was called on.
+func (c *Connection) deliver(ctx context.Context, fn func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if err := recover(); err != nil {
+				c.log.Error().
+					Str("stack", string(debug.Stack())).
+					Interface("err", err).
+					Msg("panic-ed in subscription consumer")
+			}
+		}()
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
 }
 

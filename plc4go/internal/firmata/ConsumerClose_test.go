@@ -33,7 +33,6 @@ import (
 // (Connection.go startIncomingWorker -> handleIncomingMessage -> Subscriber.go), and Close waits for that
 // worker (Connection.go Close, c.wg.Wait()), so Close called from a consumer waits for itself and never returns.
 func TestSubscriber_aConsumerMayCloseTheConnection(t *testing.T) {
-	t.Skip("fails until the fix lands: Close in internal/firmata/Connection.go waits for the incoming worker, which is the goroutine a consumer runs on")
 	connection, _ := newTestConnection(t)
 	handle, responseCode := subscribe(t, connection, "button", "digital:9")
 	require.Equal(t, apiModel.PlcResponseCode_OK, responseCode)

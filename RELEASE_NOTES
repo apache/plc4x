@@ -720,6 +720,15 @@ Bug Fixes
   before, missing blocks waited indefinitely when the caller's
   context had no deadline.
 
+- plc4go IEC 60870-5-104: subscription events are now delivered
+  outside the incoming worker goroutine so a consumer callback can
+  call Connection.Close without deadlocking on the worker wait
+  group.
+
+- plc4go Firmata: subscription events are now delivered outside
+  the incoming worker goroutine so a consumer callback can call
+  Connection.Close without deadlocking on the worker wait group.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

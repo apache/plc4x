@@ -296,12 +296,16 @@ func (c *Connection) startIncomingWorker() {
 			}
 		}()
 		for {
+			if workerCtx.Err() != nil {
+				c.log.Info().Msg("Ending incoming message transfer")
+				return
+			}
 			select {
 			case <-workerCtx.Done():
 				c.log.Info().Msg("Ending incoming message transfer")
 				return
 			case message := <-incomingMessageChannel:
-				c.handleIncomingMessage(message)
+				c.handleIncomingMessageWithContext(workerCtx, message)
 			}
 		}
 	})
@@ -315,6 +319,10 @@ func (c *Connection) startIncomingWorker() {
 // changes are published, the way plc4j's FirmataConnection does it: the board keeps sampling and
 // resends a value it has already sent.
 func (c *Connection) handleIncomingMessage(message spi.Message) {
+	c.handleIncomingMessageWithContext(context.Background(), message)
+}
+
+func (c *Connection) handleIncomingMessageWithContext(ctx context.Context, message spi.Message) {
 	switch typed := message.(type) {
 	case readWriteModel.FirmataMessageAnalogIO:
 		pin := typed.GetPin()
@@ -327,7 +335,10 @@ func (c *Connection) handleIncomingMessage(message spi.Message) {
 			return
 		}
 		for _, subscriber := range c.activeSubscribers() {
-			subscriber.handleAnalogUpdate(pin)
+			if ctx.Err() != nil {
+				return
+			}
+			c.deliver(ctx, func() { subscriber.handleAnalogUpdate(pin) })
 		}
 	case readWriteModel.FirmataMessageDigitalIO:
 		changedPins, err := c.updateDigitalValues(typed.GetPinBlock(), typed.GetData())
@@ -339,10 +350,36 @@ func (c *Connection) handleIncomingMessage(message spi.Message) {
 			return
 		}
 		for _, subscriber := range c.activeSubscribers() {
-			subscriber.handleDigitalUpdate(changedPins)
+			if ctx.Err() != nil {
+				return
+			}
+			c.deliver(ctx, func() { subscriber.handleDigitalUpdate(changedPins) })
 		}
 	default:
 		c.log.Debug().Type("message", message).Msg("Unexpected firmata message")
+	}
+}
+
+// deliver runs fn outside the incoming worker goroutine and waits for it to finish or for ctx to
+// end. That keeps event delivery in order while letting a consumer close the connection from inside
+// its callback without making Close wait for the goroutine it was called on.
+func (c *Connection) deliver(ctx context.Context, fn func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if err := recover(); err != nil {
+				c.log.Error().
+					Str("stack", string(debug.Stack())).
+					Interface("err", err).
+					Msg("panic-ed in subscription consumer")
+			}
+		}()
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
 }
 

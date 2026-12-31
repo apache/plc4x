@@ -33,7 +33,6 @@ import (
 // (Connection.go startIncomingWorker -> handleDataFrame -> Subscriber.go publish), and Close waits for that
 // worker (Connection.go Close, c.wg.Wait()), so Close called from a consumer waits for itself and never returns.
 func TestSubscriber_aConsumerMayCloseTheConnection(t *testing.T) {
-	t.Skip("fails until the fix lands: Close in internal/iec608705104/Connection.go waits for the incoming worker, which is the goroutine a consumer runs on")
 	_options := testutils.EnrichOptionsWithOptionsForTesting(t)
 	codec := newStubCodec()
 	// No Close in a cleanup: when the defect is present, Close never returns.
