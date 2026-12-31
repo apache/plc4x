@@ -280,10 +280,9 @@ plc4c_return_code plc4c_driver_s7_receive_packet(plc4c_connection* connection,
 }
 
 void delete_byte_list(plc4c_list_element *element) {
-  char* item;
-  item = element->value;
-  // TODO: Fix this!
-  //free(item);
+  // The generated parser allocates every byte of a read response's data on its own; the read
+  // response copies them (plc4c_list_to_byte_array) before the packet is destroyed.
+  free(element->value);
 }
 void delete_s7_parameter_list_element(plc4c_list_element *element) {
   plc4c_s7_read_write_s7_parameter *item;

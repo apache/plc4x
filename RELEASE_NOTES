@@ -1427,6 +1427,10 @@ Bug Fixes
   has, was cut to its low byte); the string writer takes its
   length in 32 bits as well.
 
+- plc4c S7: every read response kept the bytes of its values
+  (one allocation per byte) after the response was handled; they
+  are now released with the packet.
+
 - plc4c SPI: a read of more than one byte that did not start at
   a byte border and ended at one (a 10-bit field after 6 bits)
   read the byte after the value, which is past the end of the
