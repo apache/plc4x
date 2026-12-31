@@ -19,6 +19,7 @@
 #include "plc4c/spi/write_buffer.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <unity.h>
 
 void internal_write_buffer_assert_arrays_equal(const uint8_t* expected_array, plc4c_spi_write_buffer* write_buffer, uint8_t num_bytes) {
@@ -907,6 +908,33 @@ void test_plc4c_spi_write_to_the_end_of_the_buffer(void) {
   plc4c_spi_write_buffer_destroy(write_buffer);
 }
 
+// A value that starts inside a byte and ends at a byte border (12 bits after 4): the bits of the
+// last input byte went through write_bit_matrix[-1], which is before the table, and whatever was
+// there was ORed into the output.
+void test_plc4c_spi_write_to_a_byte_border(void) {
+  plc4c_spi_write_buffer* write_buffer;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_buffer_create(3, &write_buffer));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_byte(write_buffer, 4, 0x0A));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_short(write_buffer, 12, 0x05BC));
+  TEST_ASSERT_EQUAL_UINT32(2, plc4c_spi_write_get_pos(write_buffer));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_byte(write_buffer, 8, 0x3C));
+  uint8_t expected[] = {0xA5, 0xBC, 0x3C};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, write_buffer->data, sizeof(expected));
+
+  // 20 bits after 4 end at a byte border as well.
+  memset(write_buffer->data, 0, 3);
+  write_buffer->curPosByte = 0;
+  write_buffer->curPosBit = 0;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_byte(write_buffer, 4, 0x0F));
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_spi_write_unsigned_int(write_buffer, 20, 0x12345));
+  uint8_t expected_wide[] = {0xF1, 0x23, 0x45};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected_wide, write_buffer->data, sizeof(expected_wide));
+  TEST_ASSERT_EQUAL_UINT32(3, plc4c_spi_write_get_pos(write_buffer));
+
+  free(write_buffer->data);
+  plc4c_spi_write_buffer_destroy(write_buffer);
+}
+
 void test_plc4c_spi_write_buffer(void) {
   test_plc4c_spi_write_buffer_create();
 
@@ -928,4 +956,5 @@ void test_plc4c_spi_write_buffer(void) {
   test_plc4c_spi_write_string();
 
   test_plc4c_spi_write_to_the_end_of_the_buffer();
+  test_plc4c_spi_write_to_a_byte_border();
 }

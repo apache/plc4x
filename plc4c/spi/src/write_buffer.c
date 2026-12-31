@@ -192,6 +192,13 @@ plc4c_return_code plc4c_spi_write_unsigned_bits_internal(
       // of what doesn't fit into the last byte.
       num_bits_end_of_write_byte = 8 - num_write_bits_last_byte;
 
+      // A value that ends at a byte border has no part of an input byte left for the next output
+      // byte: the next input byte is the next output byte (write_bit_matrix has no row for 0 bits).
+      if ((num_bits > 0) && (num_write_bits_last_byte == 0)) {
+        value = plc4c_is_bigendian() ? value + 1 : value - 1;
+        continue;
+      }
+
       // Only if there are remaining bits, continue writing.
       if (num_bits > 0) {
         fragment =
