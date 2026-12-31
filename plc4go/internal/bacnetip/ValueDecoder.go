@@ -241,6 +241,67 @@ func taggedEnumToPlcValue(v any) (apiValues.PlcValue, bool) {
 	return nil, false
 }
 
+// contextTagToPlcValue maps a BACnet ContextTag onto a plc4go PlcValue, using
+// the same scalar representations as appTagToPlcValue. An untyped context tag
+// (BACnetContextTagUnknown, which the parser produces for context-tagged
+// elements inside BACnetConstructedDataUnspecified) surfaces its raw bytes as a
+// PlcRawByteArray rather than silently turning into PlcNULL.
+func contextTagToPlcValue(tag model.BACnetContextTag) apiValues.PlcValue {
+	if tag == nil {
+		return spiValues.NewPlcNULL()
+	}
+	switch t := tag.(type) {
+	case model.BACnetContextTagNull:
+		return spiValues.NewPlcNULL()
+	case model.BACnetContextTagBoolean:
+		return spiValues.NewPlcBOOL(t.GetActualValue())
+	case model.BACnetContextTagUnsignedInteger:
+		return spiValues.NewPlcULINT(t.GetActualValue())
+	case model.BACnetContextTagSignedInteger:
+		return spiValues.NewPlcLINT(t.GetActualValue())
+	case model.BACnetContextTagReal:
+		return spiValues.NewPlcREAL(t.GetActualValue())
+	case model.BACnetContextTagDouble:
+		return spiValues.NewPlcLREAL(t.GetActualValue())
+	case model.BACnetContextTagCharacterString:
+		return spiValues.NewPlcSTRING(t.GetValue())
+	case model.BACnetContextTagOctetString:
+		return spiValues.NewPlcRawByteArray(t.GetPayload().GetOctets())
+	case model.BACnetContextTagEnumerated:
+		return spiValues.NewPlcUDINT(t.GetActualValue())
+	case model.BACnetContextTagBitString:
+		return spiValues.NewPlcRawByteArray(bitsToBytes(t.GetPayload().GetData()))
+	case model.BACnetContextTagDate:
+		return bacnetDateToPlcValue(t.GetPayload())
+	case model.BACnetContextTagTime:
+		return bacnetTimeToPlcValue(t.GetPayload())
+	case model.BACnetContextTagObjectIdentifier:
+		return spiValues.NewPlcSTRING(fmt.Sprintf("%s,%d", t.GetObjectType(), t.GetInstanceNumber()))
+	case model.BACnetContextTagUnknown:
+		return spiValues.NewPlcRawByteArray(t.GetUnknownData())
+	default:
+		return spiValues.NewPlcSTRING(fmt.Sprintf("%T:%v", tag, tag))
+	}
+}
+
+// elementToPlcValue decodes one element of a BACnetConstructedDataUnspecified,
+// handling application tags, context tags and nested constructed data.
+func elementToPlcValue(el model.BACnetConstructedDataElement) apiValues.PlcValue {
+	if el == nil {
+		return spiValues.NewPlcNULL()
+	}
+	if appTag := el.GetApplicationTag(); appTag != nil {
+		return appTagToPlcValue(appTag)
+	}
+	if ctxTag := el.GetContextTag(); ctxTag != nil {
+		return contextTagToPlcValue(ctxTag)
+	}
+	if constructed := el.GetConstructedData(); constructed != nil {
+		return constructedDataToPlcValue(constructed)
+	}
+	return spiValues.NewPlcNULL()
+}
+
 // elementsToPlcValue collapses a list of BACnetConstructedDataElement to a
 // PlcValue. A single-element list yields a scalar; multi-element yields PlcList.
 func elementsToPlcValue(elements []model.BACnetConstructedDataElement) apiValues.PlcValue {
@@ -248,11 +309,11 @@ func elementsToPlcValue(elements []model.BACnetConstructedDataElement) apiValues
 	case 0:
 		return spiValues.NewPlcNULL()
 	case 1:
-		return appTagToPlcValue(elements[0].GetApplicationTag())
+		return elementToPlcValue(elements[0])
 	}
 	items := make([]apiValues.PlcValue, len(elements))
 	for i, el := range elements {
-		items[i] = appTagToPlcValue(el.GetApplicationTag())
+		items[i] = elementToPlcValue(el)
 	}
 	return spiValues.NewPlcList(items)
 }

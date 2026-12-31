@@ -34,7 +34,6 @@ import (
 // the application tag of an element, so a context-tagged element becomes PlcNULL, and the read
 // (Reader.go decodeComplexAck) reports OK with a NULL for data the device did send.
 func TestElementsToPlcValue_aContextTaggedElementIsNotReadAsNull(t *testing.T) {
-	t.Skip("fails until the fix lands: elementsToPlcValue in internal/bacnetip/ValueDecoder.go reads a context-tagged element as NULL, and the read reports it as OK")
 	element := readWriteModel.NewBACnetConstructedDataElement(
 		readWriteModel.CreateBACnetTagHeaderBalanced(true, 0, 1), nil,
 		readWriteModel.CreateBACnetContextTagUnsignedInteger(0, 42), nil)

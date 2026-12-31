@@ -130,7 +130,11 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 		if segmentedPayload != nil {
 			transaction.Submit("segmentedWriteOperation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
 				ctx, cancel := context.WithCancel(ctx)
-				context.AfterFunc(transactionContext, cancel)
+				stopAfter := context.AfterFunc(transactionContext, cancel)
+				finish := func() {
+					stopAfter()
+					cancel()
+				}
 
 				// Register the response expectation BEFORE driving the segments:
 				// the peer may answer right after acking the final segment. The
@@ -141,6 +145,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 						return m.acceptsResponse(message, invokeId)
 					}),
 					func(message spi.Message) error {
+						finish()
 						bvlc := message.(readWriteModel.BVLC)
 						responseApdu := bvlc.(interface{ GetNpdu() readWriteModel.NPDU }).GetNpdu().GetApdu()
 						writeResponse := m.toPlcWriteResponse(responseApdu, writeRequest)
@@ -148,6 +153,7 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 						return transaction.EndRequest()
 					},
 					func(err error) error {
+						finish()
 						utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "got timeout while waiting for segmented write response")))
 						return transaction.EndRequest()
 					},
@@ -164,29 +170,36 @@ func (m *Writer) Write(ctx context.Context, writeRequest apiModel.PlcWriteReques
 					// takes it), then cancel so the armed response expectation
 					// resolves without delivering a second, less specific error.
 					utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(sendErr, "error sending segmented write request")))
-					cancel()
+					finish()
 				}
 			})
 			return
 		}
 		transaction.Submit("writeOperation", func(transactionContext context.Context, transaction transactions.RequestTransaction) {
 			ctx, cancel := context.WithCancel(ctx)
-			context.AfterFunc(transactionContext, cancel)
+			stopAfter := context.AfterFunc(transactionContext, cancel)
+			finish := func() {
+				stopAfter()
+				cancel()
+			}
 
 			// Each attempt is awaited for apdu-timeout-ms and retried up to apdu-retries times.
 			err := sendConfirmedWithRetries(ctx, m.messageCodec, "write", wrapAPDU(apdu, true, m.routedDest), m.driverContext, func(message spi.Message) bool {
 				return m.acceptsResponse(message, invokeId)
 			}, func(message spi.Message) error {
+				finish()
 				bvlc := message.(readWriteModel.BVLC)
 				responseApdu := bvlc.(interface{ GetNpdu() readWriteModel.NPDU }).GetNpdu().GetApdu()
 				writeResponse := m.toPlcWriteResponse(responseApdu, writeRequest)
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, writeResponse, nil))
 				return transaction.EndRequest()
 			}, func(err error) error {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "got timeout while waiting for write response")))
 				return transaction.EndRequest()
 			})
 			if err != nil {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "error sending message")))
 				if failErr := transaction.FailRequest(err); failErr != nil {
 					m.log.Debug().Err(failErr).Msg("Error failing request")

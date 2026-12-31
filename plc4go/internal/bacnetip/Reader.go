@@ -164,7 +164,11 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 			// keep awaiting segments without being cancelled by transaction teardown.
 			readCtx := ctx
 			ctx, cancel := context.WithCancel(ctx)
-			context.AfterFunc(transactionContext, cancel)
+			stopAfter := context.AfterFunc(transactionContext, cancel)
+			finish := func() {
+				stopAfter()
+				cancel()
+			}
 
 			acceptsReadResponse := func(message spi.Message) bool {
 				bvlc, ok := message.(readWriteModel.BVLC)
@@ -190,6 +194,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 				}
 			}
 			handleReadResponse := func(message spi.Message) error {
+				finish()
 				// Convert the response into an
 				m.log.Trace().Msg("convert response to ")
 				apdu := message.(readWriteModel.BVLC).(interface{ GetNpdu() readWriteModel.NPDU }).GetNpdu().GetApdu()
@@ -235,6 +240,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 				return transaction.EndRequest()
 			}
 			handleReadError := func(err error) error {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
 					readRequest,
 					nil,
@@ -269,7 +275,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 						nil,
 						errors.Wrap(err, "error sending segmented read request"),
 					))
-					cancel()
+					finish()
 				}
 				return
 			}
@@ -278,6 +284,7 @@ func (m *Reader) Read(ctx context.Context, readRequest apiModel.PlcReadRequest) 
 			// and is retried up to apdu-retries times.
 			m.log.Trace().Msg("Send read request")
 			if err := sendConfirmedWithRetries(ctx, m.messageCodec, "read", wrapAPDU(apdu, true, m.routedDest), m.driverContext, acceptsReadResponse, handleReadResponse, handleReadError); err != nil {
+				finish()
 				utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(
 					readRequest,
 					nil,

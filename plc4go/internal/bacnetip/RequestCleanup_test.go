@@ -43,7 +43,6 @@ import (
 // function (Reader.go, readOperation), so each read leaves a callback registered there for the life of the
 // connection. The write operations (Writer.go, writeOperation and segmentedWriteOperation) do the same.
 func TestRead_leavesNothingRegisteredOnTheTransactionContext(t *testing.T) {
-	t.Skip("fails until the fix lands: every read and write in internal/bacnetip (Reader.go readOperation, Writer.go writeOperation and segmentedWriteOperation) leaves a context.AfterFunc callback registered on the transaction manager's context")
 	transactionContext := newCountingContext()
 	executor := &contextReplacingExecutor{Executor: pool.NewFixedSizeExecutor(1, 10), ctx: transactionContext}
 	executor.Start()

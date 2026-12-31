@@ -695,6 +695,16 @@ Bug Fixes
   unexpected response type, instead of panicking on an unchecked
   type assertion in the response consumer.
 
+- plc4go BACnet/IP: per-request cancellation callbacks registered
+  on the transaction context in Reader and Writer are now
+  unregistered when each request finishes; before, every read and
+  write left a callback registered on the shared executor context.
+
+- plc4go BACnet/IP: context-tagged elements and nested constructed
+  data inside untyped constructed properties
+  (BACnetConstructedDataUnspecified) are now decoded to PlcValues
+  instead of returning NULL with response code OK.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the
