@@ -337,11 +337,11 @@ func (e ReservedIndexGroups) Tc2() bool {
 		}
 	case 0x0000F00E:
 		{ /* '0x0000F00E' */
-			return false
+			return true
 		}
 	case 0x0000F00F:
 		{ /* '0x0000F00F' */
-			return false
+			return true
 		}
 	case 0x0000F010:
 		{ /* '0x0000F010' */
@@ -349,11 +349,11 @@ func (e ReservedIndexGroups) Tc2() bool {
 		}
 	case 0x0000F011:
 		{ /* '0x0000F011' */
-			return false
+			return true
 		}
 	case 0x0000F012:
 		{ /* '0x0000F012' */
-			return false
+			return true
 		}
 	case 0x0000F013:
 		{ /* '0x0000F013' */
@@ -413,7 +413,7 @@ func (e ReservedIndexGroups) Tc2() bool {
 		}
 	case 0x0000F024:
 		{ /* '0x0000F024' */
-			return true
+			return false
 		}
 	case 0x0000F025:
 		{ /* '0x0000F025' */
@@ -541,7 +541,7 @@ func (e ReservedIndexGroups) Tc2() bool {
 		}
 	case 0x0000F080:
 		{ /* '0x0000F080' */
-			return false
+			return true
 		}
 	case 0x0000F081:
 		{ /* '0x0000F081' */
@@ -549,15 +549,15 @@ func (e ReservedIndexGroups) Tc2() bool {
 		}
 	case 0x0000F082:
 		{ /* '0x0000F082' */
-			return false
+			return true
 		}
 	case 0x0000F083:
 		{ /* '0x0000F083' */
-			return false
+			return true
 		}
 	case 0x0000F084:
 		{ /* '0x0000F084' */
-			return false
+			return true
 		}
 	case 0x0000F085:
 		{ /* '0x0000F085' */

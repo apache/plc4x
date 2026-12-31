@@ -233,14 +233,16 @@
             [simple     uint 32      indexGroup      ]
             // 4 bytes	Index Offset of the data, which should be sent per notification.
             [simple     uint 32      indexOffset     ]
-            // 4 bytes	Index Offset of the data, which should be sent per notification.
             // 4 bytes	Length of data in bytes, which should be sent per notification.
             [simple     uint 32      length          ]
             // 4 bytes	The type of subscription.
             [simple     AdsTransMode transmissionMode]
-            // 4 bytes	At the latest after this time, the ADS Device Notification is called. The unit is 1ms.
+            // 4 bytes	At the latest after this time, the ADS Device Notification is called. The unit is 100 ns,
+            //          despite the field's name.
             [simple     uint 32      maxDelayInMs    ]
-            // 4 bytes	The ADS server checks if the value changes in this time slice. The unit is 1ms
+            // 4 bytes	The ADS server checks if the value changes in this time slice. The unit is 100 ns,
+            //          despite the field's name. In the transmission modes CYCLIC_IN_CONTEXT and
+            //          ON_CHANGE_IN_CONTEXT the field carries the task's context number instead.
             [simple     uint 32      cycleTimeInMs   ]
             // 16bytes	Must be set to 0
             [reserved   uint 64      '0x0000'        ]
@@ -590,6 +592,9 @@
 // https://gitlab.com/xilix-systems-llc/go-native-ads/-/blob/master/symbols.go#L222
 // Especially interesting for the sum add/delete notification requests
 // https://infosys.beckhoff.com/english.php?content=../content/1033/tc3_ads_intro/117463563.html&id=
+// tc2 and tc3 say whether TwinCAT 2 and TwinCAT 3 answer the group. The tc2 flags of 0xF00E,
+// 0xF00F, 0xF011, 0xF012, 0xF024 and 0xF080 to 0xF085 (except 0xF081) were checked against
+// TwinCAT 2.11.2623; older TwinCAT 2 builds may lack some of these groups.
 [enum uint 32 ReservedIndexGroups                             (bit tc2, bit tc3)
     ['0x0000F000' ADSIGRP_SYMTAB                              ['true' , 'true' ]]
     ['0x0000F001' ADSIGRP_SYMNAME                             ['true' , 'true' ]]
@@ -610,15 +615,15 @@
     ['0x0000F00C' ADSIGRP_SYM_UPLOADINFO                      ['true' , 'true' ]]
     ['0x0000F00D' ADSIGRP_SYM_DOWNLOAD2                       ['true' , 'true' ]]
     // Read the data-type-table (All data-types defined in the PLC)
-    ['0x0000F00E' ADSIGRP_DATA_TYPE_TABLE_UPLOAD              ['false', 'true' ]]
+    ['0x0000F00E' ADSIGRP_DATA_TYPE_TABLE_UPLOAD              ['true' , 'true' ]]
     // Read the sizes of the symbol and data-type-tables
-    ['0x0000F00F' ADSIGRP_SYMBOL_AND_DATA_TYPE_SIZES          ['false', 'true' ]]
+    ['0x0000F00F' ADSIGRP_SYMBOL_AND_DATA_TYPE_SIZES          ['true' , 'true' ]]
     ['0x0000F010' ADSIGRP_SYMNOTE                             ['true' , 'true' ]]
     // We can use this GID to read the data-type information for a given
     // data type name in the operation mode in which we don't read the
     // entire structures on connection start.
-    ['0x0000F011' ADSIGRP_DT_INFOBYNAMEEX                     ['false', 'true' ]]
-    ['0x0000F012' ADSIGRP_SYM_ADDRBYHND                       ['false', 'true' ]]
+    ['0x0000F011' ADSIGRP_DT_INFOBYNAMEEX                     ['true' , 'true' ]]
+    ['0x0000F012' ADSIGRP_SYM_ADDRBYHND                       ['true' , 'true' ]]
     ['0x0000F013' ADSIGRP_SYM_POINTER_SUPPORT                 ['false', 'true' ]]
     ['0x0000F014' ADSIGRP_SYM_POINTER_ACCESS                  ['false', 'true' ]]
     ['0x0000F015' ADSIGRP_SYM_REFERENCE_SUPPORT               ['false', 'true' ]]
@@ -635,7 +640,9 @@
     // Access to the %I fields
     ['0x0000F020' ADSIGRP_IOIMAGE_RWIB                        ['true' , 'true' ]]
     ['0x0000F021' ADSIGRP_IOIMAGE_RWIX                        ['true' , 'true' ]]
-    ['0x0000F024' ADSIGRP_SYM_INFOBYHNDEX                     ['true' , 'true' ]]
+    ['0x0000F024' ADSIGRP_SYM_INFOBYHNDEX                     ['false', 'true' ]]
+    // Whether 0xF025 and 0xF035 are answered depends on the I/O configured on the device,
+    // not on the TwinCAT version.
     ['0x0000F025' ADSIGRP_IOIMAGE_RISIZE                      ['true' , 'true' ]]
     ['0x0000F028' ADSIGRP_IOIMAGE_RWIX0                       ['true' , 'true' ]]
     ['0x0000F029' ADSIGRP_IOIMAGE_RWIX1                       ['true' , 'true' ]]
@@ -675,11 +682,14 @@
     ['0x0000F078' ADSIGRP_ADSWATCH_GETOID                     ['true' , 'true' ]]
 
     // Sum Requests
-    ['0x0000F080' ADSIGRP_MULTIPLE_READ                       ['false', 'true' ]]
+    ['0x0000F080' ADSIGRP_MULTIPLE_READ                       ['true' , 'true' ]]
     ['0x0000F081' ADSIGRP_MULTIPLE_WRITE                      ['false', 'true' ]]
-    ['0x0000F082' ADSIGRP_MULTIPLE_READ_WRITE                 ['false', 'true' ]]
-    ['0x0000F083' ADSIGRP_MULTIPLE_RELEASE_HANDLE             ['false', 'true' ]]
-    ['0x0000F084' ADSIGRP_SUMUP_READEX2                       ['false', 'true' ]]
+    ['0x0000F082' ADSIGRP_MULTIPLE_READ_WRITE                 ['true' , 'true' ]]
+    // Beckhoff's ADS library names 0xF083 ADSIGRP_SUMUP_READEX: a sum read whose answer has
+    // {result, length} per item followed by the data. Several handles are released with a sum
+    // write (0xF081) of ADSIGRP_SYM_RELEASEHND items.
+    ['0x0000F083' ADSIGRP_MULTIPLE_RELEASE_HANDLE             ['true' , 'true' ]]
+    ['0x0000F084' ADSIGRP_SUMUP_READEX2                       ['true' , 'true' ]]
     ['0x0000F085' ADSIGRP_MULTIPLE_ADD_DEVICE_NOTIFICATIONS   ['false', 'true' ]]
     ['0x0000F086' ADSIGRP_MULTIPLE_DELETE_DEVICE_NOTIFICATIONS['false', 'true' ]]
     ['0x0000F088' ADSIGRP_EXTERNALTIME                        ['false', 'true' ]]

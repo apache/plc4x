@@ -558,6 +558,13 @@ Incompatible changes
 Bug Fixes
 ---------
 
+- ADS (plc4j, plc4go): the description of the AddDeviceNotification
+  request said the maximum delay and the cycle time were in
+  milliseconds; both are in 100 ns units, as the drivers already
+  send them. The tc2 flags of ReservedIndexGroups now match what a
+  TwinCAT 2.11 controller answers: 0xF00E, 0xF00F, 0xF011, 0xF012,
+  0xF080, 0xF082, 0xF083 and 0xF084 are answered, 0xF024 is not.
+
 - plc4go SPI: the request transaction manager no longer holds its
   worklog and running-request locks while submitting to the
   executor, so a full executor queue no longer deadlocks running
