@@ -38,10 +38,10 @@ type ValueHandler struct {
 
 	driverContext *DriverContext
 	tagHandler    TagHandler
-	// resolveSymbolicTag resolves a symbolic tag as a read or a write of it does: to the element,
-	// range or member the address names. The connection sets it; a value handler made without
-	// one cannot resolve a symbolic address.
-	resolveSymbolicTag func(tag model.SymbolicPlcTag) (*model.DirectPlcTag, error)
+	// resolveTag resolves a tag as a read or a write of it does: a symbolic address to the
+	// element, range or member it names, a direct address to the type it names and its selection.
+	// The connection sets it; a value handler made without one cannot resolve a symbolic address.
+	resolveTag func(tag apiModel.PlcTag) (*model.DirectPlcTag, error)
 }
 
 func NewValueHandler(_options ...options.WithOption) ValueHandler {
@@ -63,13 +63,25 @@ func (t ValueHandler) NewPlcValue(tag apiModel.PlcTag, value any) (apiValues.Plc
 }
 
 func (t ValueHandler) parseType(tag apiModel.PlcTag, value any) (apiValues.PlcValue, error) {
-	// Resolve the symbolic tag to a direct tag, that has all the important information.
+	if t.resolveTag != nil {
+		directTag, err := t.resolveTag(tag)
+		if err != nil {
+			return nil, errors.Wrapf(err, "couldn't resolve address %s to a valid tag on the PLC", tag.GetAddressString())
+		}
+		// A selection leaves the type of one element in DataType, and the shape it selected beside it.
+		if directTag.SelectedSizeInBytes > 0 && len(directTag.SelectedArrayInfo) > 0 {
+			return t.adsParseElements(directTag.DataType, directTag.SelectedArrayInfo, value)
+		}
+		return t.AdsParseType(directTag.DataType, directTag.DataType.GetArrayInfo(), value)
+	}
+
+	// Without a connection only a direct address can be resolved, to a primitive.
 	var directTag model.DirectPlcTag
 	switch typedTag := tag.(type) {
 	case model.SymbolicPlcTag:
-		return t.parseSymbolic(typedTag, value)
+		return nil, fmt.Errorf("couldn't resolve address %s without a connection", typedTag.SymbolicAddress)
 	case *model.SymbolicPlcTag:
-		return t.parseSymbolic(*typedTag, value)
+		return nil, fmt.Errorf("couldn't resolve address %s without a connection", typedTag.SymbolicAddress)
 	case model.DirectPlcTag:
 		directTag = typedTag
 	case *model.DirectPlcTag:
@@ -80,7 +92,9 @@ func (t ValueHandler) parseType(tag apiModel.PlcTag, value any) (apiValues.PlcVa
 
 	if directTag.DataType == nil {
 		typeName := directTag.ValueType.String()
-		if (directTag.ValueType == apiValues.STRING || directTag.ValueType == apiValues.WSTRING) && directTag.StringLength > 0 {
+		if directTag.DataTypeName != "" {
+			typeName = directTag.DataTypeName
+		} else if (directTag.ValueType == apiValues.STRING || directTag.ValueType == apiValues.WSTRING) && directTag.StringLength > 0 {
 			typeName = fmt.Sprintf("%s(%d)", typeName, directTag.StringLength)
 		}
 		if t.driverContext != nil {
@@ -103,23 +117,6 @@ func (t ValueHandler) parseType(tag apiModel.PlcTag, value any) (apiValues.PlcVa
 	}
 	if len(arrayInfo) > 0 {
 		return t.adsParseElements(directTag.DataType, arrayInfo, value)
-	}
-	return t.AdsParseType(directTag.DataType, directTag.DataType.GetArrayInfo(), value)
-}
-
-// parseSymbolic makes the value to write to a symbolic address: one of the type the address
-// resolves to, which is an element or a list of elements where the address selects some.
-func (t ValueHandler) parseSymbolic(tag model.SymbolicPlcTag, value any) (apiValues.PlcValue, error) {
-	if t.resolveSymbolicTag == nil {
-		return nil, fmt.Errorf("couldn't resolve address %s without a connection", tag.SymbolicAddress)
-	}
-	directTag, err := t.resolveSymbolicTag(tag)
-	if err != nil {
-		return nil, errors.Wrapf(err, "couldn't resolve address %s to a valid tag on the PLC", tag.GetAddressString())
-	}
-	// A selection leaves the type of one element in DataType, and the shape it selected beside it.
-	if directTag.SelectedSizeInBytes > 0 && len(directTag.SelectedArrayInfo) > 0 {
-		return t.adsParseElements(directTag.DataType, directTag.SelectedArrayInfo, value)
 	}
 	return t.AdsParseType(directTag.DataType, directTag.DataType.GetArrayInfo(), value)
 }

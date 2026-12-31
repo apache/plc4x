@@ -814,6 +814,19 @@ Bug Fixes
   such as a list for an INT, is refused with an error naming both
   instead of failing the write with a panic.
 
+- plc4go ADS: a direct address of a string (0x4040/0xa0:STRING(5),
+  also with a selection) could be neither read, written nor
+  subscribed to: its type was looked up without its length and
+  not found. A direct address of a primitive is read as that
+  primitive now also where a TwinCAT 3 device's table does not
+  hold it. A direct address with a single index (0x4040/0x80[2]:INT)
+  was read as a list of one while a write took one value; it is
+  read as one value. A direct address may name a type of the
+  device's data type table, such as an enum (0x4040/0x82:E_MODE),
+  which was refused as an invalid data type; it is read, written
+  and subscribed to as the type it stands for, and a name the table
+  does not have is refused when the address is used.
+
 - plc4go SPI: the default message codec no longer starts a second
   concurrent Receive on the same transport reader when a slow read
   outlasts receiveTimeout.

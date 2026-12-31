@@ -128,8 +128,8 @@ func NewConnection(messageCodec spi.MessageCodec, configuration model.Configurat
 	tagHandler := NewTagHandlerWithDriverContext(driverContext)
 	valueHandler := NewValueHandlerWithDriverContext(driverContext, tagHandler, _options...)
 	// A value to write is made for what the write resolves its address to.
-	valueHandler.resolveSymbolicTag = func(tag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {
-		return connection.resolveSymbolicTag(context.Background(), tag)
+	valueHandler.resolveTag = func(tag apiModel.PlcTag) (*model.DirectPlcTag, error) {
+		return connection.directTagFor(context.Background(), tag)
 	}
 	connection.DefaultConnection = _default.NewDefaultConnection(connection,
 		append(_options,
@@ -554,27 +554,58 @@ func (m *Connection) directTagFor(ctx context.Context, tag apiModel.PlcTag) (*mo
 		return nil, errors.Errorf("invalid tag type %T", tag)
 	}
 	if directTag.DataType == nil {
-		dataType, ok := m.driverContext.lookupDataType(directTag.ValueType.String())
-		if !ok {
-			return nil, errors.Errorf("no entry for data type %s in the data type table", directTag.ValueType)
+		dataType, err := m.directDataType(directTag)
+		if err != nil {
+			return nil, err
 		}
 		directTag.DataType = dataType
+		if directTag.DataTypeName != "" {
+			// A type of the table is read as the type it stands for.
+			directTag.ValueType, directTag.StringLength = m.getPlcValueForAdsDataTypeTableEntry(dataType)
+		}
 	}
 	// A direct address names a location whose type is the element type, so its selection is the
 	// whole of its shape. The offset was already moved to the first selected element while the
-	// address was parsed (see TagHandler.applySelectionOffset); what is added here is the shape
-	// to decode, without which the extra elements were transferred and then dropped.
+	// address was parsed (see TagHandler.applySelectionOffset); what is added here is the size to
+	// transfer and the shape to decode, without which the extra elements were transferred and
+	// then dropped. A range is a list even of one element; a bare index selects one element, which
+	// is a value of the element type, as a write of the address takes it.
 	if len(directTag.SelectedArrayInfo) == 0 && len(directTag.ArrayInfo) > 0 {
 		elements := uint32(1)
 		for _, dimension := range directTag.ArrayInfo {
 			elements *= dimension.GetSize()
 		}
-		directTag.SelectedArrayInfo = []readWriteModel.AdsDataTypeArrayInfo{
-			readWriteModel.NewAdsDataTypeArrayInfo(uint32(directTag.ArrayInfo[0].GetLowerBound()), elements),
-		}
 		directTag.SelectedSizeInBytes = directTag.DataType.GetSize() * elements
+		if shape := directTag.GetArrayInfo(); len(shape) > 0 {
+			directTag.SelectedArrayInfo = []readWriteModel.AdsDataTypeArrayInfo{
+				readWriteModel.NewAdsDataTypeArrayInfo(uint32(shape[0].GetLowerBound()), elements),
+			}
+		}
 	}
 	return &directTag, nil
+}
+
+// directDataType is the data type table entry of the type a direct address names. That is the
+// table's entry where the table has one, and a primitive's where it has none, as on a TwinCAT 2
+// device, without the tables or for a type the program does not use; a name that is no primitive
+// has to be in the table. A string names its length.
+func (m *Connection) directDataType(directTag model.DirectPlcTag) (readWriteModel.AdsDataTypeTableEntry, error) {
+	typeName := directTag.DataTypeName
+	if typeName == "" {
+		typeName = directTag.ValueType.String()
+		if (directTag.ValueType == apiValues.STRING || directTag.ValueType == apiValues.WSTRING) && directTag.StringLength > 0 {
+			typeName = fmt.Sprintf("%s(%d)", typeName, directTag.StringLength)
+		}
+	}
+	if dataType, ok := m.driverContext.lookupDataType(typeName); ok {
+		return dataType, nil
+	}
+	if directTag.DataTypeName == "" {
+		if dataType := SynthesizePrimitiveType(typeName); dataType != nil {
+			return dataType, nil
+		}
+	}
+	return nil, errors.Errorf("no entry for data type %s in the data type table", typeName)
 }
 
 func (m *Connection) resolveSymbolicTag(ctx context.Context, symbolicTag model.SymbolicPlcTag) (*model.DirectPlcTag, error) {

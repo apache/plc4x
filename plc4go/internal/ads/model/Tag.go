@@ -62,6 +62,11 @@ type DirectPlcTag struct {
 	StringLength int32
 	DataType     readWriteModel.AdsDataTypeTableEntry
 
+	// DataTypeName is the type a direct address names when that is no type plc4x knows but one of
+	// the device's data type table, such as an enum (0x4040/0x82:E_MODE). Whether the table has it
+	// is known only once the address is used; until then ValueType is NULL.
+	DataTypeName string
+
 	// SelectedArrayInfo is the shape to transfer and decode when the address selected part of a
 	// location, rather than the whole of what DataType declares. It is nil when the address
 	// selected nothing, and the declared shape governs as before.
@@ -125,11 +130,19 @@ func (m DirectPlcTag) GetAddressString() string {
 	// "0x%d" printed the decimal digits under a hex prefix, so 16416 came back as 0x16416, an
 	// address that parses to a different index group than the one it was rendered from.
 	address := fmt.Sprintf("0x%X/%d%s:%s", m.IndexGroup, m.IndexOffset,
-		spiModel.RenderArrayExpression(m.ArrayInfo), m.ValueType.String())
+		spiModel.RenderArrayExpression(m.ArrayInfo), m.typeName())
 	if m.ValueType == apiValues.STRING || m.ValueType == apiValues.WSTRING {
 		address = address + "(" + strconv.Itoa(int(m.StringLength)) + ")"
 	}
 	return address
+}
+
+// typeName is the name of the type the address names.
+func (m DirectPlcTag) typeName() string {
+	if m.DataTypeName != "" {
+		return m.DataTypeName
+	}
+	return m.ValueType.String()
 }
 
 func (m DirectPlcTag) GetValueType() apiValues.PlcValueType {
@@ -172,7 +185,7 @@ func (m DirectPlcTag) SerializeWithWriteBuffer(_ context.Context, writeBuffer ut
 	if err := writeBuffer.WriteUint32("indexOffset", 32, m.IndexOffset); err != nil {
 		return err
 	}
-	if err := writeBuffer.WriteString("adsDatatypeName", uint32(len([]rune(m.ValueType.String()))*8), m.ValueType.String()); err != nil {
+	if err := writeBuffer.WriteString("adsDatatypeName", uint32(len([]rune(m.typeName()))*8), m.typeName()); err != nil {
 		return err
 	}
 	if (m.ValueType == apiValues.STRING || m.ValueType == apiValues.WSTRING) && (m.StringLength != NONE) {
