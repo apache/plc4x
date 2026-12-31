@@ -614,25 +614,176 @@ plc4c_return_code plc4c_spi_read_double(plc4c_spi_read_buffer* buf,
  * num_bits); return 0;
  * } */
 
+// The encodings plc4go's ReadString knows, compared as it compares them: without case and without
+// "-". A single-byte encoding gives the bytes as they are; UTF-16 is decoded into UTF-8. A plain
+// "UTF16" is big endian, as RFC 2781 has it and as plc4go writes it.
+enum plc4c_spi_string_encoding {
+  PLC4C_SPI_ENCODING_UNKNOWN,
+  PLC4C_SPI_ENCODING_SINGLE_BYTE,
+  PLC4C_SPI_ENCODING_UTF16BE,
+  PLC4C_SPI_ENCODING_UTF16LE
+};
+
+static enum plc4c_spi_string_encoding plc4c_spi_string_encoding_of(const char* encoding) {
+  if (encoding == NULL) {
+    return PLC4C_SPI_ENCODING_UNKNOWN;
+  }
+  char name[16];
+  size_t length = 0;
+  for (const char* c = encoding; *c != '\0'; c++) {
+    if (*c == '-') {
+      continue;
+    }
+    if (length == sizeof(name) - 1) {
+      return PLC4C_SPI_ENCODING_UNKNOWN;
+    }
+    name[length++] = (char) (((*c >= 'a') && (*c <= 'z')) ? (*c - 'a' + 'A') : *c);
+  }
+  name[length] = '\0';
+  if ((strcmp(name, "UTF8") == 0) || (strcmp(name, "ASCII") == 0)) {
+    return PLC4C_SPI_ENCODING_SINGLE_BYTE;
+  }
+  if ((strcmp(name, "UTF16") == 0) || (strcmp(name, "UTF16BE") == 0)) {
+    return PLC4C_SPI_ENCODING_UTF16BE;
+  }
+  if (strcmp(name, "UTF16LE") == 0) {
+    return PLC4C_SPI_ENCODING_UTF16LE;
+  }
+  return PLC4C_SPI_ENCODING_UNKNOWN;
+}
+
+static char* plc4c_spi_append_utf8(char* out, uint32_t code_point) {
+  if (code_point < 0x80) {
+    *out++ = (char) code_point;
+  } else if (code_point < 0x800) {
+    *out++ = (char) (0xC0 | (code_point >> 6));
+    *out++ = (char) (0x80 | (code_point & 0x3F));
+  } else if (code_point < 0x10000) {
+    *out++ = (char) (0xE0 | (code_point >> 12));
+    *out++ = (char) (0x80 | ((code_point >> 6) & 0x3F));
+    *out++ = (char) (0x80 | (code_point & 0x3F));
+  } else {
+    *out++ = (char) (0xF0 | (code_point >> 18));
+    *out++ = (char) (0x80 | ((code_point >> 12) & 0x3F));
+    *out++ = (char) (0x80 | ((code_point >> 6) & 0x3F));
+    *out++ = (char) (0x80 | (code_point & 0x3F));
+  }
+  return out;
+}
+
 plc4c_return_code plc4c_spi_read_string(plc4c_spi_read_buffer* buf,
-                                        uint8_t num_bits, char* encoding,
+                                        uint32_t num_bits, char* encoding,
                                         char** value) {
-
-  // Right now we only support utf-8 and utf-16.
-  if((strcmp(encoding,"UTF8") != 0) && (strcmp(encoding,"UTF16") != 0)) {
-      return INVALID_ARGUMENT;
+  if ((buf == NULL) || (value == NULL)) {
+    return NULL_VALUE;
+  }
+  enum plc4c_spi_string_encoding kind = plc4c_spi_string_encoding_of(encoding);
+  if (kind == PLC4C_SPI_ENCODING_UNKNOWN) {
+    return INVALID_ARGUMENT;
+  }
+  // All the bytes of the field are read, whatever the string ends with: a string cut short by
+  // the end of the data is an error, not a shorter string.
+  uint32_t num_bytes = num_bits / 8;
+  uint64_t bits_left = (((uint64_t) buf->length) * 8) - (((uint64_t) buf->curPosByte) * 8) - buf->curPosBit;
+  if (((uint64_t) num_bytes) * 8 > bits_left) {
+    return OUT_OF_RANGE;
+  }
+  uint8_t* bytes = malloc((num_bytes > 0) ? num_bytes : 1);
+  if (bytes == NULL) {
+    return NO_MEMORY;
+  }
+  for (uint32_t i = 0; i < num_bytes; i++) {
+    plc4c_return_code res = plc4c_spi_read_unsigned_byte(buf, 8, &bytes[i]);
+    if (res != OK) {
+      free(bytes);
+      return res;
+    }
   }
 
-  // Allocate enough chars to contain the string and termination character.
-  char* str = malloc(sizeof(char) * ((num_bits / 8) + 1));
-  char* cur_str = str;
-  // Read all the bytes one by one.
-  for(int i = 0; (i < (num_bits / 8)) && plc4c_spi_read_has_more(buf, 8); i++) {
-    plc4c_spi_read_unsigned_byte(buf, 8, (uint8_t*) cur_str);
-    cur_str++;
+  if (kind == PLC4C_SPI_ENCODING_SINGLE_BYTE) {
+    // The string ends at the first 0 byte, as in plc4go.
+    char* str = malloc(((size_t) num_bytes) + 1);
+    if (str == NULL) {
+      free(bytes);
+      return NO_MEMORY;
+    }
+    uint32_t length = 0;
+    while ((length < num_bytes) && (bytes[length] != 0x00)) {
+      str[length] = (char) bytes[length];
+      length++;
+    }
+    str[length] = '\0';
+    free(bytes);
+    *value = str;
+    return OK;
   }
-  // Terminate the string.
-  *cur_str = '\0';
+
+  // UTF-16: a code unit takes at most 3 bytes of UTF-8 (a surrogate pair 4 for its two units).
+  uint32_t num_units = num_bytes / 2;
+  char* str = malloc(((size_t) num_units) * 3 + 1);
+  if (str == NULL) {
+    free(bytes);
+    return NO_MEMORY;
+  }
+  char* out = str;
+  for (uint32_t i = 0; i < num_units; i++) {
+    uint32_t unit = (kind == PLC4C_SPI_ENCODING_UTF16BE)
+        ? (((uint32_t) bytes[2 * i]) << 8) | bytes[2 * i + 1]
+        : (((uint32_t) bytes[2 * i + 1]) << 8) | bytes[2 * i];
+    // The string ends at the 0 character, as in plc4go.
+    if (unit == 0x0000) {
+      break;
+    }
+    uint32_t code_point = unit;
+    if ((unit >= 0xD800) && (unit <= 0xDBFF) && (i + 1 < num_units)) {
+      uint32_t next = (kind == PLC4C_SPI_ENCODING_UTF16BE)
+          ? (((uint32_t) bytes[2 * i + 2]) << 8) | bytes[2 * i + 3]
+          : (((uint32_t) bytes[2 * i + 3]) << 8) | bytes[2 * i + 2];
+      if ((next >= 0xDC00) && (next <= 0xDFFF)) {
+        code_point = 0x10000 + ((unit - 0xD800) << 10) + (next - 0xDC00);
+        i++;
+      }
+    }
+    // An unpaired surrogate is U+FFFD, as Go's utf16.Decode gives it.
+    if ((code_point >= 0xD800) && (code_point <= 0xDFFF)) {
+      code_point = 0xFFFD;
+    }
+    out = plc4c_spi_append_utf8(out, code_point);
+  }
+  *out = '\0';
+  free(bytes);
   *value = str;
   return OK;
+}
+
+wchar_t plc4c_spi_utf8_first_code_point(const char* str) {
+  if ((str == NULL) || (str[0] == '\0')) {
+    return 0;
+  }
+  const uint8_t* s = (const uint8_t*) str;
+  if (s[0] < 0x80) {
+    return s[0];
+  }
+  int length;
+  uint32_t code_point;
+  if ((s[0] & 0xE0) == 0xC0) {
+    length = 2;
+    code_point = s[0] & 0x1F;
+  } else if ((s[0] & 0xF0) == 0xE0) {
+    length = 3;
+    code_point = s[0] & 0x0F;
+  } else if ((s[0] & 0xF8) == 0xF0) {
+    length = 4;
+    code_point = s[0] & 0x07;
+  } else {
+    return 0xFFFD;
+  }
+  for (int i = 1; i < length; i++) {
+    // A string that ends early stops here at its terminating 0, which is no continuation byte.
+    if ((s[i] & 0xC0) != 0x80) {
+      return 0xFFFD;
+    }
+    code_point = (code_point << 6) | (s[i] & 0x3F);
+  }
+  return (wchar_t) code_point;
 }

@@ -429,15 +429,18 @@ plc4c_return_code plc4c_spi_write_double(plc4c_spi_write_buffer* buf,
  * } */
 
 plc4c_return_code plc4c_spi_write_string(plc4c_spi_write_buffer* buf,
-                                         uint8_t num_bits, const char* encoding,
+                                         uint32_t num_bits, const char* encoding,
                                          const uint8_t* bytes) {
   // Right now we only support utf-8 and utf-16.
   if((strcmp(encoding,"UTF8") != 0) && (strcmp(encoding,"UTF16") != 0)) {
     return INVALID_ARGUMENT;
   }
   // Simply output the bytes to the buffer.
-  for(int i = 0; (i < (num_bits / 8)); i++) {
-    plc4c_spi_write_unsigned_byte(buf, 8, *((uint8_t*) bytes));
+  for(uint32_t i = 0; (i < (num_bits / 8)); i++) {
+    plc4c_return_code res = plc4c_spi_write_unsigned_byte(buf, 8, *((uint8_t*) bytes));
+    if (res != OK) {
+      return res;
+    }
     bytes++;
   }
   return OK;

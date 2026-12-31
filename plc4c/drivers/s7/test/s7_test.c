@@ -908,6 +908,96 @@ void a_write_request_sends_strings_in_the_s7_layout(void) {
   plc4c_data_destroy(wide_value);
 }
 
+// A CHAR is one byte, a WCHAR one UTF-16 code unit, big endian (as plc4go reads them). A WCHAR
+// failed to read (the string reader refused "UTF16BE"), and a CHAR kept the string it was read
+// into (the leak shows with -fsanitize=address).
+void a_read_response_gives_chars_and_wide_chars(void) {
+  uint8_t char_response[] = {0x03, 0x00, 0x00, 0x1A, 0x02, 0xF0, 0x80,
+                             0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x05, 0x00, 0x00,
+                             0x04, 0x01,
+                             0xFF, 0x09, 0x00, 0x01, 'x'};
+  plc4c_read_request_execution execution = {0};
+  plc4c_response_value_item* value_item =
+      read_one_item_response("%DB1:0:CHAR", char_response, sizeof(char_response), &execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_OK, value_item->response_code);
+  TEST_ASSERT_NOT_NULL(value_item->value);
+  TEST_ASSERT_EQUAL_INT(PLC4C_CHAR, value_item->value->data_type);
+  TEST_ASSERT_EQUAL_CHAR('x', value_item->value->data.char_value);
+  release_read_execution(&execution);
+
+  uint8_t wchar_response[] = {0x03, 0x00, 0x00, 0x1B, 0x02, 0xF0, 0x80,
+                              0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x06, 0x00, 0x00,
+                              0x04, 0x01,
+                              0xFF, 0x09, 0x00, 0x02, 0x20, 0xAC};
+  plc4c_read_request_execution wide_execution = {0};
+  value_item = read_one_item_response("%DB1:0:WCHAR", wchar_response, sizeof(wchar_response), &wide_execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_OK, value_item->response_code);
+  TEST_ASSERT_NOT_NULL(value_item->value);
+  TEST_ASSERT_EQUAL_INT(PLC4C_WCHAR, value_item->value->data_type);
+  TEST_ASSERT_EQUAL_INT(0x20AC, value_item->value->data.wchar_value);
+  release_read_execution(&wide_execution);
+
+  // A WCHAR whose second byte is missing is an error for the item.
+  uint8_t cut_short[] = {0x03, 0x00, 0x00, 0x1A, 0x02, 0xF0, 0x80,
+                         0x32, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x05, 0x00, 0x00,
+                         0x04, 0x01,
+                         0xFF, 0x09, 0x00, 0x01, 0x20};
+  plc4c_read_request_execution cut_execution = {0};
+  value_item = read_one_item_response("%DB1:0:WCHAR", cut_short, sizeof(cut_short), &cut_execution);
+  TEST_ASSERT_EQUAL_INT(PLC4C_RESPONSE_CODE_INVALID_DATA, value_item->response_code);
+  TEST_ASSERT_NULL(value_item->value);
+  release_read_execution(&cut_execution);
+}
+
+// The bytes a write request sends for one value.
+static void assert_writes_bytes(char* address, plc4c_data* value, uint8_t* expected, uint16_t expected_length) {
+  void* item_address = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_encode_address(address, &item_address));
+  plc4c_item item = {.name = NULL, .address = item_address};
+  plc4c_request_value_item value_item = {.item = &item, .value = value};
+  plc4c_driver_s7_config* configuration = default_connection_configuration();
+  plc4c_connection connection = {0};
+  connection.configuration = configuration;
+  plc4c_write_request request = {.connection = &connection};
+  plc4c_utils_list_create(&request.items);
+  plc4c_utils_list_insert_head_value(request.items, &value_item);
+
+  plc4c_s7_read_write_tpkt_packet* packet = NULL;
+  TEST_ASSERT_EQUAL_INT(OK, plc4c_driver_s7_create_s7_write_request(&request, &packet));
+  plc4c_s7_read_write_s7_var_payload_data_item* payload =
+      packet->payload->payload->payload->s7_payload_write_var_request_items->head->value;
+  TEST_ASSERT_EQUAL_INT(expected_length, plc4c_utils_list_size(payload->data));
+  uint8_t* bytes = plc4c_list_to_byte_array(payload->data);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, bytes, expected_length);
+  free(bytes);
+  plc4c_driver_s7_destroy_s7_write_request(packet);
+
+  plc4c_utils_list_delete_elements(request.items, delete_nothing);
+  free(request.items);
+  free(((plc4c_s7_read_write_s7_var_request_parameter_item*) item_address)->s7_var_request_parameter_item_address_address);
+  free(item_address);
+  free(configuration);
+}
+
+// A WCHAR is written as its UTF-16 code unit, big endian, as plc4go writes it (it went out as the
+// bytes of a wchar_t in memory order). A character that needs two code units does not fit.
+void a_write_request_sends_chars_and_wide_chars(void) {
+  plc4c_data* value = plc4c_data_create_char_data('x');
+  uint8_t expected[] = {'x'};
+  assert_writes_bytes("%DB1:0:CHAR", value, expected, sizeof(expected));
+  plc4c_data_destroy(value);
+
+  plc4c_data* wide_value = plc4c_data_create_wchar_data(0x20AC);
+  TEST_ASSERT_EQUAL_INT(PLC4C_WCHAR, wide_value->data_type);
+  uint8_t wide_expected[] = {0x20, 0xAC};
+  assert_writes_bytes("%DB1:0:WCHAR", wide_value, wide_expected, sizeof(wide_expected));
+  plc4c_data_destroy(wide_value);
+
+  plc4c_data* too_wide = plc4c_data_create_wchar_data(0x1F600);
+  assert_write_refused("%DB1:0:WCHAR", too_wide);
+  plc4c_data_destroy(too_wide);
+}
+
 // A default STRING (254 characters) takes 256 bytes on the wire. The generated serializer counted
 // the elements of an array in a uint8_t, so it wrote none of those 256 bytes (256 is 0 in a
 // byte) and the packet went out with zeros where the string should be.
@@ -1018,6 +1108,8 @@ int main(void) {
   RUN_TEST(a_write_of_a_value_that_does_not_suit_its_address_is_refused);
   RUN_TEST(a_read_response_gives_an_array_or_an_error_for_one_cut_short);
   RUN_TEST(a_write_of_more_than_255_bytes_is_serialized_whole);
+  RUN_TEST(a_read_response_gives_chars_and_wide_chars);
+  RUN_TEST(a_write_request_sends_chars_and_wide_chars);
 
   // Run the address parser tests ...
   // TODO: Commented out as it seems to only fail while doing releases :-/

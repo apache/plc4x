@@ -209,10 +209,16 @@ plc4c_return_code ${helper.getCTypeName(type.name)}_parse(plc4x_spi_context ctx,
                     <#else>
                 *data_item = plc4c_data_create_${case.name?lower_case}_data(${simpleField.type.asStringTypeReference().orElseThrow().sizeInBits}, ${simpleField.name});
                     </#if>
-                <#elseif case.name == "CHAR">
-                *data_item = plc4c_data_create_${case.name?lower_case}_data(*${simpleField.name});
-                <#elseif case.name == "WCHAR">
-                *data_item = plc4c_data_create_${case.name?lower_case}_data(*${simpleField.name});
+                <#elseif (case.name == "CHAR" || case.name == "WCHAR") && simpleField.type.isStringTypeReference()>
+                    <#-- The character is read as a string (decoded into UTF-8) that only this item needed. A
+                         field of one byte is a CHAR, a wider one (a UTF-16 code unit) a WCHAR holding its
+                         character, whatever the case is called (the S7 WCHAR case is a CHAR). -->
+                    <#if simpleField.type.asStringTypeReference().orElseThrow().sizeInBits <= 8>
+                *data_item = plc4c_data_create_char_data(${simpleField.name}[0]);
+                    <#else>
+                *data_item = plc4c_data_create_wchar_data(plc4c_spi_utf8_first_code_point(${simpleField.name}));
+                    </#if>
+                free(${simpleField.name});
                 <#else>
                 *data_item = plc4c_data_create_${case.name?lower_case}_data(${simpleField.name});
                 </#if>

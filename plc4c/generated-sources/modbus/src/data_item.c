@@ -210,7 +210,8 @@ plc4c_return_code plc4c_modbus_read_write_data_item_parse(plc4x_spi_context ctx,
                     return _res;
                 }
 
-                *data_item = plc4c_data_create_char_data(*value);
+                *data_item = plc4c_data_create_char_data(value[0]);
+                free(value);
 
     } else         if(dataType == plc4c_modbus_read_write_modbus_data_type_WCHAR) { /* WCHAR */
 
@@ -221,7 +222,8 @@ plc4c_return_code plc4c_modbus_read_write_data_item_parse(plc4x_spi_context ctx,
                     return _res;
                 }
 
-                *data_item = plc4c_data_create_wchar_data(*value);
+                *data_item = plc4c_data_create_wchar_data(plc4c_spi_utf8_first_code_point(value));
+                free(value);
 
     } else         if(dataType == plc4c_modbus_read_write_modbus_data_type_STRING) { /* STRING */
 

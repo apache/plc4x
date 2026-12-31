@@ -1410,6 +1410,23 @@ Bug Fixes
   be written ends the serialization with its error instead of
   being skipped. Modbus, PLC4X (proxy) and S7 are regenerated.
 
+- plc4c S7: a WCHAR value could not be read (the string reader
+  did not know the encoding "UTF16BE", so the item ended in an
+  error), and a WCHAR written went out as the bytes of a wchar_t
+  in memory order. A WCHAR is now read and written as plc4go
+  does, as one UTF-16 code unit, big endian; the value is a
+  PLC4C_WCHAR (plc4c_data_create_wchar_data gave PLC4C_CHAR as
+  its type), and a character that needs two code units is
+  refused for a write. Every CHAR read (S7 and Modbus) also kept
+  the two bytes it was read into; they are now released. The
+  SPI string reader decodes UTF-16 (big and little endian) into
+  UTF-8, ends at the first 0 character as plc4go does, refuses
+  a string cut short by the end of the data instead of
+  returning what was there, and takes its length in 32 bits (a
+  length above 255 bits, as a Modbus STRING of 32 characters
+  has, was cut to its low byte); the string writer takes its
+  length in 32 bits as well.
+
 - plc4c SPI: a read of more than one byte that did not start at
   a byte border and ended at one (a 10-bit field after 6 bits)
   read the byte after the value, which is past the end of the

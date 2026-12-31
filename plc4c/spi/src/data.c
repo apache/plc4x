@@ -384,7 +384,7 @@ plc4c_data *plc4c_data_create_char_data(char s) {
 
 plc4c_data *plc4c_data_create_wchar_data(wchar_t s) {
   plc4c_data *data = malloc(sizeof(plc4c_data));
-  data->data_type = PLC4C_CHAR;
+  data->data_type = PLC4C_WCHAR;
   data->size = 2;
   data->data.wchar_value = s;
   data->custom_destroy = NULL;

@@ -73,6 +73,23 @@ plc4c_return_code plc4c_add_data_to_request(plc4c_data* parsed_value,
         (the_data->data_type == PLC4C_LIST) || (item_size > sizeof(the_data->data))) {
       return INVALID_ARGUMENT;
     }
+    // A WCHAR is its UTF-16 code unit, big endian, as plc4go writes it: a 16-bit value, whose bytes
+    // go into the list as those of an INT do (the bytes of a wchar_t would be 4, or the wrong 2).
+    // A character that needs two code units does not fit; a lone surrogate is U+FFFD, as Go's
+    // utf16.Encode makes it.
+    uint16_t wide_char;
+    if (the_data->data_type == PLC4C_WCHAR) {
+      uint32_t code_point = (uint32_t) the_data->data.wchar_value;
+      if (code_point > 0xFFFF) {
+        return INVALID_ARGUMENT;
+      }
+      if ((code_point >= 0xD800) && (code_point <= 0xDFFF)) {
+        code_point = 0xFFFD;
+      }
+      wide_char = (uint16_t) code_point;
+      data_array = (uint8_t*) &wide_char;
+      item_size = sizeof(wide_char);
+    }
     // Now add the bytes to a list
     for (j = 0 ; j < item_size ; j++) {
 #ifdef DEEP_WRITE_DATA_COPY

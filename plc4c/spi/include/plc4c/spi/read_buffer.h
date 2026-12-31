@@ -19,6 +19,7 @@
 #ifndef PLC4C_READ_BUFFER_H_
 #define PLC4C_READ_BUFFER_H_
 
+#include <stddef.h>
 #include <stdint.h>
 #include <plc4c/system.h>
 #include <plc4c/types.h>
@@ -92,7 +93,20 @@ plc4c_return_code plc4c_spi_read_double(plc4c_spi_read_buffer* buf, uint8_t num_
 // TODO: Not sure which type to use in this case ...
 //doubledouble plc4c_spi_read_big_decimal(plc4c_spi_read_buffer* buf, uint8_t num_bits);
 
-plc4c_return_code plc4c_spi_read_string(plc4c_spi_read_buffer* buf, uint8_t num_bits, char* encoding, char** value);
+/**
+ * Reads a string of num_bits / 8 bytes, as plc4go's ReadString does: UTF-8 or ASCII give their
+ * bytes up to the first 0 byte, UTF-16 (BE, LE; plain UTF-16 is big endian) is decoded into UTF-8
+ * up to the first 0 character. The value is allocated and belongs to the caller.
+ *
+ * @return OUT_OF_RANGE if the buffer holds fewer bytes, INVALID_ARGUMENT for another encoding
+ */
+plc4c_return_code plc4c_spi_read_string(plc4c_spi_read_buffer* buf, uint32_t num_bits, char* encoding, char** value);
+
+/**
+ * The first character of a UTF-8 string (as plc4c_spi_read_string returns one): 0 for an empty
+ * string, U+FFFD for bytes that are no UTF-8.
+ */
+wchar_t plc4c_spi_utf8_first_code_point(const char* str);
 
 /**
  * Converts the bytes contained in a list into a '\0' terminated string.
