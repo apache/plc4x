@@ -56,7 +56,7 @@ type AdsOptions struct {
 	MaxDataTypeTableDepth uint16
 
 	// LoadSymbolAndDataTypeTables is load-symbol-and-data-type-tables.
-	// Configures, if when connecting the data-type- and symbol-table should be read. This is an optimization that can help in cases, where the PLC program is pretty large and downloading the full tables is causing problems. When disabled, reading and writing is limited to direct addresses (`{IndexGroup}/{IndexOffset}:{TYPE}`): symbolic addresses cannot be resolved without the tables and are rejected with a corresponding error. Browsing is unavailable for the same reason. Subscriptions are unaffected, as they resolve symbol handles on the device.
+	// Configures, if when connecting the data-type- and symbol-table should be read. This is an optimization that can help in cases, where the PLC program is pretty large and downloading the full tables is causing problems. When disabled, reading and writing is limited to direct addresses (`{IndexGroup}/{IndexOffset}:{TYPE}`): symbolic addresses cannot be resolved without the tables and are rejected with a corresponding error. Browsing is unavailable for the same reason. Subscriptions are limited to direct addresses too: a symbolic one is resolved against the symbol table, like a read.
 	LoadSymbolAndDataTypeTables bool
 }
 
