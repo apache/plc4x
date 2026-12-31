@@ -166,10 +166,25 @@ func (s *Subscriber) onSubscribeCreateSubscription(ctx context.Context, cycleTim
 			errorChan <- errors.Wrap(err, "error Parsing")
 			return
 		}
-		responseMessage := extensionObject.GetBody().(readWriteModel.CreateSubscriptionResponse)
-
-		// Pass the response back to the application.
-		responseChan <- responseMessage
+		switch responseMessage := extensionObject.GetBody().(type) {
+		case readWriteModel.CreateSubscriptionResponse:
+			if header, ok := responseMessage.GetResponseHeader().(readWriteModel.ResponseHeader); ok {
+				if serviceResult := header.GetServiceResult(); serviceResult != nil && serviceResult.GetStatusCode()&statusCodeSeverityMask != 0 {
+					errorChan <- errors.Errorf("CreateSubscription failed with status 0x%08x", serviceResult.GetStatusCode())
+					return
+				}
+			}
+			// Pass the response back to the application.
+			responseChan <- responseMessage
+		case readWriteModel.ServiceFault:
+			var statusCode uint32
+			if header, ok := responseMessage.GetResponseHeader().(readWriteModel.ResponseHeader); ok && header.GetServiceResult() != nil {
+				statusCode = header.GetServiceResult().GetStatusCode()
+			}
+			errorChan <- errors.Errorf("CreateSubscription ended with ServiceFault 0x%08x", statusCode)
+		default:
+			errorChan <- errors.Errorf("unexpected CreateSubscription response type %T", responseMessage)
+		}
 	}
 
 	errorDispatcher := func(err error) {

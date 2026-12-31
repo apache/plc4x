@@ -59,6 +59,8 @@ type opcuaPeer struct {
 	otherAnswerOn string
 	// noResults has the peer answer a read or a write without results.
 	noResults bool
+	// readServiceResult sets the ServiceResult in ReadResponse.ResponseHeader when non-zero.
+	readServiceResult readWriteModel.OpcuaStatusCode
 	// lifetime is the revised lifetime of the channel in ms; 0 for an hour.
 	lifetime uint32
 	// channelOpen is set once the channel is open; a later OpenSecureChannel is a renewal.
@@ -215,8 +217,16 @@ func (p *opcuaPeer) answer(request readWriteModel.ExtensionObjectDefinition) rea
 		if p.noResults {
 			results = nil
 		}
+		serviceResult := p.readServiceResult
 		p.lock.Unlock()
-		return readWriteModel.NewReadResponse(peerResponseHeader(requestHandle(request.GetRequestHeader())), results, nil)
+		header := peerResponseHeader(requestHandle(request.GetRequestHeader()))
+		if serviceResult != 0 {
+			header = readWriteModel.NewResponseHeader(0, requestHandle(request.GetRequestHeader()),
+				readWriteModel.NewStatusCode(uint32(serviceResult)),
+				readWriteModel.NewDiagnosticInfo(false, false, false, false, false, false, false, nil, nil, nil, nil, nil, nil, nil),
+				nil, NULL_EXTENSION_OBJECT)
+		}
+		return readWriteModel.NewReadResponse(header, results, nil)
 	case readWriteModel.WriteRequest:
 		p.record("Write")
 		var results []readWriteModel.StatusCode

@@ -75,6 +75,23 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 	return m
 }
 
+func (m *MessageCodec) isFatalTransportError(err error) bool {
+	if err == nil || transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) {
+		return false
+	}
+	if transport := m.GetTransportInstance(); transport != nil {
+		return transport.ClassifyError(err) == transports.TransportErrorFatal
+	}
+	return false
+}
+
+func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
+	if err == nil {
+		return nil
+	}
+	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
+}
+
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
 	// Cast the message to the correct type of struct
 	opcuaApu, ok := message.(readWriteModel.OpcuaAPU)
@@ -136,11 +153,17 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		m.log.Trace().Uint32("numBytesAvailable", numBytesAvailable).Msg("check available bytes < 8")
 		return numBytesAvailable < 8
 	}); err != nil {
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error filling buffer")
+		}
 		m.log.Debug().Err(err).Msg("error filling buffer")
 	}
 
 	data, err := ti.PeekReadableBytes(ctx, 8)
 	if err != nil {
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error peeking")
+		}
 		m.log.Debug().Err(err).Msg("error peeking")
 		return nil, nil
 	}

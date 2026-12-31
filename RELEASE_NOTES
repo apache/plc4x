@@ -679,6 +679,22 @@ Bug Fixes
   before, end-of-stream was treated as incomplete data and waiting
   requests ran into their full timeout.
 
+- plc4go OPC UA: when the server closes the connection, the
+  message codec now stops and fails waiting requests immediately;
+  before, end-of-stream was ignored and waiting requests ran into
+  their full timeout.
+
+- plc4go OPC UA: Reader now checks ResponseHeader.ServiceResult on
+  ReadResponse and reports a non-Good status with its mapped
+  non-OK response code and no value; before, a non-Good
+  ServiceResult was ignored and entries without an item-level Bad
+  status were returned as OK.
+
+- plc4go OPC UA: Subscriber now returns an error when
+  CreateSubscription is answered with a ServiceFault or another
+  unexpected response type, instead of panicking on an unchecked
+  type assertion in the response consumer.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

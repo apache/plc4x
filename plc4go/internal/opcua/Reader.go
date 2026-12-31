@@ -121,6 +121,17 @@ func (m *Reader) readSync(ctx context.Context, readRequest apiModel.PlcReadReque
 		}
 		extensionObjectDefinition := reply.GetBody()
 		if _readResponse, ok := extensionObjectDefinition.(readWriteModel.ReadResponse); ok {
+			if header, ok := _readResponse.GetResponseHeader().(readWriteModel.ResponseHeader); ok {
+				if serviceCode := mapReadStatusCode(header.GetServiceResult()); serviceCode != apiModel.PlcResponseCode_OK {
+					m.log.Error().Interface("serviceResult", header.GetServiceResult()).Msg("ReadResponse carried a non-Good ServiceResult")
+					responseCodes := map[string]apiModel.PlcResponseCode{}
+					for _, tagName := range readRequest.GetTagNames() {
+						responseCodes[tagName] = serviceCode
+					}
+					utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(readRequest, spiModel.NewDefaultPlcReadResponse(readRequest, responseCodes, nil), nil))
+					return
+				}
+			}
 			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcReadRequestResult(readRequest, spiModel.NewDefaultPlcReadResponse(readResponse(m.log, readRequest, readRequest.GetTagNames(), _readResponse.GetResults())), nil))
 			return
 		} else {
