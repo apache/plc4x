@@ -705,6 +705,21 @@ Bug Fixes
   (BACnetConstructedDataUnspecified) are now decoded to PlcValues
   instead of returning NULL with response code OK.
 
+- plc4go C-Bus: per-request cancellation callbacks registered on
+  the transaction context in Reader are now unregistered when each
+  read finishes; before, every read left a callback registered on
+  the shared executor context.
+
+- plc4go C-Bus: MessageCodec.Receive now counts '!' error markers
+  only within the current frame; before, a '!' arriving behind a
+  complete reply was handed out as a server error before the reply
+  and a second time after it.
+
+- plc4go C-Bus: Browser.getInstalledUnitAddressBytes now bounds
+  the wait for follow-up installation MMI blocks to 2 seconds;
+  before, missing blocks waited indefinitely when the caller's
+  context had no deadline.
+
 - plc4j TCP, UDP and TLS-PSK transports: connecting to a device
   given by its IP address looked up the device's name (and this
   machine's) just to log it. Without a reverse DNS entry for the

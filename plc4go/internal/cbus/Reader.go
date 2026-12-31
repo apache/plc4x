@@ -169,9 +169,13 @@ func (m *Reader) createMessageTransactionAndWait(ctx context.Context, messageToS
 		turnMutex.Unlock()
 		defer close(done)
 		ctx, cancel := context.WithCancel(ctx)
-		context.AfterFunc(transactionContext, cancel)
+		stopAfter := context.AfterFunc(transactionContext, cancel)
+		finish := func() {
+			stopAfter()
+			cancel()
+		}
 		m.log.Trace().Interface("transaction", transaction).Msg("Transaction getting handled")
-		m.sendMessageOverTheWire(ctx, transaction, messageToSend, addResponseCode, tagName, addPlcValue)
+		m.sendMessageOverTheWireWithCleanup(ctx, finish, transaction, messageToSend, addResponseCode, tagName, addPlcValue)
 	})
 	if err := transaction.AwaitCompletion(ctx); err != nil {
 		m.log.Warn().Err(err).Msg("Error while awaiting completion")
@@ -191,7 +195,12 @@ func (m *Reader) createMessageTransactionAndWait(ctx context.Context, messageToS
 }
 
 func (m *Reader) sendMessageOverTheWire(ctx context.Context, transaction transactions.RequestTransaction, messageToSend readWriteModel.CBusMessage, addResponseCode func(name string, responseCode apiModel.PlcResponseCode), tagName string, addPlcValue func(name string, plcValue apiValues.PlcValue)) {
+	m.sendMessageOverTheWireWithCleanup(ctx, func() {}, transaction, messageToSend, addResponseCode, tagName, addPlcValue)
+}
+
+func (m *Reader) sendMessageOverTheWireWithCleanup(ctx context.Context, finish func(), transaction transactions.RequestTransaction, messageToSend readWriteModel.CBusMessage, addResponseCode func(name string, responseCode apiModel.PlcResponseCode), tagName string, addPlcValue func(name string, plcValue apiValues.PlcValue)) {
 	if !m.messageCodec.IsRunning() {
+		finish()
 		// The connection closed while the read waited for its turn: an expectation registered now would never
 		// be answered nor expire, as the codec's workers are gone.
 		addResponseCode(tagName, apiModel.PlcResponseCode_INTERNAL_ERROR)
@@ -235,6 +244,7 @@ func (m *Reader) sendMessageOverTheWire(ctx context.Context, transaction transac
 			Msgf("Comparing expected alpha to received alpha")
 		return receivedAlpha.GetCharacter() == expectedAlpha.GetCharacter()
 	}, func(receivedMessage spi.Message) error {
+		finish()
 		// Convert the response into an
 		m.log.Trace().Type("receivedMessage", receivedMessage).Msg("convert message")
 		messageToClient := receivedMessage.(readWriteModel.CBusMessageToClient)
@@ -298,10 +308,12 @@ func (m *Reader) sendMessageOverTheWire(ctx context.Context, transaction transac
 		}
 		return transaction.EndRequest()
 	}, func(err error) error {
+		finish()
 		m.log.Trace().Err(err).Msg("got and error")
 		addResponseCode(tagName, apiModel.PlcResponseCode_INTERNAL_ERROR)
 		return transaction.FailRequest(err)
 	}); err != nil {
+		finish()
 		m.log.Debug().Err(err).
 			Str("tagName", tagName).
 			Msg("Error sending message for tag %s")

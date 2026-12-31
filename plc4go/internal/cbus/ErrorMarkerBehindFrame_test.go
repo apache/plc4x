@@ -38,7 +38,6 @@ import (
 // hands out a server error before the reply: the request waiting for the reply takes the error as its answer.
 // The '!' is then reported a second time once it is the first byte in the buffer.
 func TestMessageCodec_Receive_anErrorMarkerBehindAFrameIsReportedOnceAfterIt(t *testing.T) {
-	t.Skip("fails until the fix lands: Receive in internal/cbus/MessageCodec.go counts the error markers behind the first frame too, so it reports a server error before the frame and the same marker again after it")
 	_options := testutils.EnrichOptionsWithOptionsForTesting(t)
 	ti, err := test.NewTransport(_options...).CreateTransportInstance(url.URL{Scheme: "test"}, nil, _options...)
 	require.NoError(t, err)

@@ -372,20 +372,25 @@ lookingForTheEnd:
 		return nil, errors.New("Invalid state... Can not be response and request at the same time")
 	}
 
-	// We need to ensure that there is no ! till the first /r
+	// We need to ensure that there is no ! inside the current frame
 	{
 		peekedBytes, err := ti.PeekReadableBytes(ctx, readableBytes)
 		if err != nil {
 			return nil, err
 		}
-		// We check in the current stream for reported errors
+		frameBytes := peekedBytes
+		if packetLength > 0 && packetLength <= len(peekedBytes) {
+			frameBytes = peekedBytes[:packetLength]
+		}
+		// We check in the current frame for reported errors
 		foundErrors := uint64(0)
-		for _, peekedByte := range peekedBytes {
+		for _, peekedByte := range frameBytes {
 			if peekedByte == '!' {
 				foundErrors++
 			}
 			if peekedByte == '\r' {
-				// We only look for errors within
+				// We only look for errors within the current frame
+				break
 			}
 		}
 		// Now we report the errors one by one so for every request we get a proper rejection

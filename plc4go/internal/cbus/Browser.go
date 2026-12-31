@@ -412,10 +412,12 @@ func (m *Browser) getInstalledUnitAddressBytes(ctx context.Context) (map[byte]an
 		}
 	})
 
+	waitCtx, waitCtxCancel := utils.WithNamedTimeout(ctx, "MMI blocks wait timeout", 2*time.Second)
+	defer waitCtxCancel()
 	select {
 	case <-allBlocksReceived:
-	case <-ctx.Done():
-		err = ctx.Err()
+	case <-waitCtx.Done():
+		err = waitCtx.Err()
 		m.log.Trace().Err(err).Msg("Ending prematurely")
 		return nil, errors.Wrap(err, "error waiting for other offsets")
 	}

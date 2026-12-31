@@ -38,7 +38,6 @@ import (
 // waits for the missing blocks only on the caller's context, so a browse with a context without deadline never
 // returns.
 func TestBrowser_getInstalledUnitAddressBytes_missingMMIBlocksEndTheWait(t *testing.T) {
-	t.Skip("fails until the fix lands: getInstalledUnitAddressBytes in internal/cbus/Browser.go waits for missing MMI blocks only on the caller's context")
 	synctest.Test(t, func(t *testing.T) {
 		subscriber := newFakeMMISubscriber()
 		reader := &fakeMMIReader{

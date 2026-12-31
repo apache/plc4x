@@ -45,7 +45,6 @@ import (
 // read leaves a callback registered there for the life of the connection. The codec here is not running, so
 // every read ends at once without sending; the registration is made before that check.
 func TestRead_leavesNothingRegisteredOnTheTransactionContext(t *testing.T) {
-	t.Skip("fails until the fix lands: every read in internal/cbus (Reader.go createMessageTransactionAndWait) leaves a context.AfterFunc callback registered on the transaction manager's context")
 	_options := testutils.EnrichOptionsWithOptionsForTesting(t)
 	transactionContext := newCountingContext()
 	executor := &contextReplacingExecutor{Executor: pool.NewFixedSizeExecutor(1, 10, _options...), ctx: transactionContext}
