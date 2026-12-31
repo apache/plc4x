@@ -312,7 +312,7 @@ func (m *Connection) handleIncomingDeviceNotificationRequest(deviceNotificationR
 			// Decode the data as a read of the same tag decodes it: the element or range the
 			// address selected, out of the bytes the notification watches.
 			directTag := adsSubscriptionHandler.GetDirectTag()
-			plcValue, err := m.parsePlcValueOfSize(directTag.DataType, directTag.DecodeArrayInfo(), readBuffer, uint64(directTag.TransferSizeInBytes()))
+			plcValue, err := m.parseTagValue(&directTag, readBuffer, uint64(directTag.TransferSizeInBytes()))
 			if err != nil {
 				continue
 			}

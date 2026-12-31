@@ -76,7 +76,7 @@ func (m *Connection) singleWrite(ctx context.Context, writeRequest apiModel.PlcW
 	// Get the value from the request and serialize it to a byte array
 	value := writeRequest.GetValue(tagName)
 	io := utils.NewWriteBufferByteBased(utils.WithByteOrderForByteBasedBuffer(binary.LittleEndian))
-	err = m.serializePlcValue(directAdsTag.DataType, directAdsTag.GetArrayInfo(), value, io)
+	err = m.serializeTagValue(directAdsTag, value, io)
 	if err != nil {
 		utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "error serializing plc value")))
 		return
@@ -125,7 +125,7 @@ func (m *Connection) multiWrite(ctx context.Context, writeRequest apiModel.PlcWr
 		directAdsTags[tagName] = directAdsTag
 
 		// Serialize the plc value
-		err = m.serializePlcValue(directAdsTag.DataType, directAdsTag.GetArrayInfo(), writeRequest.GetValue(tagName), io)
+		err = m.serializeTagValue(directAdsTag, writeRequest.GetValue(tagName), io)
 		if err != nil {
 			utils.DeliverResult(m.log, result, spiModel.NewDefaultPlcWriteRequestResult(writeRequest, nil, errors.Wrap(err, "error serializing plc value")))
 			return
@@ -185,42 +185,49 @@ func fitsInAFrame(wb utils.WriteBufferByteBased, more uint64) error {
 	return nil
 }
 
+// serializeTagValue encodes the value of a write to a resolved tag: a value of the tag's type, or,
+// where its address selected elements - which leaves the type of one element as the tag's type - a
+// list of those elements, in the shape the address gives them, as a read of it decodes them.
+func (m *Connection) serializeTagValue(tag *model.DirectPlcTag, plcValue apiValues.PlcValue, wb utils.WriteBufferByteBased) error {
+	if tag.SelectedSizeInBytes > 0 {
+		if shape := tag.GetArrayInfo(); len(shape) > 0 {
+			return m.serializeElements(tag.DataType, shape, plcValue, wb)
+		}
+		return m.serializePlcValue(tag.DataType, declaredShape(tag.DataType), plcValue, wb)
+	}
+	return m.serializePlcValue(tag.DataType, tag.GetArrayInfo(), plcValue, wb)
+}
+
+// declaredShape is the shape a data type table entry declares: none for anything but an array.
+func declaredShape(dataType driverModel.AdsDataTypeTableEntry) []apiModel.ArrayInfo {
+	var shape []apiModel.ArrayInfo
+	for _, adsArrayInfo := range dataType.GetArrayInfo() {
+		shape = append(shape, &spiModel.DefaultArrayInfo{
+			LowerBound: adsArrayInfo.GetLowerBound(),
+			UpperBound: adsArrayInfo.GetUpperBound(),
+		})
+	}
+	return shape
+}
+
 func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntry, arrayInfo []apiModel.ArrayInfo, plcValue apiValues.PlcValue, wb utils.WriteBufferByteBased) error {
 	ctx := context.TODO()
-	if len(arrayInfo) == 0 {
-		// An enum, alias or subrange is encoded as the type it names: a struct alias as the struct.
-		dataType = m.driverContext.underlyingType(dataType)
-	}
-	// Decode the data according to the information from the request
-	// Based on the AdsDataTypeTableEntry in tag.DataType() parse the data
 	if len(arrayInfo) > 0 {
-		// This is an Array/List type.
-		curArrayInfo := arrayInfo[0]
-		// Do some initial checks
-		if !plcValue.IsList() {
-			return fmt.Errorf("expecting a plc value of type list")
-		}
-		plcValues := plcValue.GetList()
-		if uint32(len(plcValues)) != curArrayInfo.GetSize() {
-			return fmt.Errorf("expecting exactly %d items in the list", len(plcValues))
-		}
-
+		// This is an Array/List type, of elements of the type it names.
 		arrayItemType, err := m.arrayItemTypeFor(dataType)
 		if err != nil {
 			return err
 		}
-
-		for _, plcValue := range plcValues {
-			restArrayInfo := arrayInfo[1:]
-			err := m.serializePlcValue(arrayItemType, restArrayInfo, plcValue, wb)
-			if err != nil {
-				return errors.Wrap(err, "error encoding list item")
-			}
-			if err := fitsInAFrame(wb, 0); err != nil {
-				return err
-			}
-		}
-		return nil
+		return m.serializeElements(arrayItemType, arrayInfo, plcValue, wb)
+	}
+	if plcValue == nil {
+		return errors.Errorf("no value to write as %s", dataType.GetMainName())
+	}
+	// An enum, alias or subrange is encoded as the type it names: a struct alias as the struct.
+	dataType = m.driverContext.underlyingType(dataType)
+	if len(dataType.GetArrayInfo()) > 0 {
+		// An array: an element of an array that is itself one, or what an alias names.
+		return m.serializePlcValue(dataType, declaredShape(dataType), plcValue, wb)
 	} else if len(dataType.GetChildren()) > 0 {
 		// Do some initial checks
 		if !plcValue.IsStruct() {
@@ -270,14 +277,7 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 					return errors.Wrapf(err, "error padding to member %s of %s", childName, dataType.GetMainName())
 				}
 			}
-			var childArrayInfo []apiModel.ArrayInfo
-			for _, adsArrayInfo := range childDataType.GetArrayInfo() {
-				childArrayInfo = append(childArrayInfo, &spiModel.DefaultArrayInfo{
-					LowerBound: adsArrayInfo.GetLowerBound(),
-					UpperBound: adsArrayInfo.GetUpperBound(),
-				})
-			}
-			err := m.serializePlcValue(childDataType, childArrayInfo, plcValues[childName], wb)
+			err := m.serializePlcValue(childDataType, declaredShape(childDataType), plcValues[childName], wb)
 			if err != nil {
 				return errors.Wrap(err, fmt.Sprintf("error parsing propery %s of type %s", childName, dataType.GetSecondaryName()))
 			}
@@ -309,6 +309,53 @@ func (m *Connection) serializePlcValue(dataType driverModel.AdsDataTypeTableEntr
 				return err
 			}
 		}
-		return driverModel.DataItemSerializeWithWriteBuffer(ctx, wb, plcValue, adsValueType, stringLength)
+		return serializeDataItem(ctx, wb, plcValue, adsValueType, stringLength)
 	}
+}
+
+// serializeElements encodes a list of the given shape whose innermost values are each one element
+// of itemType, encoded whole: a list itself where itemType is an array type, as the decoder reads
+// it.
+func (m *Connection) serializeElements(itemType driverModel.AdsDataTypeTableEntry, arrayInfo []apiModel.ArrayInfo, plcValue apiValues.PlcValue, wb utils.WriteBufferByteBased) error {
+	curArrayInfo := arrayInfo[0]
+	// Do some initial checks
+	if plcValue == nil || !plcValue.IsList() {
+		return fmt.Errorf("expecting a plc value of type list")
+	}
+	plcValues := plcValue.GetList()
+	if uint32(len(plcValues)) != curArrayInfo.GetSize() {
+		return fmt.Errorf("expecting exactly %d items in the list, but got %d", curArrayInfo.GetSize(), len(plcValues))
+	}
+	restArrayInfo := arrayInfo[1:]
+	for _, plcValue := range plcValues {
+		var err error
+		if len(restArrayInfo) > 0 {
+			// The next dimension of the same array.
+			err = m.serializeElements(itemType, restArrayInfo, plcValue, wb)
+		} else {
+			err = m.serializePlcValue(itemType, declaredShape(itemType), plcValue, wb)
+		}
+		if err != nil {
+			return errors.Wrap(err, "error encoding list item")
+		}
+		if err := fitsInAFrame(wb, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// serializeDataItem encodes a single value as the given ADS type. The encoder takes the value
+// through the getter of that type - GetInt16 for an INT - which panics for a value of another
+// kind, such as a list; that is an error of the value the caller handed in.
+func serializeDataItem(ctx context.Context, wb utils.WriteBufferByteBased, plcValue apiValues.PlcValue, adsValueType apiValues.PlcValueType, stringLength int32) (err error) {
+	if plcValue.IsList() || plcValue.IsStruct() {
+		return errors.Errorf("a %s can't be written as %s", plcValue.GetPlcValueType(), adsValueType)
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = errors.Errorf("a %s can't be written as %s: %v", plcValue.GetPlcValueType(), adsValueType, recovered)
+		}
+	}()
+	return driverModel.DataItemSerializeWithWriteBuffer(ctx, wb, plcValue, adsValueType, stringLength)
 }
