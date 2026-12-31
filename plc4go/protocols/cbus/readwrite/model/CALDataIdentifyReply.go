@@ -287,6 +287,11 @@ func (m *_CALDataIdentifyReply) parse(ctx context.Context, readBuffer utils.Read
 	}
 	m.Attribute = attribute
 
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "an identify reply is shorter than its attribute"})
+	}
+
 	identifyReplyCommand, err := ReadSimpleField[IdentifyReplyCommand](ctx, "identifyReplyCommand", ReadComplex[IdentifyReplyCommand](IdentifyReplyCommandParseWithBufferProducer[IdentifyReplyCommand]((Attribute)(attribute), (uint8)(uint8(commandTypeContainer.NumBytes())-uint8(uint8(1)))), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'identifyReplyCommand' field"))

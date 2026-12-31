@@ -125,12 +125,15 @@
             [simple  uint 8 size                                        ]
         ]
         ['TRACK_NAME'       *TrackName(MediaTransportControlCommandTypeContainer commandTypeContainer)
+             [validation 'commandTypeContainer.numBytes >= 1' "a name is shorter than its media link group"]
              [simple vstring '(commandTypeContainer.numBytes-1)*8' trackName                                    ]
         ]
         ['SELECTION_NAME'   *SelectionName(MediaTransportControlCommandTypeContainer commandTypeContainer)
+             [validation 'commandTypeContainer.numBytes >= 1' "a name is shorter than its media link group"]
              [simple vstring '(commandTypeContainer.numBytes-1)*8' selectionName                                ]
         ]
         ['CATEGORY_NAME'    *CategoryName(MediaTransportControlCommandTypeContainer commandTypeContainer)
+             [validation 'commandTypeContainer.numBytes >= 1' "a name is shorter than its media link group"]
              [simple vstring '(commandTypeContainer.numBytes-1)*8' categoryName                                 ]
         ]
     ]

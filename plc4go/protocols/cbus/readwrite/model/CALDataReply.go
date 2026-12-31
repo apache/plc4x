@@ -283,6 +283,11 @@ func (m *_CALDataReply) parse(ctx context.Context, readBuffer utils.ReadBuffer, 
 	}
 	m.ParamNo = paramNo
 
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a reply is shorter than its parameter number"})
+	}
+
 	parameterValue, err := ReadSimpleField[ParameterValue](ctx, "parameterValue", ReadComplex[ParameterValue](ParameterValueParseWithBufferProducer[ParameterValue]((ParameterType)(paramNo.ParameterType()), (uint8)(uint8(commandTypeContainer.NumBytes())-uint8(uint8(1)))), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'parameterValue' field"))

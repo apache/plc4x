@@ -230,6 +230,7 @@
 
 [type NetworkRoute byteOrder='"BIG_ENDIAN"' unsignedIntegerEncoding='"unsigned-binary"' signedIntegerEncoding='"twos-complement"' floatEncoding='"IEEE754"' stringEncoding='"UTF8"'
     [simple NetworkProtocolControlInformation networkPCI                                ]
+    [validation 'networkPCI.stackDepth >= 1' "a network route has a stack depth of at least 1"]
     [array  BridgeAddress additionalBridgeAddresses count 'networkPCI.stackDepth-1'     ] // We substract 1 as when a route is used we always have one prefixed
 ]
 
@@ -604,6 +605,8 @@
         ['WRITE'            *Write(CALCommandTypeContainer commandTypeContainer)                // Request
             [simple Parameter paramNo                                                       ]
             [simple byte      code                                                          ]
+            // The command's length counts the parameter number and the code too
+            [validation 'commandTypeContainer.numBytes >= 2' "a write is shorter than its parameter number and code"]
             [simple ParameterValue('paramNo.parameterType', 'commandTypeContainer.numBytes - 2')
                               parameterValue                                                ]
         ]
@@ -611,11 +614,15 @@
             // golang reads an unknown enum value as 0 (Manufacturer), so the static call checks that the attribute is known
             [validation 'STATIC_CALL("knowsAttribute", readBuffer)' "unknown identify attribute" shouldFail=false]
             [simple Attribute   attribute                                                   ]
+            // The reply's length counts the attribute too
+            [validation 'commandTypeContainer.numBytes >= 1' "an identify reply is shorter than its attribute"]
             [simple IdentifyReplyCommand('attribute', 'commandTypeContainer.numBytes - 1')
                                 identifyReplyCommand                                        ]
         ]
         ['REPLY'            *Reply(CALCommandTypeContainer commandTypeContainer)                // Reply
             [simple Parameter paramNo                                                       ]
+            // The reply's length counts the parameter number too
+            [validation 'commandTypeContainer.numBytes >= 1' "a reply is shorter than its parameter number"]
             [simple ParameterValue('paramNo.parameterType', 'commandTypeContainer.numBytes - 1')
                               parameterValue                                                ]
         ]
@@ -627,6 +634,8 @@
             [simple     ApplicationIdContainer
                                 application                                 ]
             [simple     uint 8  blockStart                                  ]
+            // The reply's length counts the application and the block start too
+            [validation 'commandTypeContainer.numBytes >= 2' "a status reply is shorter than its application and block start"]
             [array      StatusByte
                                 statusBytes
                                     count
@@ -638,6 +647,8 @@
             [simple     ApplicationIdContainer
                                 application                                 ]
             [simple     uint 8  blockStart                                  ]
+            // The reply's length counts the coding, the application and the block start too
+            [validation 'commandTypeContainer.numBytes >= 3' "an extended status reply is shorter than its coding, application and block start"]
             [virtual    uint 5  numberOfStatusBytes '(coding == StatusCoding.BINARY_BY_THIS_SERIAL_INTERFACE || coding == StatusCoding.BINARY_BY_ELSEWHERE)?(commandTypeContainer.numBytes - 3):(0)']
             [virtual    uint 5  numberOfLevelInformation '(coding == StatusCoding.LEVEL_BY_THIS_SERIAL_INTERFACE || coding == StatusCoding.LEVEL_BY_ELSEWHERE)?((commandTypeContainer.numBytes - 3) / 2):(0)']
             [array      StatusByte

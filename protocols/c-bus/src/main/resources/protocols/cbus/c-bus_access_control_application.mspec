@@ -27,10 +27,12 @@
     [typeSwitch commandType
         ['VALID_ACCESS'             *ValidAccessRequest(AccessControlCommandTypeContainer commandTypeContainer)
             [simple   AccessControlDirection    accessControlDirection]
+            [validation 'commandTypeContainer.numBytes >= 3' "an access request is shorter than its network, access point and direction"]
             [array    byte                      data          count 'commandTypeContainer.numBytes-3'          ]
         ]
         ['INVALID_ACCESS'           *InvalidAccessRequest(AccessControlCommandTypeContainer commandTypeContainer)
             [simple   AccessControlDirection    accessControlDirection]
+            [validation 'commandTypeContainer.numBytes >= 3' "an access request is shorter than its network, access point and direction"]
             [array    byte                      data          count 'commandTypeContainer.numBytes-3'          ]
         ]
         ['ACCESS_POINT_LEFT_OPEN'   *AccessPointLeftOpen

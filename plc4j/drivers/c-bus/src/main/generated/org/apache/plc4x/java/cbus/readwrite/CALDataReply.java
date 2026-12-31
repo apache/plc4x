@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -66,6 +67,11 @@ public class CALDataReply extends CALData implements Message {
     // Simple Field (enum): paramNo
     Parameter paramNo = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(Parameter::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), WithOption.WithName("paramNo"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (1))) {
+      throw new ParseValidationException("a reply is shorter than its parameter number");
+    }
+
     // Simple Field: parameterValue
     ParameterValue parameterValue = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(ParameterValue.class, ParameterValue.staticParse(readBuffer, (org.apache.plc4x.java.cbus.readwrite.ParameterType) (paramNo.getParameterType()), (short) ((commandTypeContainer.getNumBytes()) - (1)))), readBuffer), WithOption.WithName("parameterValue"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
@@ -79,6 +85,8 @@ public class CALDataReply extends CALData implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field (enum): paramNo
     FieldWriterFactory.writeSimpleEnumField((Parameter) paramNo, DataWriterFactory.writeEnum(Parameter::getValue, Parameter::name, DataWriterFactory.writeUnsignedShort(writeBuffer, 8)), WithOption.WithName("paramNo"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: parameterValue
     FieldWriterFactory.writeSimpleField((ParameterValue) parameterValue, DataWriterFactory.writeComplex(writeBuffer), WithOption.WithName("parameterValue"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
@@ -98,6 +106,8 @@ public class CALDataReply extends CALData implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field: paramNo
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: parameterValue
     lengthInBits += parameterValue.getLengthInBits();

@@ -239,6 +239,11 @@ func (m *_MediaTransportControlDataCategoryName) parse(ctx context.Context, read
 	currentPos := positionAware.GetPos()
 	_ = currentPos
 
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (1))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a name is shorter than its media link group"})
+	}
+
 	categoryName, err := ReadSimpleField(ctx, "categoryName", ReadString(readBuffer, uint32(int32((int32(commandTypeContainer.NumBytes())-int32(int32(1))))*int32(int32(8)))), codegen.WithEncoding("UTF8"))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'categoryName' field"))

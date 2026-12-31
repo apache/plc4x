@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -53,6 +54,11 @@ public class MediaTransportControlDataCategoryName extends MediaTransportControl
     readBuffer.pushContext(WithOption.WithName("MediaTransportControlDataCategoryName"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (1))) {
+      throw new ParseValidationException("a name is shorter than its media link group");
+    }
+
     // Simple Field: categoryName
     String categoryName = FieldReaderFactory.readSimpleField(DataReaderFactory.readString(readBuffer, (((commandTypeContainer.getNumBytes()) - (1))) * (8)), WithOption.WithName("categoryName"));
 
@@ -65,6 +71,8 @@ public class MediaTransportControlDataCategoryName extends MediaTransportControl
     writeBuffer.pushContext(WithOption.WithName("MediaTransportControlDataCategoryName"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Simple Field: categoryName
     FieldWriterFactory.writeSimpleField((String) categoryName, DataWriterFactory.writeString(writeBuffer, (((commandTypeContainer.getNumBytes()) - (1))) * (8)), WithOption.WithName("categoryName"));
 
@@ -81,6 +89,8 @@ public class MediaTransportControlDataCategoryName extends MediaTransportControl
     int lengthInBits = super.getLengthInBits();
     MediaTransportControlDataCategoryName _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Simple Field: categoryName
     lengthInBits += (((commandTypeContainer.getNumBytes()) - (1))) * (8);
 

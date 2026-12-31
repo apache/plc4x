@@ -38,6 +38,8 @@
            [simple   TriggerControlLabelOptions triggerControlOptions                                   ]
            [simple   byte                       actionSelector                                          ]
            [optional Language                   language      'triggerControlOptions.labelType != TriggerControlLabelType.LOAD_DYNAMIC_ICON']
+           // The label's length counts the group, the options, the action selector and the language (not there for a dynamic icon) too
+           [validation 'commandTypeContainer.numBytes >= 4 || (triggerControlOptions.labelType == TriggerControlLabelType.LOAD_DYNAMIC_ICON && commandTypeContainer.numBytes >= 3)' "a label is shorter than its group, options, action selector and language"]
            [array    byte                       data          count '(commandTypeContainer.numBytes-((triggerControlOptions.labelType != TriggerControlLabelType.LOAD_DYNAMIC_ICON)?(4):(3)))'           ]
         ]
     ]

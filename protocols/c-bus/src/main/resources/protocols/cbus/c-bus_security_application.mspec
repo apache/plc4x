@@ -153,18 +153,22 @@
             [virtual bit  isVacation    'key == 0x87'                ]
         ]
         ['ON', '0xA6'       *DisplayMessage(SecurityCommandTypeContainer commandTypeContainer)
+            [validation 'commandTypeContainer.numBytes >= 1' "a message is shorter than its argument"]
             [simple vstring '(commandTypeContainer.numBytes-1)*8' message                           ]
         ]
         ['EVENT', '0xA7'    *RequestZoneName
             [simple uint 8      zoneNumber  ]
         ]
         ['OFF'                                  *Off(SecurityCommandTypeContainer commandTypeContainer)
+            [validation 'commandTypeContainer.numBytes >= 1' "a security command is shorter than its argument"]
             [array  byte data        count 'commandTypeContainer.numBytes-1'                    ]
         ]
         ['ON'                                   *On(SecurityCommandTypeContainer commandTypeContainer)
+            [validation 'commandTypeContainer.numBytes >= 1' "a security command is shorter than its argument"]
             [array  byte data        count 'commandTypeContainer.numBytes-1'                    ]
         ]
         ['EVENT'                                *Event(SecurityCommandTypeContainer commandTypeContainer)
+            [validation 'commandTypeContainer.numBytes >= 1' "a security command is shorter than its argument"]
             [array  byte data        count 'commandTypeContainer.numBytes-1'                    ]
         ]
     ]

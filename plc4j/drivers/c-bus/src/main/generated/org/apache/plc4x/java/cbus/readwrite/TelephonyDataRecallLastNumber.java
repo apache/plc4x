@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -84,6 +85,11 @@ public class TelephonyDataRecallLastNumber extends TelephonyData implements Mess
     // Virtual Field: isNumberOfLastIncomingCall (doesn't parse anything, just makes the value available)
     boolean isNumberOfLastIncomingCall = FieldReaderFactory.readVirtualField(boolean.class, (recallLastNumberType) == (0x02), WithOption.WithName("isNumberOfLastIncomingCall"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (2))) {
+      throw new ParseValidationException("a telephony event is shorter than its argument and the byte before its number");
+    }
+
     // Simple Field: number
     String number = FieldReaderFactory.readSimpleField(DataReaderFactory.readString(readBuffer, (((commandTypeContainer.getNumBytes()) - (2))) * (8)), WithOption.WithName("number"));
 
@@ -103,6 +109,8 @@ public class TelephonyDataRecallLastNumber extends TelephonyData implements Mess
 
     // Virtual Field: isNumberOfLastIncomingCall (doesn't serialize anything, just makes the value available)
     boolean isNumberOfLastIncomingCall = (boolean) getIsNumberOfLastIncomingCall();
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: number
     FieldWriterFactory.writeSimpleField((String) number, DataWriterFactory.writeString(writeBuffer, (((commandTypeContainer.getNumBytes()) - (2))) * (8)), WithOption.WithName("number"));
@@ -126,6 +134,8 @@ public class TelephonyDataRecallLastNumber extends TelephonyData implements Mess
     // Virtual Field: isNumberOfLastOutgoingCall (doesn't produce any output, just makes the value available)
 
     // Virtual Field: isNumberOfLastIncomingCall (doesn't produce any output, just makes the value available)
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: number
     lengthInBits += (((commandTypeContainer.getNumBytes()) - (2))) * (8);

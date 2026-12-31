@@ -25,6 +25,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -119,6 +120,11 @@ public class CALDataStatusExtended extends CALData implements Message {
     // Simple Field: blockStart
     short blockStart = FieldReaderFactory.readSimpleField(DataReaderFactory.readUnsignedShort(readBuffer, 8), WithOption.WithName("blockStart"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (3))) {
+      throw new ParseValidationException("an extended status reply is shorter than its coding, application and block start");
+    }
+
     // Virtual Field: numberOfStatusBytes (doesn't parse anything, just makes the value available)
     byte numberOfStatusBytes = FieldReaderFactory.readVirtualField(byte.class, (((((coding) == (StatusCoding.BINARY_BY_THIS_SERIAL_INTERFACE)) || ((coding) == (StatusCoding.BINARY_BY_ELSEWHERE)))) ? ((commandTypeContainer.getNumBytes()) - (3)) : (0)), WithOption.WithName("numberOfStatusBytes"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
@@ -147,6 +153,8 @@ public class CALDataStatusExtended extends CALData implements Message {
 
     // Simple Field: blockStart
     FieldWriterFactory.writeSimpleField((short) blockStart, DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("blockStart"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+
+    // Validation Field (Nothing needed here)
 
     // Virtual Field: numberOfStatusBytes (doesn't serialize anything, just makes the value available)
     byte numberOfStatusBytes = (byte) getNumberOfStatusBytes();
@@ -181,6 +189,8 @@ public class CALDataStatusExtended extends CALData implements Message {
 
     // Simple Field: blockStart
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
 
     // Virtual Field: numberOfStatusBytes (doesn't produce any output, just makes the value available)
 

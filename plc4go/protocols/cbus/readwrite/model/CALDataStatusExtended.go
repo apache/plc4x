@@ -372,6 +372,11 @@ func (m *_CALDataStatusExtended) parse(ctx context.Context, readBuffer utils.Rea
 	}
 	m.BlockStart = blockStart
 
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (3))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "an extended status reply is shorter than its coding, application and block start"})
+	}
+
 	numberOfStatusBytes, err := ReadVirtualField[uint8](ctx, "numberOfStatusBytes", (*uint8)(nil), utils.InlineIf((bool(bool((coding) == (StatusCoding_BINARY_BY_THIS_SERIAL_INTERFACE))) || bool(bool((coding) == (StatusCoding_BINARY_BY_ELSEWHERE)))), func() any { return uint8((uint8(commandTypeContainer.NumBytes()) - uint8(uint8(3)))) }, func() any { return uint8((uint8(0))) }).(uint8), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'numberOfStatusBytes' field"))

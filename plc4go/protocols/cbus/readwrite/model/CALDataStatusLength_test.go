@@ -35,7 +35,6 @@ import (
 // the uint8 subtraction wraps (CALDataStatusExtended.go, numberOfStatusBytes) and up to 255 bytes after the reply
 // are read as its status bytes. Both reach every language generated from the mspec.
 func TestCALDataParse_aStatusReplyShorterThanItsHeaderIsAnError(t *testing.T) {
-	t.Skip("fails until the fix lands: the STATUS and STATUS_EXTENDED counts in c-bus.mspec underflow when the command byte declares fewer bytes than the reply header")
 	tests := []struct {
 		name  string
 		bytes []byte
@@ -49,5 +48,38 @@ func TestCALDataParse_aStatusReplyShorterThanItsHeaderIsAnError(t *testing.T) {
 			data, err := CALDataParse[CALData](t.Context(), tt.bytes, NewRequestContext(false))
 			assert.Error(t, err, "parsed as %v", data)
 		})
+	}
+}
+
+// The other CAL data whose length is the command byte's minus the bytes read before it: a write (parameter number
+// and code), a reply (parameter number) and an identify reply (attribute). Shorter than those, the subtraction
+// wrapped in uint8 and up to 255 bytes after the command were read as the parameter value or the identify data.
+func TestCALDataParse_aCommandShorterThanItsHeaderIsAnError(t *testing.T) {
+	trailing := bytes.Repeat([]byte{0x55}, 255)
+	tests := []struct {
+		name           string
+		bytes          []byte
+		identifyBefore bool
+	}{
+		{name: "write, 1 byte", bytes: append([]byte{0xA1, 0x30, 0x00}, trailing...)},
+		{name: "reply, 0 bytes", bytes: append([]byte{0x80, 0x30}, trailing...)},
+		{name: "identify reply, 0 bytes", bytes: append([]byte{0x80, 0x0C}, trailing...), identifyBefore: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := CALDataParse[CALData](t.Context(), tt.bytes, NewRequestContext(tt.identifyBefore))
+			assert.Error(t, err, "parsed as %v", data)
+		})
+	}
+}
+
+// A network route carries stackDepth-1 bridge addresses after the first; with a stack depth of 0 the count was
+// -1, which plc4go reads as "no array".
+func TestNetworkRouteParse_aStackDepthOf0IsAnError(t *testing.T) {
+	route, err := NetworkRouteParse(t.Context(), []byte{0x00, 0x01, 0x02})
+	assert.Error(t, err, "parsed as %v", route)
+	route, err = NetworkRouteParse(t.Context(), []byte{0x09, 0x01, 0x02})
+	if assert.NoError(t, err) {
+		assert.Len(t, route.GetAdditionalBridgeAddresses(), 0)
 	}
 }

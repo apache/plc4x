@@ -250,6 +250,11 @@ func (m *_TelephonyDataRinging) parse(ctx context.Context, readBuffer utils.Read
 	}
 	m.reservedField0 = reservedField0
 
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (2))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a telephony event is shorter than its argument and the byte before its number"})
+	}
+
 	number, err := ReadSimpleField(ctx, "number", ReadString(readBuffer, uint32(int32((int32(commandTypeContainer.NumBytes())-int32(int32(2))))*int32(int32(8)))), codegen.WithEncoding("UTF8"))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'number' field"))

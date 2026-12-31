@@ -307,6 +307,11 @@ func (m *_CALDataWrite) parse(ctx context.Context, readBuffer utils.ReadBuffer, 
 	}
 	m.Code = code
 
+	// Validation
+	if !(bool((commandTypeContainer.NumBytes()) >= (2))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a write is shorter than its parameter number and code"})
+	}
+
 	parameterValue, err := ReadSimpleField[ParameterValue](ctx, "parameterValue", ReadComplex[ParameterValue](ParameterValueParseWithBufferProducer[ParameterValue]((ParameterType)(paramNo.ParameterType()), (uint8)(uint8(commandTypeContainer.NumBytes())-uint8(uint8(2)))), readBuffer), codegen.WithEncoding("UTF8"), codegen.WithByteOrder(binary.BigEndian))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'parameterValue' field"))

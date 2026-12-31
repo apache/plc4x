@@ -26,6 +26,7 @@ import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
 import org.apache.plc4x.java.spi.fields.exceptions.ParseAssertException;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -74,6 +75,11 @@ public class CALDataIdentifyReply extends CALData implements Message {
     // Simple Field (enum): attribute
     Attribute attribute = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(Attribute::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), WithOption.WithName("attribute"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (1))) {
+      throw new ParseValidationException("an identify reply is shorter than its attribute");
+    }
+
     // Simple Field: identifyReplyCommand
     IdentifyReplyCommand identifyReplyCommand = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(IdentifyReplyCommand.class, IdentifyReplyCommand.staticParse(readBuffer, (org.apache.plc4x.java.cbus.readwrite.Attribute) (attribute), (byte) ((commandTypeContainer.getNumBytes()) - (1)))), readBuffer), WithOption.WithName("identifyReplyCommand"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
@@ -89,6 +95,8 @@ public class CALDataIdentifyReply extends CALData implements Message {
 
     // Simple Field (enum): attribute
     FieldWriterFactory.writeSimpleEnumField((Attribute) attribute, DataWriterFactory.writeEnum(Attribute::getValue, Attribute::name, DataWriterFactory.writeUnsignedShort(writeBuffer, 8)), WithOption.WithName("attribute"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: identifyReplyCommand
     FieldWriterFactory.writeSimpleField((IdentifyReplyCommand) identifyReplyCommand, DataWriterFactory.writeComplex(writeBuffer), WithOption.WithName("identifyReplyCommand"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
@@ -110,6 +118,8 @@ public class CALDataIdentifyReply extends CALData implements Message {
 
     // Simple Field: attribute
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: identifyReplyCommand
     lengthInBits += identifyReplyCommand.getLengthInBits();

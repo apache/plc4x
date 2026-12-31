@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -90,6 +91,11 @@ public class LightingDataLabel extends LightingData implements Message {
     // Optional Field (conditional): language
     Language language = FieldReaderFactory.readOptionalField(DataReaderFactory.readEnum(Language::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), (labelOptions.getLabelType()) != (LightingLabelType.LOAD_DYNAMIC_ICON), WithOption.WithName("language"));
 
+    // Validation Field
+    if(!(((commandTypeContainer.getNumBytes()) >= (3)) || ((((labelOptions.getLabelType()) == (LightingLabelType.LOAD_DYNAMIC_ICON)) && ((commandTypeContainer.getNumBytes()) >= (2)))))) {
+      throw new ParseValidationException("a label is shorter than its group, options and language");
+    }
+
     // Array Field: data
     byte[] data = FieldReaderFactory.readByteArrayField(readBuffer, ((commandTypeContainer.getNumBytes()) - ((((((labelOptions.getLabelType()) != (LightingLabelType.LOAD_DYNAMIC_ICON))) ? (3) : (2))))), WithOption.WithName("data"));
 
@@ -111,6 +117,8 @@ public class LightingDataLabel extends LightingData implements Message {
       // Optional Field (enum): language
       FieldWriterFactory.writeOptionalField((short) language.getValue(), DataWriterFactory.writeUnsignedShort(writeBuffer, 8), WithOption.WithName("language"));
     }
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: data
     FieldWriterFactory.writeByteArrayField(data, DataWriterFactory.writeByteArray(writeBuffer, (int) ((data != null) ? data.length : 0)), WithOption.WithName("data"));
@@ -138,6 +146,8 @@ public class LightingDataLabel extends LightingData implements Message {
     if(language != null) {
       lengthInBits += 8;
     }
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: data
     lengthInBits += 8 * ((data != null) ? data.length : 0);

@@ -333,6 +333,11 @@ func (m *_LightingDataLabel) parse(ctx context.Context, readBuffer utils.ReadBuf
 	}
 	m.Language = language
 
+	// Validation
+	if !(bool(bool((commandTypeContainer.NumBytes()) >= (3))) || bool((bool(bool((labelOptions.GetLabelType()) == (LightingLabelType_LOAD_DYNAMIC_ICON))) && bool(bool((commandTypeContainer.NumBytes()) >= (2)))))) {
+		return nil, errors.WithStack(utils.ParseValidationError{Message: "a label is shorter than its group, options and language"})
+	}
+
 	data, err := readBuffer.ReadByteArray("data", int((int32(commandTypeContainer.NumBytes()) - int32((utils.InlineIf((bool((labelOptions.GetLabelType()) != (LightingLabelType_LOAD_DYNAMIC_ICON))), func() any { return int32((int32(3))) }, func() any { return int32((int32(2))) }).(int32))))))
 	if err != nil {
 		return nil, errors.Wrap(err, fmt.Sprintf("Error parsing 'data' field"))

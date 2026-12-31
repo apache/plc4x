@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -51,6 +52,11 @@ public class SecurityDataDisplayMessage extends SecurityData implements Message 
     readBuffer.pushContext(WithOption.WithName("SecurityDataDisplayMessage"));
     int startPos = readBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (1))) {
+      throw new ParseValidationException("a message is shorter than its argument");
+    }
+
     // Simple Field: message
     String message = FieldReaderFactory.readSimpleField(DataReaderFactory.readString(readBuffer, (((commandTypeContainer.getNumBytes()) - (1))) * (8)), WithOption.WithName("message"));
 
@@ -62,6 +68,8 @@ public class SecurityDataDisplayMessage extends SecurityData implements Message 
     writeBuffer.pushContext(WithOption.WithName("SecurityDataDisplayMessage"));
     int startPos = writeBuffer.getPositionInBits();
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Simple Field: message
     FieldWriterFactory.writeSimpleField((String) message, DataWriterFactory.writeString(writeBuffer, (((commandTypeContainer.getNumBytes()) - (1))) * (8)), WithOption.WithName("message"));
 
@@ -78,6 +86,8 @@ public class SecurityDataDisplayMessage extends SecurityData implements Message 
     int lengthInBits = super.getLengthInBits();
     SecurityDataDisplayMessage _value = this;
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
+    // Validation Field (Nothing needed here)
+
     // Simple Field: message
     lengthInBits += (((commandTypeContainer.getNumBytes()) - (1))) * (8);
 

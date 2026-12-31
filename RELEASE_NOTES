@@ -2100,6 +2100,16 @@ Bug Fixes
   it and passed its payload on as a value. Such a frame is now a
   parse error.
 
+- C-Bus: a CAL status, extended status, reply, identify reply or
+  write whose command byte declares fewer bytes than the reply or
+  command carries before its data is a parse error in plc4j and
+  plc4go, and so is a network route with a stack depth of 0 and
+  lighting or trigger control labels, media transport control
+  names and security and telephony commands shorter than their
+  fixed bytes. Before, the status bytes, identify data and bridge
+  addresses were read as none, or up to 255 bytes after the message
+  were read as its data.
+
 ==============================================================
 Apache PLC4X 1.0.0
 ==============================================================

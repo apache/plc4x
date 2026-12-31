@@ -23,6 +23,7 @@ import org.apache.plc4x.java.spi.buffers.api.WriteBuffer;
 import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -64,6 +65,11 @@ public class TelephonyDataLineOffHook extends TelephonyData implements Message {
     // Simple Field (enum): reason
     LineOffHookReason reason = FieldReaderFactory.readEnumField(DataReaderFactory.readEnum(LineOffHookReason::enumForValue, DataReaderFactory.readUnsignedShort(readBuffer, 8)), WithOption.WithName("reason"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (2))) {
+      throw new ParseValidationException("a telephony event is shorter than its argument and the byte before its number");
+    }
+
     // Simple Field: number
     String number = FieldReaderFactory.readSimpleField(DataReaderFactory.readString(readBuffer, (((commandTypeContainer.getNumBytes()) - (2))) * (8)), WithOption.WithName("number"));
 
@@ -77,6 +83,8 @@ public class TelephonyDataLineOffHook extends TelephonyData implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field (enum): reason
     FieldWriterFactory.writeSimpleEnumField((LineOffHookReason) reason, DataWriterFactory.writeEnum(LineOffHookReason::getValue, LineOffHookReason::name, DataWriterFactory.writeUnsignedShort(writeBuffer, 8)), WithOption.WithName("reason"));
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: number
     FieldWriterFactory.writeSimpleField((String) number, DataWriterFactory.writeString(writeBuffer, (((commandTypeContainer.getNumBytes()) - (2))) * (8)), WithOption.WithName("number"));
@@ -96,6 +104,8 @@ public class TelephonyDataLineOffHook extends TelephonyData implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field: reason
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: number
     lengthInBits += (((commandTypeContainer.getNumBytes()) - (2))) * (8);

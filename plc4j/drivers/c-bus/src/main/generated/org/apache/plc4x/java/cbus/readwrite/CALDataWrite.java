@@ -24,6 +24,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -79,6 +80,11 @@ public class CALDataWrite extends CALData implements Message {
     // Simple Field: code
     byte code = FieldReaderFactory.readSimpleField(DataReaderFactory.readByte(readBuffer, 8), WithOption.WithName("code"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
+    // Validation Field
+    if(!((commandTypeContainer.getNumBytes()) >= (2))) {
+      throw new ParseValidationException("a write is shorter than its parameter number and code");
+    }
+
     // Simple Field: parameterValue
     ParameterValue parameterValue = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(ParameterValue.class, ParameterValue.staticParse(readBuffer, (org.apache.plc4x.java.cbus.readwrite.ParameterType) (paramNo.getParameterType()), (short) ((commandTypeContainer.getNumBytes()) - (2)))), readBuffer), WithOption.WithName("parameterValue"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
@@ -95,6 +101,8 @@ public class CALDataWrite extends CALData implements Message {
 
     // Simple Field: code
     FieldWriterFactory.writeSimpleField((byte) code, DataWriterFactory.writeByte(writeBuffer, 8), WithOption.WithName("code"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: parameterValue
     FieldWriterFactory.writeSimpleField((ParameterValue) parameterValue, DataWriterFactory.writeComplex(writeBuffer), WithOption.WithName("parameterValue"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
@@ -117,6 +125,8 @@ public class CALDataWrite extends CALData implements Message {
 
     // Simple Field: code
     lengthInBits += 8;
+
+    // Validation Field (Nothing needed here)
 
     // Simple Field: parameterValue
     lengthInBits += parameterValue.getLengthInBits();

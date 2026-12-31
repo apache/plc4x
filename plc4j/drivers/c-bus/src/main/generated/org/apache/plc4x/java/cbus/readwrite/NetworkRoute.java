@@ -25,6 +25,7 @@ import org.apache.plc4x.java.spi.buffers.api.exceptions.BufferException;
 import org.apache.plc4x.java.spi.buffers.bytebased.WithByteBasedOption;
 import org.apache.plc4x.java.spi.fields.data.reader.DataReaderFactory;
 import org.apache.plc4x.java.spi.fields.data.writer.DataWriterFactory;
+import org.apache.plc4x.java.spi.fields.exceptions.ParseValidationException;
 import org.apache.plc4x.java.spi.fields.fields.reader.FieldReaderFactory;
 import org.apache.plc4x.java.spi.fields.fields.writer.FieldWriterFactory;
 import org.apache.plc4x.java.spi.fields.utils.ThreadLocalHelper;
@@ -64,6 +65,11 @@ public class NetworkRoute implements Message {
     // Simple Field: networkPCI
     NetworkProtocolControlInformation networkPCI = FieldReaderFactory.readSimpleField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(NetworkProtocolControlInformation.class, NetworkProtocolControlInformation.staticParse(readBuffer)), readBuffer), WithOption.WithName("networkPCI"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
+    // Validation Field
+    if(!((networkPCI.getStackDepth()) >= (1))) {
+      throw new ParseValidationException("a network route has a stack depth of at least 1");
+    }
+
     // Array Field: additionalBridgeAddresses
     List<BridgeAddress> additionalBridgeAddresses = FieldReaderFactory.readCountArrayField(DataReaderFactory.readComplex(() -> DataReaderFactory.castToDeclaredType(BridgeAddress.class, BridgeAddress.staticParse(readBuffer)), readBuffer), (networkPCI.getStackDepth()) - (1), WithOption.WithName("additionalBridgeAddresses"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
 
@@ -78,6 +84,8 @@ public class NetworkRoute implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field: networkPCI
     FieldWriterFactory.writeSimpleField((NetworkProtocolControlInformation) networkPCI, DataWriterFactory.writeComplex(writeBuffer), WithOption.WithName("networkPCI"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: additionalBridgeAddresses
     FieldWriterFactory.writeComplexTypeArrayField(additionalBridgeAddresses, writeBuffer, WithOption.WithName("additionalBridgeAddresses"), WithOption.WithFloatEncoding("IEEE754"), WithOption.WithSignedIntegerEncoding("twos-complement"), WithOption.WithUnsignedIntegerEncoding("unsigned-binary"), WithByteBasedOption.WithByteOrder("BIG_ENDIAN"), WithOption.WithStringEncoding("UTF8"));
@@ -97,6 +105,8 @@ public class NetworkRoute implements Message {
     boolean _lastItem = ThreadLocalHelper.lastItemThreadLocal.get();
     // Simple Field: networkPCI
     lengthInBits += networkPCI.getLengthInBits();
+
+    // Validation Field (Nothing needed here)
 
     // Array Field: additionalBridgeAddresses
     if (additionalBridgeAddresses != null) {

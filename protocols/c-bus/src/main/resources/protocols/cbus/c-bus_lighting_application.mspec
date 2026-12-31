@@ -40,6 +40,8 @@
             [simple   byte                  group                                                   ]
             [simple   LightingLabelOptions  labelOptions                                            ]
             [optional Language              language      'labelOptions.labelType != LightingLabelType.LOAD_DYNAMIC_ICON']
+            // The label's length counts the group, the options and the language (not there for a dynamic icon) too
+            [validation 'commandTypeContainer.numBytes >= 3 || (labelOptions.labelType == LightingLabelType.LOAD_DYNAMIC_ICON && commandTypeContainer.numBytes >= 2)' "a label is shorter than its group, options and language"]
             [array    byte                  data        count '(commandTypeContainer.numBytes-((labelOptions.labelType != LightingLabelType.LOAD_DYNAMIC_ICON)?(3):(2)))'           ]
         ]
     ]

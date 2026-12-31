@@ -28,6 +28,7 @@
         ]
         ['EVENT', '0x02'  *LineOffHook(TelephonyCommandTypeContainer commandTypeContainer)
             [simple   LineOffHookReason     reason]
+            [validation 'commandTypeContainer.numBytes >= 2' "a telephony event is shorter than its argument and the byte before its number"]
             [simple   vstring '(commandTypeContainer.numBytes-2)*8' number ]
         ]
         ['EVENT', '0x03'  *DialOutFailure
@@ -38,12 +39,14 @@
         ]
         ['EVENT', '0x05'  *Ringing(TelephonyCommandTypeContainer commandTypeContainer)
             [reserved byte    '0x01'              ]
+            [validation 'commandTypeContainer.numBytes >= 2' "a telephony event is shorter than its argument and the byte before its number"]
             [simple   vstring '(commandTypeContainer.numBytes-2)*8' number ]
         ]
         ['EVENT', '0x06'  *RecallLastNumber(TelephonyCommandTypeContainer commandTypeContainer)
             [simple   byte    recallLastNumberType  ]
             [virtual  bit     isNumberOfLastOutgoingCall    'recallLastNumberType == 0x01'  ]
             [virtual  bit     isNumberOfLastIncomingCall    'recallLastNumberType == 0x02'  ]
+            [validation 'commandTypeContainer.numBytes >= 2' "a telephony event is shorter than its argument and the byte before its number"]
             [simple   vstring '(commandTypeContainer.numBytes-2)*8' number ]
         ]
         ['EVENT', '0x07'  *InternetConnectionRequestMade
@@ -61,6 +64,7 @@
         ['EVENT', '0x82'  *RejectIncomingCall
         ]
         ['EVENT', '0x83'  *Divert(TelephonyCommandTypeContainer commandTypeContainer)
+            [validation 'commandTypeContainer.numBytes >= 1' "a telephony event is shorter than its argument"]
             [simple   vstring '(commandTypeContainer.numBytes-1)*8' number ]
         ]
         ['EVENT', '0x84'  *ClearDiversion
