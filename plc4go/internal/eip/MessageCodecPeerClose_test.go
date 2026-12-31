@@ -40,7 +40,6 @@ import (
 // errors of GetNumBytesAvailableInBuffer, PeekReadableBytes and Read in nil, nil, so the waiting request runs into
 // its full timeout instead.
 func TestMessageCodec_peerClosingTheConnectionFailsTheWaitingRequest(t *testing.T) {
-	t.Skip("fails until the fix lands: Receive in internal/eip/MessageCodec.go takes the end of the stream for not enough data yet, so a waiting request only times out")
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })

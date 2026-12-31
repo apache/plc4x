@@ -65,6 +65,23 @@ func (m *MessageCodec) GetCodec() spi.MessageCodec {
 	return m
 }
 
+func (m *MessageCodec) isFatalTransportError(err error) bool {
+	if err == nil || transports.ErrorIs(err, context.DeadlineExceeded) || transports.ErrorIs(err, context.Canceled) {
+		return false
+	}
+	if transport := m.GetTransportInstance(); transport != nil {
+		return transport.ClassifyError(err) == transports.TransportErrorFatal
+	}
+	return false
+}
+
+func (m *MessageCodec) wrapFatalTransportError(err error, msg string) error {
+	if err == nil {
+		return nil
+	}
+	return transports.NewTransportError(transports.TransportErrorFatal, errors.Wrap(err, msg))
+}
+
 func (m *MessageCodec) Send(ctx context.Context, interactionInfo string, message spi.Message) error {
 	m.log.Trace().Str("interactionInfo", interactionInfo).Msg("Sending message")
 	// Cast the message to the correct type of struct
@@ -100,8 +117,8 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		return numBytesAvailable < 4
 	}); err != nil {
-		if transportError, ok := transports.AsTransportError(err); ok && transportError.Kind() == transports.TransportErrorFatal {
-			return nil, err
+		if m.isFatalTransportError(err) {
+			return nil, m.wrapFatalTransportError(err, "error filling buffer")
 		}
 		// Fall through on non-fatal errors, we might have enough data buffered already.
 		m.log.Trace().Err(err).Msg("Error filling buffer, continuing with what's available")
@@ -110,6 +127,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		m.log.Debug().Uint32("num", num).Msg("we got num readable bytes")
 		data, err := transportInstance.PeekReadableBytes(ctx, 4)
 		if err != nil {
+			if m.isFatalTransportError(err) {
+				m.log.Debug().Err(err).Msg("error peeking")
+				return nil, m.wrapFatalTransportError(err, "error peeking")
+			}
 			m.log.Warn().Err(err).Msg("error peeking")
 			// TODO: Possibly clean up ...
 			return nil, nil
@@ -122,6 +143,9 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		data, err = transportInstance.Read(ctx, packetSize)
 		if err != nil {
 			m.log.Debug().Err(err).Msg("Error reading")
+			if m.isFatalTransportError(err) {
+				return nil, m.wrapFatalTransportError(err, "error reading")
+			}
 			// TODO: Possibly clean up ...
 			return nil, nil
 		}
@@ -134,6 +158,10 @@ func (m *MessageCodec) Receive(ctx context.Context) (spi.Message, error) {
 		}
 		return eipPacket, nil
 	} else if err != nil {
+		if m.isFatalTransportError(err) {
+			m.log.Debug().Err(err).Msg("Got error reading")
+			return nil, m.wrapFatalTransportError(err, "error getting available bytes")
+		}
 		m.log.Warn().Err(err).Msg("Got error reading")
 		return nil, nil
 	}
