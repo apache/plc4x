@@ -17,20 +17,23 @@
 # under the License.
 #
 import re
-from typing import AnyStr, Pattern
+from typing import AnyStr, Optional, Pattern
 
 from plc4py.api.exceptions.exceptions import PlcFieldParseException
 from plc4py.api.messages.PlcField import PlcTag
 from plc4py.protocols.modbus.readwrite.ModbusDataType import ModbusDataType
 from plc4py.spi.messages.PlcRequest import TagBuilder
+from plc4py.utils.GenericTypes import ByteOrder
 
 
 class ModbusTag(PlcTag):
     _ADDRESS_PATTERN: str = (
         r"(?P<address>\d+)(:(?P<datatype>[a-zA-Z_]+))?(\[(?P<quantity>\d+)\])?"
+        r"(\{\s*byte-order:\s*['\"](?P<byte_order>[A-Z_]+)['\"]\s*\})?"
     )
     _FIXED_DIGIT_MODBUS_PATTERN: str = (
         r"(?P<address>\d{4,5})?(:(?P<datatype>[a-zA-Z_]+))?(\[(?P<quantity>\d+)\])?"
+        r"(\{\s*byte-order:\s*['\"](?P<byte_order>[A-Z_]+)['\"]\s*\})?"
     )
     _PROTOCOL_ADDRESS_OFFSET: int = 1
     _REGISTER_MAX_ADDRESS: int = 65535
@@ -41,10 +44,19 @@ class ModbusTag(PlcTag):
 
     _QUANTITY_MAX: int = 120
 
-    def __init__(self, address: int, quantity: int, data_type: ModbusDataType):
+    def __init__(
+        self,
+        address: int,
+        quantity: int,
+        data_type: ModbusDataType,
+        byte_order: Optional[ByteOrder] = None,
+    ):
         self.address: int = address
         self.quantity: int = quantity
         self.data_type: ModbusDataType = data_type
+        # The byte order named in the tag's address, or None when the tag follows the
+        # connection's default-payload-byte-order.
+        self.byte_order: Optional[ByteOrder] = byte_order
 
     @classmethod
     def matches(cls, address_string: str):
@@ -107,7 +119,20 @@ class ModbusTag(PlcTag):
             and matcher.group("datatype") is not None
             else cls._DEFAULT_DATA_TYPE
         )
-        return cls(address, quantity, data_type)
+
+        byte_order = None
+        if matcher.group("byte_order") is not None:
+            try:
+                byte_order = ByteOrder[matcher.group("byte_order")]
+            except KeyError:
+                raise PlcFieldParseException(
+                    "Unknown byte-order '"
+                    + matcher.group("byte_order")
+                    + "', one of BIG_ENDIAN, LITTLE_ENDIAN, BIG_ENDIAN_BYTE_SWAP, "
+                    + "LITTLE_ENDIAN_BYTE_SWAP is expected"
+                ) from None
+
+        return cls(address, quantity, data_type, byte_order)
 
 
 class ModbusTagCoil(ModbusTag):

@@ -22,7 +22,7 @@ import math
 from asyncio import Transport
 from dataclasses import dataclass, field
 from math import ceil
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from bitarray import bitarray
 
@@ -38,6 +38,12 @@ from plc4py.drivers.modbus.ModbusTag import (
     ModbusTagInputRegister,
 )
 from plc4py.drivers.modbus import ModbusRegisterCodec
+from plc4py.drivers.modbus.ModbusByteOrder import (
+    byte_swap,
+    effective_byte_order,
+    is_byte_swapped,
+    to_plain_order,
+)
 from plc4py.protocols.modbus.readwrite.DataItem import DataItem
 from plc4py.protocols.modbus.readwrite.ModbusPDUError import ModbusPDUError
 from plc4py.protocols.modbus.readwrite.ModbusPDUReadCoilsRequest import (
@@ -158,17 +164,24 @@ class ModbusDevice:
             )
             return response
 
+        # The byte order named in the tag's address wins over the connection default;
+        # the two byte-swap modes are undone on the raw payload before the codec sees
+        # it, as plc4j and plc4go do.
+        byte_order = effective_byte_order(tag, self._configuration.byte_order)
+        payload = bytearray(result.value)
+        if is_byte_swapped(byte_order):
+            payload = bytearray(byte_swap(payload))
+        buffer_byte_order = to_plain_order(byte_order)
+
         if isinstance(tag, ModbusTagCoil) or isinstance(tag, ModbusTagDiscreteInput):
             # As we need to do some funky stuff with the ordering of bits when reading bits
             # We aren't using the DataItem code for it
 
             # Normalize the array so we can just read the bits in one by one
             a = bitarray()
-            a.frombytes(bytearray(result.value))
+            a.frombytes(payload)
             a.bytereverse()
-            read_buffer = ReadBufferByteBased(
-                bytearray(a), self._configuration.byte_order
-            )
+            read_buffer = ReadBufferByteBased(bytearray(a), buffer_byte_order)
 
             # If it's an array we need to wrap it in a PlcList
             quantity = request.tags[request.tag_names[0]].quantity
@@ -180,9 +193,7 @@ class ModbusDevice:
                     returned_array.append(PlcBOOL(read_buffer.read_bit("")))
                 returned_value = PlcList(returned_array)
         else:
-            read_buffer = ReadBufferByteBased(
-                bytearray(result.value), self._configuration.byte_order
-            )
+            read_buffer = ReadBufferByteBased(payload, buffer_byte_order)
             returned_value = ModbusRegisterCodec.parse(
                 read_buffer,
                 request.tags[request.tag_names[0]].data_type,
@@ -219,6 +230,7 @@ class ModbusDevice:
         loop = asyncio.get_running_loop()
         message_future = loop.create_future()
         values = request.values[request.tag_names[0]]
+        byte_order = effective_byte_order(tag, self._configuration.byte_order)
         if isinstance(tag, ModbusTagCoil) and self._is_single_coil_write(tag, values):
             # single-coil-write: function code 0x05, for devices without 0x0F
             single = values.value[0] if isinstance(values, PlcList) else values
@@ -226,7 +238,11 @@ class ModbusDevice:
                 tag.address, 0xFF00 if single.get_bool() else 0x0000
             )
         elif isinstance(tag, ModbusTagCoil):
-            values = self._serialize_data_items(tag, values)
+            values = self._serialize_data_items(tag, values, byte_order)
+            # The coil payload is register bytes too, so the byte-swap exchange applies
+            # to it like to the holding register payload, as plc4j and plc4go do it.
+            if is_byte_swapped(byte_order):
+                values = list(byte_swap(bytes(values)))
             pdu = ModbusPDUWriteMultipleCoilsRequest(tag.address, tag.quantity, values)
         elif isinstance(tag, ModbusTagDiscreteInput):
             raise PlcRuntimeException(
@@ -237,7 +253,9 @@ class ModbusDevice:
                 "Modbus doesn't support writing to input registers"
             )
         elif isinstance(tag, ModbusTagHoldingRegister):
-            values = self._serialize_data_items(tag, values)
+            values = self._serialize_data_items(tag, values, byte_order)
+            if is_byte_swapped(byte_order):
+                values = list(byte_swap(bytes(values)))
             quantity = math.ceil(tag.quantity * (tag.data_type.data_type_size / 2))
             pdu = ModbusPDUWriteMultipleHoldingRegistersRequestBuilder(
                 tag.address, quantity, values
@@ -292,7 +310,16 @@ class ModbusDevice:
             return False
         return not isinstance(values, PlcList) or len(values.value) == 1
 
-    def _serialize_data_items(self, tag: ModbusTag, values: PlcValue) -> List[int]:
+    def _serialize_data_items(
+        self,
+        tag: ModbusTag,
+        values: PlcValue,
+        byte_order: Optional[ByteOrder] = None,
+    ) -> List[int]:
+        # The codec writes plain big- or little-endian; the byte-swap exchange of the
+        # register payload happens on the result in write().
+        order = byte_order if byte_order is not None else self._configuration.byte_order
+        buffer_byte_order = to_plain_order(order)
         if (
             isinstance(tag, ModbusTagCoil)
             and (tag.data_type == ModbusDataType.BOOL)
@@ -300,7 +327,7 @@ class ModbusDevice:
         ):
             # Booleans are writen different depending on what registers they are being written to
             length = tag.quantity
-            write_buffer = WriteBufferByteBased(length, self._configuration.byte_order)
+            write_buffer = WriteBufferByteBased(length, buffer_byte_order)
             write_buffer.write_unsigned_short(int(0x0000), 7, "int0x0000")
             # Simple Field (value)
             value: bool = values.get_bool()
@@ -311,10 +338,12 @@ class ModbusDevice:
             and isinstance(values, PlcList)
         ):
             length = math.ceil(tag.quantity / 8)
-            write_buffer = WriteBufferByteBased(length, self._configuration.byte_order)
+            write_buffer = WriteBufferByteBased(length, buffer_byte_order)
             for i in range(length):
                 if i == length - 1:
-                    sub_length = tag.quantity % 8
+                    # A quantity that is a whole multiple of 8 still fills a last whole
+                    # byte; plc4j pads none there and writes every coil.
+                    sub_length = tag.quantity % 8 or 8
                 else:
                     sub_length = 8
                 sub_array = values.value[i * 8 : i * 8 + sub_length]
@@ -329,7 +358,7 @@ class ModbusDevice:
             # Padding and packing of sub-register values is the codec's job, so it also decides
             # how many bytes the request occupies.
             length = ModbusRegisterCodec.length_in_bytes(tag.data_type, tag.quantity, 1)
-            write_buffer = WriteBufferByteBased(length, self._configuration.byte_order)
+            write_buffer = WriteBufferByteBased(length, buffer_byte_order)
             ModbusRegisterCodec.serialize(
                 write_buffer,
                 values,
@@ -337,6 +366,6 @@ class ModbusDevice:
                 tag.quantity,
                 True,
                 1,
-                self._configuration.byte_order,
+                buffer_byte_order,
             )
         return list(write_buffer.get_bytes().tobytes())
