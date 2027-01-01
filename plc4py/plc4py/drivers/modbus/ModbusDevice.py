@@ -198,7 +198,10 @@ class ModbusDevice:
                 read_buffer,
                 request.tags[request.tag_names[0]].data_type,
                 request.tags[request.tag_names[0]].quantity,
-                True,
+                # A lone sub-register value sits in the low part of its register, so the flag
+                # must agree with the buffer's endianness: under little-endian the value is in
+                # the first byte of the register, as plc4j reads it.
+                buffer_byte_order is ByteOrder.BIG_ENDIAN,
                 # The Python tag has no notion of a string length yet, so 1 is passed - the value it
                 # has for every data type that is not a string, leaving all other types unchanged.
                 1,
@@ -364,7 +367,7 @@ class ModbusDevice:
                 values,
                 tag.data_type,
                 tag.quantity,
-                True,
+                buffer_byte_order is ByteOrder.BIG_ENDIAN,
                 1,
                 buffer_byte_order,
             )

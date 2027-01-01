@@ -27,9 +27,8 @@ it re-proves the byte-order layout (commit 1 of this PR) cross-language.
 
 Known gaps are marked as strict xfails with the parity-matrix gap id: the seven
 single-register write cases per file pin function code 0x06 (G5), which the
-driver does not emit yet (it uses 0x10 for all register writes), and the
-little-endian 8-bit/bit values are still padded with the big-endian layout
-(G1b). They flip to plain passes when those land.
+driver does not emit yet (it uses 0x10 for all register writes). They flip to
+plain passes when FC 0x06 lands.
 """
 
 import os
@@ -79,13 +78,6 @@ def _marks(test_case):
             pytest.mark.xfail(
                 strict=True,
                 reason="G5: single-register writes with function code 0x06 are not emitted yet",
-            )
-        )
-    if test_case.uses_little_endian_padded_value:
-        marks.append(
-            pytest.mark.xfail(
-                strict=True,
-                reason="G1b: 8-bit and bit values are still padded with the big-endian layout under little-endian",
             )
         )
     return marks

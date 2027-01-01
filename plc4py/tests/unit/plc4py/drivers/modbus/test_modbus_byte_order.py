@@ -54,13 +54,16 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleHoldingRegistersRes
 )
 from plc4py.spi.values.PlcValues import (
     PlcBOOL,
+    PlcBYTE,
     PlcDINT,
     PlcINT,
     PlcList,
     PlcLINT,
     PlcLREAL,
     PlcREAL,
+    PlcSINT,
     PlcUINT,
+    PlcUSINT,
     PlcWORD,
 )
 from plc4py.utils.GenericTypes import ByteOrder
@@ -96,6 +99,38 @@ LAYOUTS = {
         bytes([7, 8, 5, 6, 3, 4, 1, 2]),
     ),
 }
+
+# A lone value narrower than a register sits in the low part of the register's 16-bit number in
+# every layout: 42 is 0x002A, -42 is 0x00D6, true is 0x0001, and each mode lays that number out
+# like any other 16-bit value. (plc4j reads and writes the low byte of the register the same way.)
+LAYOUTS_8 = {
+    ByteOrder.BIG_ENDIAN: (
+        bytes([0x00, 0x2A]),
+        bytes([0x00, 0xD6]),
+        bytes([0x00, 0x01]),
+    ),
+    ByteOrder.LITTLE_ENDIAN: (
+        bytes([0x2A, 0x00]),
+        bytes([0xD6, 0x00]),
+        bytes([0x01, 0x00]),
+    ),
+    ByteOrder.BIG_ENDIAN_BYTE_SWAP: (
+        bytes([0x2A, 0x00]),
+        bytes([0xD6, 0x00]),
+        bytes([0x01, 0x00]),
+    ),
+    ByteOrder.LITTLE_ENDIAN_BYTE_SWAP: (
+        bytes([0x00, 0x2A]),
+        bytes([0x00, 0xD6]),
+        bytes([0x00, 0x01]),
+    ),
+}
+VALUES_8 = (
+    (ModbusDataType.USINT, PlcUSINT(0x2A), 0),
+    (ModbusDataType.BYTE, PlcBYTE(0x2A), 0),
+    (ModbusDataType.SINT, PlcSINT(-42), 1),
+    (ModbusDataType.BOOL, PlcBOOL(True), 2),
+)
 
 # (data type, the value whose bytes are 1, 2, ...) per width.
 VALUES_16 = (
@@ -196,6 +231,62 @@ def _assert_layout_writes(byte_order: ByteOrder):
 @pytest.mark.parametrize("byte_order", list(LAYOUTS))
 def test_each_mode_lays_out_the_register_bytes_as_plc4j_does(byte_order):
     _assert_layout_writes(byte_order)
+
+
+@pytest.mark.parametrize("byte_order", list(LAYOUTS_8))
+def test_each_mode_lays_out_a_lone_byte_or_bit_value_in_the_low_part_of_its_register(
+    byte_order,
+):
+    usint_wire, sint_wire, bool_wire = LAYOUTS_8[byte_order]
+    device = _device_for(byte_order)
+    for data_type, value, wire_index in VALUES_8:
+        wire = (usint_wire, sint_wire, bool_wire)[wire_index]
+        tag = ModbusTagHoldingRegister.create("holding-register:1:" + data_type.name)
+        written = bytes(device._serialize_data_items(tag, value, byte_order))
+        if is_byte_swapped(byte_order):
+            written = byte_swap(written)
+        assert written == wire, f"{data_type.name} in {byte_order.name}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("byte_order", list(LAYOUTS_8))
+async def test_each_mode_reads_back_the_lone_byte_or_bit_value(byte_order):
+    usint_wire, sint_wire, bool_wire = LAYOUTS_8[byte_order]
+    device = _device_for(byte_order)
+    for data_type, value, wire_index in VALUES_8:
+        wire = (usint_wire, sint_wire, bool_wire)[wire_index]
+        tag = ModbusTagHoldingRegister.create("holding-register:1:" + data_type.name)
+        transport = FakeModbusTransport(
+            ModbusPDUReadHoldingRegistersResponse(list(wire))
+        )
+        response = await device.read(PlcReadRequest({"value": tag}), transport)
+        assert response.response_code == PlcResponseCode.OK
+        read_value = response.get_plc_value("value")
+        if data_type is ModbusDataType.BOOL:
+            assert read_value.get_bool() == value.get_bool(), data_type.name
+        else:
+            assert read_value.get_int() == value.get_int(), data_type.name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("byte_order", list(LAYOUTS_8))
+async def test_the_lone_byte_or_bit_value_goes_out_as_plc4j_writes_it(byte_order):
+    usint_wire, sint_wire, bool_wire = LAYOUTS_8[byte_order]
+    device = _device_for(byte_order)
+    for data_type, value, wire_index in VALUES_8:
+        wire = (usint_wire, sint_wire, bool_wire)[wire_index]
+        tag = ModbusTagHoldingRegister.create("holding-register:1:" + data_type.name)
+        request = PlcWriteRequest({"value": tag})
+        request.values = {"value": value}
+        transport = FakeModbusTransport(
+            ModbusPDUWriteMultipleHoldingRegistersResponse(tag.address, 1)
+        )
+        response = await device.write(request, transport)
+        assert response.response_code == PlcResponseCode.OK
+
+        adu = transport.request_adu
+        assert adu[7] == 0x10
+        assert adu[13:] == wire, f"{data_type.name} in {byte_order.name}"
 
 
 @pytest.mark.asyncio

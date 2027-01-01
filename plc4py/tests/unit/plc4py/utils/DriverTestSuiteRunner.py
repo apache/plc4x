@@ -296,20 +296,6 @@ class DriverTestCase:
             for address in self.tag_addresses
         )
 
-    @property
-    def uses_little_endian_padded_value(self) -> bool:
-        """
-        True for 8-bit (or bit) values under a little-endian payload order, where the driver
-        still pads them with the big-endian layout (G1b).
-        """
-        default = self.parameters.get("default-payload-byte-order", "BIG_ENDIAN")
-        if default not in ("LITTLE_ENDIAN", "LITTLE_ENDIAN_BYTE_SWAP"):
-            return False
-        return any(
-            (address or "").rsplit(":", 1)[1] in ("BOOL", "BYTE", "SINT", "USINT")
-            for address in self.tag_addresses
-        )
-
     # -- driving --------------------------------------------------------------
     def build_request(self):
         tags = {}
