@@ -23,12 +23,7 @@ little-endian variant) against the plc4py driver — the same single-element
 read/write cases for all 14 datatypes that plc4j's ModbusTcpAllDatatypesIT /
 ModbusTcpAllDatatypesLittleEndianIT run. The little-endian variant pins
 default-payload-byte-order=LITTLE_ENDIAN via the suite's driver-parameters, so
-it re-proves the byte-order layout (commit 1 of this PR) cross-language.
-
-Known gaps are marked as strict xfails with the parity-matrix gap id: the seven
-single-register write cases per file pin function code 0x06 (G5), which the
-driver does not emit yet (it uses 0x10 for all register writes). They flip to
-plain passes when FC 0x06 lands.
+it re-proves the byte-order layout cross-language.
 """
 
 import os
@@ -71,24 +66,12 @@ def _suite_id(suite) -> str:
     return os.path.basename(suite.path)
 
 
-def _marks(test_case):
-    marks = []
-    if test_case.expects_single_register_write:
-        marks.append(
-            pytest.mark.xfail(
-                strict=True,
-                reason="G5: single-register writes with function code 0x06 are not emitted yet",
-            )
-        )
-    return marks
-
-
 def pytest_generate_tests(metafunc):
     params = []
     ids = []
     for suite in SUITES:
         for test_case in suite.test_case_tests:
-            params.append(pytest.param(test_case, marks=_marks(test_case)))
+            params.append(test_case)
             ids.append(f"{_suite_id(suite)}/{test_case.name}")
     metafunc.parametrize("test_case", params, ids=ids)
 

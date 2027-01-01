@@ -52,6 +52,9 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleCoilsResponse impor
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleHoldingRegistersResponse import (
     ModbusPDUWriteMultipleHoldingRegistersResponse,
 )
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleRegisterResponse import (
+    ModbusPDUWriteSingleRegisterResponse,
+)
 from plc4py.spi.values.PlcValues import (
     PlcBOOL,
     PlcBYTE,
@@ -271,6 +274,11 @@ async def test_each_mode_reads_back_the_lone_byte_or_bit_value(byte_order):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("byte_order", list(LAYOUTS_8))
 async def test_the_lone_byte_or_bit_value_goes_out_as_plc4j_writes_it(byte_order):
+    """
+    A lone 8-bit value pads to a two-byte payload, so it goes out as write single
+    register (0x06) with the register's bytes as its value, as plc4j's
+    getWriteRequestPdu does for a two-byte payload.
+    """
     usint_wire, sint_wire, bool_wire = LAYOUTS_8[byte_order]
     device = _device_for(byte_order)
     for data_type, value, wire_index in VALUES_8:
@@ -279,14 +287,16 @@ async def test_the_lone_byte_or_bit_value_goes_out_as_plc4j_writes_it(byte_order
         request = PlcWriteRequest({"value": tag})
         request.values = {"value": value}
         transport = FakeModbusTransport(
-            ModbusPDUWriteMultipleHoldingRegistersResponse(tag.address, 1)
+            ModbusPDUWriteSingleRegisterResponse(
+                tag.address, int.from_bytes(wire, "big")
+            )
         )
         response = await device.write(request, transport)
         assert response.response_code == PlcResponseCode.OK
 
         adu = transport.request_adu
-        assert adu[7] == 0x10
-        assert adu[13:] == wire, f"{data_type.name} in {byte_order.name}"
+        assert adu[7] == 0x06
+        assert adu[10:12] == wire, f"{data_type.name} in {byte_order.name}"
 
 
 @pytest.mark.asyncio
@@ -314,7 +324,11 @@ async def test_each_mode_reads_back_what_it_wrote(byte_order):
 
 @pytest.mark.asyncio
 async def test_the_written_bytes_go_out_as_plc4j_writes_them():
-    """The full write path, as plc4j's test_written asserts on the ADU bytes."""
+    """
+    The full write path, as plc4j's test_written asserts on the ADU bytes: a two-byte
+    payload goes out as write single register (0x06), wider payloads as write multiple
+    (0x10) with the register count from the tag's layout.
+    """
     for byte_order, (layout_16, layout_32, layout_64) in LAYOUTS.items():
         device = _device_for(byte_order)
         for data_type, value, wire in (
@@ -327,17 +341,28 @@ async def test_the_written_bytes_go_out_as_plc4j_writes_them():
             )
             request = PlcWriteRequest({"value": tag})
             request.values = {"value": value}
-            transport = FakeModbusTransport(
-                ModbusPDUWriteMultipleHoldingRegistersResponse(
-                    tag.address, len(wire) // 2
+            if len(wire) == 2:
+                transport = FakeModbusTransport(
+                    ModbusPDUWriteSingleRegisterResponse(
+                        tag.address, int.from_bytes(wire, "big")
+                    )
                 )
-            )
+            else:
+                transport = FakeModbusTransport(
+                    ModbusPDUWriteMultipleHoldingRegistersResponse(
+                        tag.address, len(wire) // 2
+                    )
+                )
             response = await device.write(request, transport)
             assert response.response_code == PlcResponseCode.OK
 
             adu = transport.request_adu
-            assert adu[7] == 0x10
-            assert adu[13:] == wire, f"{data_type.name} in {byte_order.name}"
+            if len(wire) == 2:
+                assert adu[7] == 0x06
+                assert adu[10:12] == wire, f"{data_type.name} in {byte_order.name}"
+            else:
+                assert adu[7] == 0x10
+                assert adu[13:] == wire, f"{data_type.name} in {byte_order.name}"
 
 
 @pytest.mark.asyncio

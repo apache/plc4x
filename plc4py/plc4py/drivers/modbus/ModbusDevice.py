@@ -21,7 +21,6 @@ import logging
 import math
 from asyncio import Transport
 from dataclasses import dataclass, field
-from math import ceil
 from typing import Dict, List, Optional
 
 from bitarray import bitarray
@@ -77,6 +76,9 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleCoilResponse import (
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleHoldingRegistersRequest import (
     ModbusPDUWriteMultipleHoldingRegistersRequestBuilder,
 )
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleRegisterRequest import (
+    ModbusPDUWriteSingleRegisterRequest,
+)
 
 from plc4py.drivers.modbus.ModbusTag import ModbusTag
 from plc4py.protocols.modbus.readwrite.ModbusDataType import ModbusDataType
@@ -122,12 +124,10 @@ class ModbusDevice:
                 )
             pdu = ModbusPDUReadDiscreteInputsRequest(tag.address, tag.quantity)
         elif isinstance(tag, ModbusTagInputRegister):
-            number_of_registers_per_item = tag.data_type.data_type_size / 2
-            number_of_registers = ceil(tag.quantity * number_of_registers_per_item)
+            number_of_registers = tag.register_count
             pdu = ModbusPDUReadInputRegistersRequest(tag.address, number_of_registers)
         elif isinstance(tag, ModbusTagHoldingRegister):
-            number_of_registers_per_item = tag.data_type.data_type_size / 2
-            number_of_registers = ceil(tag.quantity * number_of_registers_per_item)
+            number_of_registers = tag.register_count
             pdu = ModbusPDUReadHoldingRegistersRequest(tag.address, number_of_registers)
         else:
             raise NotImplementedError(
@@ -259,10 +259,27 @@ class ModbusDevice:
             values = self._serialize_data_items(tag, values, byte_order)
             if is_byte_swapped(byte_order):
                 values = list(byte_swap(bytes(values)))
-            quantity = math.ceil(tag.quantity * (tag.data_type.data_type_size / 2))
-            pdu = ModbusPDUWriteMultipleHoldingRegistersRequestBuilder(
-                tag.address, quantity, values
-            ).build()
+            quantity = tag.register_count
+            if len(values) == 2:
+                # One register's worth of payload goes out as write single register (0x06),
+                # with the payload's two bytes as its value, as plc4j's getWriteRequestPdu
+                # and plc4go's writer do - the split is on the serialized length, so two
+                # packed sub-registers (e.g. two bits) still make one 0x06 request.
+                pdu = ModbusPDUWriteSingleRegisterRequest(
+                    tag.address, (values[0] << 8) | values[1]
+                )
+            elif len(values) != quantity * 2:
+                raise PlcRuntimeException(
+                    "Number of requested values ("
+                    + str(len(values) // 2)
+                    + ") doesn't match number of requested addresses ("
+                    + str(quantity)
+                    + ")"
+                )
+            else:
+                pdu = ModbusPDUWriteMultipleHoldingRegistersRequestBuilder(
+                    tag.address, quantity, values
+                ).build()
         else:
             raise NotImplementedError(
                 "Modbus tag type not implemented " + str(tag.__class__)
@@ -296,6 +313,10 @@ class ModbusDevice:
         ):
             # Write single coil echoes address and value; anything else means the device did
             # something other than what was asked for, as plc4j and plc4go report it.
+            # plc4j echo-checks only the single coil response - every other non-error
+            # answer is OK, a write single register response that does not echo included;
+            # the shared fixtures confirm it (an FC 0x06 request answered with an FC 0x10
+            # response is still OK), and plc4py follows plc4j where the two diverge.
             response_item = ResponseItem(PlcResponseCode.REMOTE_ERROR, None)
         else:
             response_item = ResponseItem(PlcResponseCode.OK, None)
@@ -359,8 +380,11 @@ class ModbusDevice:
                     write_buffer.write_bit(value, "value")
         else:
             # Padding and packing of sub-register values is the codec's job, so it also decides
-            # how many bytes the request occupies.
-            length = ModbusRegisterCodec.length_in_bytes(tag.data_type, tag.quantity, 1)
+            # how many bytes the request occupies. A string's declared length sizes its
+            # elements; 1 leaves every other data type unchanged.
+            length = ModbusRegisterCodec.length_in_bytes(
+                tag.data_type, tag.quantity, tag.string_length
+            )
             write_buffer = WriteBufferByteBased(length, buffer_byte_order)
             ModbusRegisterCodec.serialize(
                 write_buffer,
@@ -368,7 +392,7 @@ class ModbusDevice:
                 tag.data_type,
                 tag.quantity,
                 buffer_byte_order is ByteOrder.BIG_ENDIAN,
-                1,
+                tag.string_length,
                 buffer_byte_order,
             )
         return list(write_buffer.get_bytes().tobytes())

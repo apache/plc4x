@@ -271,19 +271,6 @@ class DriverTestCase:
         return self._request_kind == "TestWriteRequest"
 
     @property
-    def outgoing_function_flags(self) -> List[str]:
-        return [
-            el.text.strip()
-            for el in _model_element(self.outgoing).iter()
-            if _short(el.tag) == "functionFlag"
-        ]
-
-    @property
-    def expects_single_register_write(self) -> bool:
-        """True when the case pins an FC 0x06 write (one-register values)."""
-        return self.is_write and self.outgoing_function_flags == ["6"]
-
-    @property
     def is_multi_tag_read(self) -> bool:
         """True when the case reads several tags and pins one merged request."""
         return not self.is_write and len(self.tag_addresses) > 1

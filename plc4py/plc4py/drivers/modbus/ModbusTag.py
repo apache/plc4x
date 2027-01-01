@@ -25,6 +25,12 @@ from plc4py.protocols.modbus.readwrite.ModbusDataType import ModbusDataType
 from plc4py.spi.messages.PlcRequest import TagBuilder
 from plc4py.utils.GenericTypes import ByteOrder
 
+# Data types whose element carries a declared length in the address (STRING(n), WSTRING(n)).
+# The length of one string, or 1 for every other type, keeps the size arithmetic unchanged
+# (plc4j ModbusTag: "A string's length is part of its address, because nothing on the wire
+# announces it").
+_STRING_TYPES = (ModbusDataType.STRING, ModbusDataType.WSTRING)
+
 
 class ModbusTag(PlcTag):
     _ADDRESS_PATTERN: str = (
@@ -50,13 +56,38 @@ class ModbusTag(PlcTag):
         quantity: int,
         data_type: ModbusDataType,
         byte_order: Optional[ByteOrder] = None,
+        string_length: int = 1,
     ):
         self.address: int = address
         self.quantity: int = quantity
         self.data_type: ModbusDataType = data_type
+        # The declared length of one string, 1 for every data type that is not a string.
+        self.string_length: int = string_length
         # The byte order named in the tag's address, or None when the tag follows the
         # connection's default-payload-byte-order.
         self.byte_order: Optional[ByteOrder] = byte_order
+
+    @property
+    def register_count(self) -> int:
+        """
+        How many register-area addresses (registers, or coils) this tag's value occupies on
+        the wire - the quantity the read/write PDU carries.
+
+        Mirrors plc4j's ModbusTag.getLengthWords() / registerCountOf() and plc4go's
+        lengthWords(): every element takes its natural width - a string its declared length
+        times its character size, anything else the data type's size - and the total is
+        rounded up to whole registers, never to nothing, because a value narrower than a
+        register still occupies a whole one and every request has to ask for something.
+        (The coil areas address one coil per element, so the count is the quantity itself.)
+        The register codec still decides the payload bytes; the two differ for packed
+        narrow types, which the wire count deliberately over-covers, as plc4j does.
+        """
+        if isinstance(self, (ModbusTagCoil, ModbusTagDiscreteInput)):
+            return self.quantity
+        bytes_per_element = self.data_type.data_type_size
+        if self.data_type in _STRING_TYPES:
+            bytes_per_element = self.string_length * bytes_per_element
+        return max(1, (self.quantity * bytes_per_element + 1) // 2)
 
     @classmethod
     def matches(cls, address_string: str):
@@ -133,6 +164,7 @@ class ModbusTag(PlcTag):
                 ) from None
 
         return cls(address, quantity, data_type, byte_order)
+
 
 
 class ModbusTagCoil(ModbusTag):
