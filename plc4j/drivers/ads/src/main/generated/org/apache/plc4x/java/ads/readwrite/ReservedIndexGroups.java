@@ -53,15 +53,15 @@ public enum ReservedIndexGroups {
 
   ADSIGRP_SYM_DOWNLOAD2((long) 0x0000F00DL, (boolean) true, (boolean) true),
 
-  ADSIGRP_DATA_TYPE_TABLE_UPLOAD((long) 0x0000F00EL, (boolean) false, (boolean) true),
+  ADSIGRP_DATA_TYPE_TABLE_UPLOAD((long) 0x0000F00EL, (boolean) true, (boolean) true),
 
-  ADSIGRP_SYMBOL_AND_DATA_TYPE_SIZES((long) 0x0000F00FL, (boolean) false, (boolean) true),
+  ADSIGRP_SYMBOL_AND_DATA_TYPE_SIZES((long) 0x0000F00FL, (boolean) true, (boolean) true),
 
   ADSIGRP_SYMNOTE((long) 0x0000F010L, (boolean) true, (boolean) true),
 
-  ADSIGRP_DT_INFOBYNAMEEX((long) 0x0000F011L, (boolean) false, (boolean) true),
+  ADSIGRP_DT_INFOBYNAMEEX((long) 0x0000F011L, (boolean) true, (boolean) true),
 
-  ADSIGRP_SYM_ADDRBYHND((long) 0x0000F012L, (boolean) false, (boolean) true),
+  ADSIGRP_SYM_ADDRBYHND((long) 0x0000F012L, (boolean) true, (boolean) true),
 
   ADSIGRP_SYM_POINTER_SUPPORT((long) 0x0000F013L, (boolean) false, (boolean) true),
 
@@ -91,7 +91,7 @@ public enum ReservedIndexGroups {
 
   ADSIGRP_IOIMAGE_RWIX((long) 0x0000F021L, (boolean) true, (boolean) true),
 
-  ADSIGRP_SYM_INFOBYHNDEX((long) 0x0000F024L, (boolean) true, (boolean) true),
+  ADSIGRP_SYM_INFOBYHNDEX((long) 0x0000F024L, (boolean) false, (boolean) true),
 
   ADSIGRP_IOIMAGE_RISIZE((long) 0x0000F025L, (boolean) true, (boolean) true),
 
@@ -155,15 +155,15 @@ public enum ReservedIndexGroups {
 
   ADSIGRP_ADSWATCH_GETOID((long) 0x0000F078L, (boolean) true, (boolean) true),
 
-  ADSIGRP_MULTIPLE_READ((long) 0x0000F080L, (boolean) false, (boolean) true),
+  ADSIGRP_MULTIPLE_READ((long) 0x0000F080L, (boolean) true, (boolean) true),
 
   ADSIGRP_MULTIPLE_WRITE((long) 0x0000F081L, (boolean) false, (boolean) true),
 
-  ADSIGRP_MULTIPLE_READ_WRITE((long) 0x0000F082L, (boolean) false, (boolean) true),
+  ADSIGRP_MULTIPLE_READ_WRITE((long) 0x0000F082L, (boolean) true, (boolean) true),
 
-  ADSIGRP_MULTIPLE_RELEASE_HANDLE((long) 0x0000F083L, (boolean) false, (boolean) true),
+  ADSIGRP_MULTIPLE_RELEASE_HANDLE((long) 0x0000F083L, (boolean) true, (boolean) true),
 
-  ADSIGRP_SUMUP_READEX2((long) 0x0000F084L, (boolean) false, (boolean) true),
+  ADSIGRP_SUMUP_READEX2((long) 0x0000F084L, (boolean) true, (boolean) true),
 
   ADSIGRP_MULTIPLE_ADD_DEVICE_NOTIFICATIONS((long) 0x0000F085L, (boolean) false, (boolean) true),
 
