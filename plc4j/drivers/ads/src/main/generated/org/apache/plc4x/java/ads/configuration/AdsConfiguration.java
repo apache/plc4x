@@ -84,7 +84,7 @@ public class AdsConfiguration extends AdsConfigurationBase implements Configurat
   @ConfigurationParameter("load-symbol-and-data-type-tables")
   @Specified
   @BooleanDefaultValue(true)
-  @Description("Configures, if when connecting the data-type- and symbol-table should be read. This is an optimization that can help in cases, where the PLC program is pretty large and downloading the full tables is causing problems. When disabled, reading and writing is limited to direct addresses (`{IndexGroup}/{IndexOffset}:{TYPE}`): symbolic addresses cannot be resolved without the tables and are rejected with a corresponding error. Browsing is unavailable for the same reason. Subscriptions are unaffected, as they resolve symbol handles on the device.")
+  @Description("Configures, if when connecting the data-type- and symbol-table should be read. This is an optimization that can help in cases, where the PLC program is pretty large and downloading the full tables is causing problems. When disabled, reading and writing is limited to direct addresses (`{IndexGroup}/{IndexOffset}:{TYPE}`): symbolic addresses cannot be resolved without the tables and are rejected with a corresponding error. Browsing is unavailable for the same reason. Subscriptions are limited to direct addresses too: a symbolic one is resolved against the symbol table, like a read.")
   private boolean loadSymbolAndDataTypeTables = true;
 
   public AmsNetId getTargetAmsNetId() {

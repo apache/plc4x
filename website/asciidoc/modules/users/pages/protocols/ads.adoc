@@ -196,6 +196,21 @@ device's data-type table, so a symbolic address is not restricted to this list.
 |`.ISAYAC` |a global variable of a TwinCAT 2 program
 |===
 
+== Subscriptions
+
+Both drivers add one device notification per subscribed tag. A `CYCLIC` subscription asks the
+device to send the value once per interval. Every other kind (`CHANGE_OF_STATE`, `EVENT`) asks it
+to check the value once per interval and to send it only when it has changed since the last check.
+The drivers ask for no maximum delay, so each value is sent as soon as it is due rather than
+collected with others.
+
+The interval is sent in the unit the device reads it in, 100 ns, so it can be at most
+2^32^ - 1 times 100 ns, about 429 s. A longer or a negative interval fails the subscription
+instead of being clamped. The device does not check more often than the cycle of the task the
+variable belongs to: an interval shorter than that cycle gives one check per cycle. A
+`CHANGE_OF_STATE` subscription with a longer interval can therefore miss a value that changes and
+changes back between two checks; an interval of 0 checks every cycle.
+
 == Protocol Details
 
 === Structure AMS/TCP Packet
