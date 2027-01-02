@@ -16,6 +16,7 @@
 # specific language governing permissions and limitations
 # under the License.
 #
+import os
 import time
 from typing import AsyncGenerator
 from unittest import TestCase
@@ -32,11 +33,15 @@ from plc4py.spi.values.PlcValues import PlcINT, PlcREAL, PlcList, PlcBOOL, PlcCH
 
 logger = logging.getLogger("testing")
 
+# The tests run against a local Modbus TCP server; point this at a simulator
+# (tests/manual/modbus_sim_server.py) when port 502 is not bindable.
+MODBUS_TEST_URL = os.environ.get("PLC4PY_MODBUS_TEST_URL", "modbus://127.0.0.1:502")
+
 
 @pytest_asyncio.fixture
 async def connection() -> AsyncGenerator[PlcConnection, None]:
     driver_manager = PlcDriverManager()
-    async with driver_manager.connection("modbus://127.0.0.1:502") as connection:
+    async with driver_manager.connection(MODBUS_TEST_URL) as connection:
         yield connection
 
 
@@ -108,7 +113,7 @@ async def test_plc_driver_modbus_read_real(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_boolean_array(connection):
-    tag_name = "0x00001[2]"
+    tag_name = "0x00001[0..1]"
     await write_read(connection, tag_name, PlcList([PlcBOOL(False), PlcBOOL(True)]))
 
 
@@ -122,7 +127,7 @@ async def test_plc_driver_modbus_read_int(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_bool_array(connection):
-    tag_name = "0x00001[2]"
+    tag_name = "0x00001[0..1]"
     await write_read(connection, tag_name, PlcList([PlcBOOL(True), PlcBOOL(False)]))
 
 
@@ -136,7 +141,7 @@ async def test_plc_driver_modbus_read_contacts(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_bool_array_discrete_input(connection):
-    tag_name = "1x00001[2]"
+    tag_name = "1x00001[0..1]"
     await simple_read(connection, tag_name, PlcList([PlcBOOL(False), PlcBOOL(False)]))
 
 
@@ -150,7 +155,7 @@ async def test_plc_driver_modbus_read_input_register(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_input_register_array(connection):
-    tag_name = "3x00001[2]"
+    tag_name = "3x00001[0..1]"
     await simple_read(connection, tag_name, PlcList([PlcINT(0), PlcINT(0)]))
 
 
@@ -164,21 +169,28 @@ async def test_plc_driver_modbus_read_holding_register(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_holdiong_register_array(connection):
-    tag_name = "4x00001[2]"
+    tag_name = "4x00001[0..1]"
     await write_read(connection, tag_name, PlcList([PlcINT(334), PlcINT(0)]))
 
 
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_holding_register_real(connection):
-    tag_name = "4x00011:REAL[2]"
+    tag_name = "4x00011[0..1]:REAL"
     await write_read(
         connection, tag_name, PlcList([PlcREAL(value=874), PlcREAL(value=0.0)])
     )
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail
+@pytest.mark.xfail(
+    reason=(
+        "a lone CHAR write serializes to one byte, which no reference driver sends: "
+        "plc4j raises the same 'Number of requested values' exception and plc4go "
+        "builds a one-byte write-multiple frame; the read half of this test works "
+        "against a live server (see the even/odd string cases)"
+    )
+)
 async def test_plc_driver_modbus_read_holding_char(connection):
     tag_name = "4x00041:CHAR"
     await write_read(
@@ -191,7 +203,7 @@ async def test_plc_driver_modbus_read_holding_char(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_holding_string_even(connection):
-    tag_name = "4x00041:CHAR[6]"
+    tag_name = "4x00041[0..5]:CHAR"
     await write_read(
         connection,
         tag_name,
@@ -211,17 +223,17 @@ async def test_plc_driver_modbus_read_holding_string_even(connection):
 @pytest.mark.asyncio
 @pytest.mark.xfail
 async def test_plc_driver_modbus_read_holding_string_odd(connection):
-    tag_name = "4x00041:CHAR[5]"
+    tag_name = "4x00041[0..4]:CHAR"
     await write_read(
         connection,
         tag_name,
         PlcList(
             [
-                PlcCHAR(value=b"F"),
-                PlcCHAR(value=b"A"),
-                PlcCHAR(value=b"F"),
-                PlcCHAR(value=b"B"),
-                PlcCHAR(value=b"C"),
+                PlcCHAR(value="F"),
+                PlcCHAR(value="A"),
+                PlcCHAR(value="F"),
+                PlcCHAR(value="B"),
+                PlcCHAR(value="C"),
             ]
         ),
     )
