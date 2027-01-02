@@ -41,6 +41,10 @@ from plc4py.api.messages.PlcRequest import PlcReadRequest, PlcWriteRequest
 from plc4py.api.value.PlcValue import PlcResponseCode
 from plc4py.drivers.modbus.ModbusConfiguration import ModbusConfiguration
 from plc4py.drivers.modbus.ModbusDevice import ModbusDevice
+from plc4py.drivers.modbus.ModbusReadOptimizer import (
+    MAX_EXTENDED_REGISTERS_PER_REQUEST,
+    ModbusReadOptimizer,
+)
 from plc4py.drivers.modbus.ModbusTag import (
     EXTENDED_FILE_RECORD_LENGTH,
     EXTENDED_REGISTER_REFERENCE_TYPE,
@@ -61,7 +65,6 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUWriteFileRecordResponse import (
 )
 from plc4py.spi.values.PlcValues import PlcDINT, PlcINT, PlcList, PlcSTRING
 from plc4py.utils.GenericTypes import ByteOrder
-
 
 # ---------------------------------------------------------------------------
 # the file layout
@@ -350,7 +353,10 @@ async def test_an_odd_length_extended_write_is_refused():
 
     with pytest.raises(PlcRuntimeException) as exc:
         await device.write(request, transport)
-    assert "Number of requested values (1) doesn't match number of requested addresses (2)" in str(exc.value)
+    assert (
+        "Number of requested values (1) doesn't match number of requested addresses (2)"
+        in str(exc.value)
+    )
     assert transport.request_adu is None
 
 
@@ -373,14 +379,84 @@ async def test_the_byte_swap_applies_to_the_file_record_payload():
         [ModbusPDUReadFileRecordResponseItem(6, [2, 1, 4, 3])]
     )
     read_transport = FakeModbusTransport(response)
-    read_response = await device.read(
-        PlcReadRequest({"value": tag}), read_transport
-    )
+    read_response = await device.read(PlcReadRequest({"value": tag}), read_transport)
     assert read_response.get_plc_value("value").get_int() == 0x01020304
 
 
 # ---------------------------------------------------------------------------
+# the optimizer
+
+
+def _extended_tags(count: int, base: int = 1) -> Dict[str, ModbusTagExtendedRegister]:
+    return {
+        f"t{i}": ModbusTagExtendedRegister.create(f"extended-register:{base + i}:INT")
+        for i in range(count)
+    }
+
+
+def _optimizer(max_registers_per_request: int = 125) -> ModbusReadOptimizer:
+    return ModbusReadOptimizer(2000, max_registers_per_request, ByteOrder.BIG_ENDIAN)
+
+
+def test_extended_registers_get_their_own_group_capped_at_123():
+    # 123 is the widest block that still answers within an FC 0x14 response,
+    # including the two-item shape a boundary-crossing block takes, and it
+    # applies even though the default register ceiling is 125.
+    assert MAX_EXTENDED_REGISTERS_PER_REQUEST == 123
+    blocks = _optimizer().optimize_reads(_extended_tags(130))
+    assert [len(block.original_tags) for block in blocks] == [123, 7]
+    for block in blocks:
+        merged = block.merged_tag
+        assert isinstance(merged, ModbusTagExtendedRegister)
+        assert merged.data_type == ModbusDataType.WORD
+    assert blocks[0].merged_tag.address == 1
+    assert blocks[0].merged_tag.quantity == 123
+    assert blocks[1].merged_tag.address == 124
+    assert blocks[1].merged_tag.quantity == 7
+
+
+def test_the_extended_cap_respects_a_smaller_register_ceiling():
+    blocks = _optimizer(max_registers_per_request=50).optimize_reads(
+        _extended_tags(130)
+    )
+    assert [len(block.original_tags) for block in blocks] == [50, 50, 30]
+
+
+def test_the_extended_group_sits_between_the_input_and_discrete_areas():
+    tags = {
+        "coil": ModbusTagBuilder.create("coil:1:BOOL"),
+        "holding": ModbusTagBuilder.create("holding-register:1:INT"),
+        "input": ModbusTagBuilder.create("input-register:1:INT"),
+        "extended": ModbusTagBuilder.create("extended-register:1:INT"),
+        "discrete": ModbusTagBuilder.create("discrete-input:1:BOOL"),
+    }
+    blocks = _optimizer().optimize_reads(tags)
+    assert [next(iter(block.original_tags)) for block in blocks] == [
+        "coil",
+        "holding",
+        "input",
+        "extended",
+        "discrete",
+    ]
+
+
+def test_extended_registers_of_different_unit_ids_stay_apart():
+    tags = {
+        "default": ModbusTagExtendedRegister.create("extended-register:1:INT"),
+        "two": ModbusTagExtendedRegister.create("extended-register:2:INT{unit-id: 2}"),
+    }
+    blocks = _optimizer().optimize_reads(tags)
+    assert [block.merged_tag.unit_id for block in blocks] == [None, 2]
+
+
+# ---------------------------------------------------------------------------
 # end to end, against a loopback server
+
+
+def _u16(buf: bytes, at: int) -> int:
+    """The unsigned 16-bit value at offset ``at`` of ``buf``, big-endian."""
+    end = at + 2
+    return int.from_bytes(buf[at:end], "big")
 
 
 class FileRecordSimServer:
@@ -394,7 +470,7 @@ class FileRecordSimServer:
     """
 
     FILES = 8
-    RECORDS = 20000
+    RECORDS = 10000
 
     def __init__(self):
         self.files: Dict[int, bytearray] = {}
@@ -404,21 +480,15 @@ class FileRecordSimServer:
         self.url = None
 
     async def start(self):
-        self._server = await asyncio.start_server(
-            self._handle, "127.0.0.1", 0
-        )
-        self.url = "modbus://127.0.0.1:" + str(
-            self._server.sockets[0].getsockname()[1]
-        )
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.url = "modbus://127.0.0.1:" + str(self._server.sockets[0].getsockname()[1])
 
     async def stop(self):
         self._server.close()
         await self._server.wait_closed()
 
     def _file(self, file_number: int) -> bytearray:
-        return self.files.setdefault(
-            file_number, bytearray(2 * self.RECORDS)
-        )
+        return self.files.setdefault(file_number, bytearray(2 * self.RECORDS))
 
     def _exception(self, function_code: int, code: int) -> bytes:
         return bytes([function_code | 0x80, code])
@@ -430,15 +500,16 @@ class FileRecordSimServer:
         position = 2
         for _ in range(byte_count // 7):
             reference_type = pdu[position]
-            file_number = int.from_bytes(pdu[position + 1 : position + 3], "big")
-            record_number = int.from_bytes(pdu[position + 3 : position + 5], "big")
-            length = int.from_bytes(pdu[position + 5 : position + 7], "big")
+            file_number = _u16(pdu, position + 1)
+            record_number = _u16(pdu, position + 3)
+            length = _u16(pdu, position + 5)
             position += 7
             file = self._file(file_number)
             start = 2 * record_number
-            if start + 2 * length > len(file):
+            end = start + 2 * length
+            if end > len(file):
                 return self._exception(0x14, 0x02)  # illegal data address
-            data = file[start : start + 2 * length]
+            data = file[start:end]
             # the item's length byte counts the reference byte with the data, as
             # the generated serializer writes it
             items.append(bytes([len(data) + 1, reference_type]) + data)
@@ -456,19 +527,21 @@ class FileRecordSimServer:
         position = 2
         while position < len(pdu):
             reference_type = pdu[position]
-            file_number = int.from_bytes(pdu[position + 1 : position + 3], "big")
-            record_number = int.from_bytes(pdu[position + 3 : position + 5], "big")
-            length = int.from_bytes(pdu[position + 5 : position + 7], "big")
+            file_number = _u16(pdu, position + 1)
+            record_number = _u16(pdu, position + 3)
+            length = _u16(pdu, position + 5)
             position += 7
-            data = pdu[position : position + 2 * length]
+            data_end = position + 2 * length
+            data = pdu[position:data_end]
             if len(data) < 2 * length:
                 return self._exception(0x15, 0x03)  # illegal data value
             position += 2 * length
             file = self._file(file_number)
             start = 2 * record_number
-            if start + 2 * length > len(file):
+            end = start + 2 * length
+            if end > len(file):
                 return self._exception(0x15, 0x02)
-            file[start : start + 2 * length] = data
+            file[start:end] = data
             echoes.append(
                 bytes([reference_type])
                 + file_number.to_bytes(2, "big")
@@ -573,13 +646,20 @@ async def test_an_extended_register_round_trip_across_a_file_boundary(sim):
 async def test_a_merged_extended_register_read_is_one_request(sim):
     driver_manager = PlcDriverManager()
     async with driver_manager.connection(sim.url) as connection:
-        await connection.execute(_write_request(connection, "extended-register:1:INT", PlcINT(7)))
-        await connection.execute(_write_request(connection, "extended-register:2:INT", PlcINT(9)))
+        await connection.execute(
+            _write_request(connection, "extended-register:1:INT", PlcINT(7))
+        )
+        await connection.execute(
+            _write_request(connection, "extended-register:2:INT", PlcINT(9))
+        )
         reads_before = sim.read_requests
         response = await connection.execute(
             _read_request(
                 connection,
-                [("first", "extended-register:1:INT"), ("second", "extended-register:2:INT")],
+                [
+                    ("first", "extended-register:1:INT"),
+                    ("second", "extended-register:2:INT"),
+                ],
             )
         )
 
@@ -604,7 +684,10 @@ async def test_extended_register_layout_against_a_pre_seeded_file(sim):
         words = await connection.execute(
             _read_request(
                 connection,
-                [("low", "extended-register:10000:INT"), ("high", "extended-register:10001:INT")],
+                [
+                    ("low", "extended-register:10000:INT"),
+                    ("high", "extended-register:10001:INT"),
+                ],
             )
         )
 

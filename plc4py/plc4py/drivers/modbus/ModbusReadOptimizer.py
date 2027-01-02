@@ -41,6 +41,7 @@ from plc4py.drivers.modbus.ModbusTag import (
     ModbusTag,
     ModbusTagCoil,
     ModbusTagDiscreteInput,
+    ModbusTagExtendedRegister,
     ModbusTagHoldingRegister,
     ModbusTagInputRegister,
 )
@@ -52,6 +53,14 @@ from plc4py.utils.GenericTypes import ByteOrder
 # max-registers-per-request.
 DEFAULT_MAX_COILS_PER_REQUEST = 2000
 DEFAULT_MAX_REGISTERS_PER_REQUEST = 125
+
+# The ceiling that applies to a block of extended registers: the configured
+# register limit, capped at what an FC 0x14 response can carry back - 123 is
+# the widest block that fits, including the shape a block takes when it
+# crosses a file boundary and goes out as two items (plc4j
+# ModbusReadOptimizer.MAX_EXTENDED_REGISTERS_PER_REQUEST, plc4go
+# maxExtendedRegisterQuantity).
+MAX_EXTENDED_REGISTERS_PER_REQUEST = 123
 
 
 def _pin_per_request(name: str, value: int, default: int, ceiling: int) -> int:
@@ -120,6 +129,7 @@ class ModbusReadOptimizer:
         coils: Dict[Optional[int], Dict[str, ModbusTag]] = {}
         holding: Dict[Optional[int], Dict[str, ModbusTag]] = {}
         input_registers: Dict[Optional[int], Dict[str, ModbusTag]] = {}
+        extended_registers: Dict[Optional[int], Dict[str, ModbusTag]] = {}
         discrete: Dict[Optional[int], Dict[str, ModbusTag]] = {}
         for name, tag in tags_by_name.items():
             if isinstance(tag, ModbusTagCoil):
@@ -128,6 +138,8 @@ class ModbusReadOptimizer:
                 self._add(holding, name, tag)
             elif isinstance(tag, ModbusTagInputRegister):
                 self._add(input_registers, name, tag)
+            elif isinstance(tag, ModbusTagExtendedRegister):
+                self._add(extended_registers, name, tag)
             elif isinstance(tag, ModbusTagDiscreteInput):
                 self._add(discrete, name, tag)
             else:
@@ -140,6 +152,10 @@ class ModbusReadOptimizer:
             (coils, self.max_coils_per_request),
             (holding, self.max_registers_per_request),
             (input_registers, self.max_registers_per_request),
+            (
+                extended_registers,
+                min(self.max_registers_per_request, MAX_EXTENDED_REGISTERS_PER_REQUEST),
+            ),
             (discrete, self.max_coils_per_request),
         ):
             for unit_id, group in self._ordered_units(area).items():
