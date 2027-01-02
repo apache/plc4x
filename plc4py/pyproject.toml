@@ -74,6 +74,7 @@ dev = [
         "pre-commit>=2.6.0",
         "pytest-mock>=3.8.1",
         "mock>=5.2.0",
+        "pymodbus==3.17.0",
         "mypy>=0.942",
         "flake8>=4.0.1",
 ]

@@ -263,17 +263,8 @@ class DriverTestCase:
         return _short(self._request_root.tag)
 
     @property
-    def tag_addresses(self) -> List[str]:
-        return [tag.findtext("address") for tag in self._request_root.iter("tag")]
-
-    @property
     def is_write(self) -> bool:
         return self._request_kind == "TestWriteRequest"
-
-    @property
-    def is_multi_tag_read(self) -> bool:
-        """True when the case reads several tags and pins one merged request."""
-        return not self.is_write and len(self.tag_addresses) > 1
 
     # -- driving --------------------------------------------------------------
     def build_request(self):
