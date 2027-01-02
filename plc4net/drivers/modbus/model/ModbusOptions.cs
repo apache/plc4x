@@ -30,7 +30,7 @@ namespace org.apache.plc4net.drivers.modbus
     public static class ModbusOptionsSpecification
     {
         /// <summary>The SHA-256 of modbus.options (UTF-8, LF line breaks) this code was generated from.</summary>
-        public const string Sha256 = "31cf654ca2943d4dcb0db6e0248fe3fba6fd9cc63f7c247a6c177f5ad5f40922";
+        public const string Sha256 = "8cc97345d4bbfdb2ae6b746cad9ec6cd470d222d5e7ad76f8ef87b1f21a7cc62";
 
         /// <summary>The drivers of the specification plc4net does not have, with the reason.</summary>
         public static readonly IReadOnlyDictionary<string, string> DriversNotHere = new Dictionary<string, string>

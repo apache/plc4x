@@ -33,7 +33,7 @@ from plc4py.spi.configuration.Options import (
 )
 
 # The SHA-256 of modbus.options this module was generated from (its text with LF line breaks).
-SPEC_SHA256 = "31cf654ca2943d4dcb0db6e0248fe3fba6fd9cc63f7c247a6c177f5ad5f40922"
+SPEC_SHA256 = "8cc97345d4bbfdb2ae6b746cad9ec6cd470d222d5e7ad76f8ef87b1f21a7cc62"
 
 # The drivers modbus.options declares that plc4py does not have, with the reason.
 DRIVERS_NOT_HERE: Dict[str, str] = {
@@ -76,6 +76,16 @@ class ModbusTcpOptions:
     # - LITTLE_ENDIAN_BYTE_SWAP
     default_payload_byte_order: ModbusByteOrder = ModbusByteOrder.BIG_ENDIAN
 
+    # max-coils-per-request:
+    # Maximum number of coils addressable in one request (Defaults to 2000)
+    # plc4py: uses the default for 0 and 2000 for anything above 2000, with a warning, as plc4go does; plc4j passes the value on unchecked.
+    max_coils_per_request: int = 2000
+
+    # max-registers-per-request:
+    # Maximum number of registers addressable in one request (Defaults to 125)
+    # plc4py: uses the default for 0 and 125 for anything above 125, with a warning, as plc4go does; plc4j passes the value on unchecked.
+    max_registers_per_request: int = 125
+
     # single-coil-write:
     # Write a single coil with function code 0x05 (write single coil) instead of 0x0F (write multiple coils), for devices that do not support 0x0F. A write of several coils still uses 0x0F (Defaults to false).
     single_coil_write: bool = False
@@ -87,6 +97,8 @@ class ModbusTcpOptions:
             f"request_timeout_ms={self.request_timeout_ms!r}, "
             f"default_unit_identifier={self.default_unit_identifier!r}, "
             f"default_payload_byte_order={self.default_payload_byte_order!r}, "
+            f"max_coils_per_request={self.max_coils_per_request!r}, "
+            f"max_registers_per_request={self.max_registers_per_request!r}, "
             f"single_coil_write={self.single_coil_write!r}"
             ")"
         )
@@ -110,6 +122,12 @@ class ModbusTcpOptions:
         value = reader.get("default-payload-byte-order")
         if value is not None:
             result.default_payload_byte_order = ModbusByteOrder(parse_enum("default-payload-byte-order", value, "BIG_ENDIAN", "LITTLE_ENDIAN", "BIG_ENDIAN_BYTE_SWAP", "LITTLE_ENDIAN_BYTE_SWAP"))
+        value = reader.get("max-coils-per-request")
+        if value is not None:
+            result.max_coils_per_request = parse_unsigned("max-coils-per-request", value, 0, 65535)
+        value = reader.get("max-registers-per-request")
+        if value is not None:
+            result.max_registers_per_request = parse_unsigned("max-registers-per-request", value, 0, 65535)
         value = reader.get("single-coil-write")
         if value is not None:
             result.single_coil_write = parse_boolean("single-coil-write", value)
@@ -122,8 +140,8 @@ MODBUS_TCP_OPTION_DECLARATIONS: List[OptionDeclaration] = [
     OptionDeclaration("default-unit-identifier", "int", default="1"),
     OptionDeclaration("ping-address", "string", default="4x00001:BOOL", not_here="plc4py connections have no ping yet"),
     OptionDeclaration("default-payload-byte-order", "enum", default="BIG_ENDIAN"),
-    OptionDeclaration("max-coils-per-request", "int", default="2000", not_here="plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds"),
-    OptionDeclaration("max-registers-per-request", "int", default="125", not_here="plc4py reads one tag per request and has no read optimizer yet, which is what this limit bounds"),
+    OptionDeclaration("max-coils-per-request", "int", default="2000"),
+    OptionDeclaration("max-registers-per-request", "int", default="125"),
     OptionDeclaration("single-coil-write", "boolean", default="false"),
     OptionDeclaration("subscription-polling-interval-ms", "duration", default="1000", not_here="plc4j polls a change-of-state subscription every 1000 ms without an option (PollingSubscriptionConnectionBase.getDefaultPollingInterval); plc4go, plc4py and plc4c have no Modbus subscriptions"),
 ]

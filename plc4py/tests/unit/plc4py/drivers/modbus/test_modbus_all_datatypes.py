@@ -1,0 +1,81 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+"""
+Runs the shared Modbus all-datatypes wire fixtures
+(protocols/modbus/src/test/resources/.../Modbus-all-datatypes.xml and its
+little-endian variant) against the plc4py driver — the same single-element
+read/write cases for all 14 datatypes that plc4j's ModbusTcpAllDatatypesIT /
+ModbusTcpAllDatatypesLittleEndianIT run. The little-endian variant pins
+default-payload-byte-order=LITTLE_ENDIAN via the suite's driver-parameters, so
+it re-proves the byte-order layout cross-language.
+"""
+
+import os
+
+import pytest
+
+from ...utils.DriverTestSuiteRunner import DriverTestSuiteRunner
+
+SUITE_FILES = [
+    "Modbus-all-datatypes.xml",
+    "Modbus-all-datatypes-little-endian.xml",
+]
+
+SUITES = [
+    DriverTestSuiteRunner(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "protocols",
+            "modbus",
+            "src",
+            "test",
+            "resources",
+            "protocols",
+            "modbus",
+            "tcp",
+            suite_file,
+        )
+    )
+    for suite_file in SUITE_FILES
+]
+
+
+def _suite_id(suite) -> str:
+    return os.path.basename(suite.path)
+
+
+def pytest_generate_tests(metafunc):
+    params = []
+    ids = []
+    for suite in SUITES:
+        for test_case in suite.test_case_tests:
+            params.append(test_case)
+            ids.append(f"{_suite_id(suite)}/{test_case.name}")
+    metafunc.parametrize("test_case", params, ids=ids)
+
+
+@pytest.mark.asyncio
+async def test_all_datatypes(test_case) -> None:
+    await test_case.run(test_case.make_device())
