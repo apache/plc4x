@@ -31,10 +31,13 @@ from plc4py.api.messages.PlcResponse import PlcReadResponse, PlcWriteResponse
 from plc4py.api.value.PlcValue import PlcResponseCode, PlcValue
 from plc4py.drivers.modbus.ModbusConfiguration import ModbusConfiguration
 from plc4py.drivers.modbus.ModbusTag import (
+    EXTENDED_REGISTER_REFERENCE_TYPE,
     ModbusTagCoil,
     ModbusTagDiscreteInput,
+    ModbusTagExtendedRegister,
     ModbusTagHoldingRegister,
     ModbusTagInputRegister,
+    split_extended_register,
 )
 from plc4py.drivers.modbus import ModbusRegisterCodec
 from plc4py.drivers.modbus.ModbusReadOptimizer import ModbusReadOptimizer
@@ -58,6 +61,15 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUReadHoldingRegistersRequest impo
 from plc4py.protocols.modbus.readwrite.ModbusPDUReadInputRegistersRequest import (
     ModbusPDUReadInputRegistersRequest,
 )
+from plc4py.protocols.modbus.readwrite.ModbusPDUReadFileRecordRequest import (
+    ModbusPDUReadFileRecordRequest,
+)
+from plc4py.protocols.modbus.readwrite.ModbusPDUReadFileRecordRequestItem import (
+    ModbusPDUReadFileRecordRequestItem,
+)
+from plc4py.protocols.modbus.readwrite.ModbusPDUReadFileRecordResponse import (
+    ModbusPDUReadFileRecordResponse,
+)
 from plc4py.protocols.modbus.readwrite.ModbusTcpADU import ModbusTcpADU
 from plc4py.spi.generation.ReadBuffer import ReadBuffer, ReadBufferByteBased
 from plc4py.spi.generation.WriteBuffer import WriteBufferByteBased
@@ -79,6 +91,12 @@ from plc4py.protocols.modbus.readwrite.ModbusPDUWriteMultipleHoldingRegistersReq
 )
 from plc4py.protocols.modbus.readwrite.ModbusPDUWriteSingleRegisterRequest import (
     ModbusPDUWriteSingleRegisterRequest,
+)
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteFileRecordRequest import (
+    ModbusPDUWriteFileRecordRequest,
+)
+from plc4py.protocols.modbus.readwrite.ModbusPDUWriteFileRecordRequestItem import (
+    ModbusPDUWriteFileRecordRequestItem,
 )
 
 from plc4py.drivers.modbus.ModbusTag import ModbusTag
@@ -159,7 +177,15 @@ class ModbusDevice:
                     )
                 continue
 
-            block_payload = bytes(result.value)
+            if isinstance(result, ModbusPDUReadFileRecordResponse):
+                # The block was sent as one item per file it touched, and the
+                # response carries one item per request item, so the value is
+                # the registers of all of them in order. plc4j only looks at
+                # the first item, which silently drops everything behind a
+                # file boundary - plc4go concatenates, and so do we.
+                block_payload = b"".join(bytes(item.data) for item in result.items)
+            else:
+                block_payload = bytes(result.value)
             for name, tag in block.original_tags.items():
                 payload = ModbusReadOptimizer.tag_payload(
                     tag, merged_tag, block_payload
@@ -189,6 +215,23 @@ class ModbusDevice:
             return ModbusPDUReadInputRegistersRequest(tag.address, tag.register_count)
         if isinstance(tag, ModbusTagHoldingRegister):
             return ModbusPDUReadHoldingRegistersRequest(tag.address, tag.register_count)
+        if isinstance(tag, ModbusTagExtendedRegister):
+            # The extended register area is read with FC 0x14, which addresses it as a set
+            # of files rather than flat, so the block turns into one item per file it
+            # touches (plc4j ModbusTcpConnection.getReadRequestPdu, plc4go
+            # blockRequestPdu).
+            items = [
+                ModbusPDUReadFileRecordRequestItem(
+                    EXTENDED_REGISTER_REFERENCE_TYPE,
+                    file_number,
+                    record_number,
+                    length_words,
+                )
+                for file_number, record_number, length_words in split_extended_register(
+                    tag.address, tag.register_count
+                )
+            ]
+            return ModbusPDUReadFileRecordRequest(items)
         raise NotImplementedError(
             "Modbus tag type not implemented " + str(tag.__class__)
         )
@@ -308,6 +351,46 @@ class ModbusDevice:
                 pdu = ModbusPDUWriteMultipleHoldingRegistersRequestBuilder(
                     tag.address, quantity, values
                 ).build()
+        elif isinstance(tag, ModbusTagExtendedRegister):
+            # The extended register area is written with FC 0x15, which addresses it as a
+            # set of files rather than flat, so the payload is cut up along the file
+            # boundaries it crosses (plc4j ModbusTcpConnection.getWriteRequestPdu,
+            # plc4go writer).
+            values = self._serialize_data_items(tag, values, byte_order)
+            # The file-record payload is register bytes, so the byte-swap exchange applies
+            # to it like to the holding register payload, as plc4j and plc4go do it.
+            if is_byte_swapped(byte_order):
+                values = list(byte_swap(bytes(values)))
+            quantity = tag.register_count
+            if len(values) != quantity * 2:
+                # A payload that isn't exactly that many whole registers - an odd-length
+                # string, say - would go out as a frame no conforming device accepts, so
+                # it is refused here, as plc4go refuses it. (plc4j performs no check at
+                # all; the generated item serializer would even truncate the length
+                # field to the whole registers.)
+                raise PlcRuntimeException(
+                    "Number of requested values ("
+                    + str(len(values) // 2)
+                    + ") doesn't match number of requested addresses ("
+                    + str(quantity)
+                    + ")"
+                )
+            items = []
+            offset = 0
+            for file_number, record_number, length_words in split_extended_register(
+                tag.address, quantity
+            ):
+                end = offset + length_words * 2
+                items.append(
+                    ModbusPDUWriteFileRecordRequestItem(
+                        EXTENDED_REGISTER_REFERENCE_TYPE,
+                        file_number,
+                        record_number,
+                        values[offset:end],
+                    )
+                )
+                offset = end
+            pdu = ModbusPDUWriteFileRecordRequest(items)
         else:
             raise NotImplementedError(
                 "Modbus tag type not implemented " + str(tag.__class__)
