@@ -37,7 +37,7 @@ knows ``unit-id`` and ``byte-order``.
 """
 
 import re
-from typing import Optional, Pattern, Tuple
+from typing import List, Optional, Pattern, Tuple
 
 from plc4py.api.exceptions.exceptions import PlcFieldParseException
 from plc4py.api.messages.PlcField import PlcTag
@@ -87,6 +87,45 @@ _TAG_CONFIG_KEY_VALUE: Pattern[str] = re.compile(
 # string (plc4j's ModbusTag).
 _STRING_TYPES = (ModbusDataType.STRING, ModbusDataType.WSTRING)
 _MAX_STRING_LENGTH = 65535
+
+# The extended register area is addressed flat, but FC 0x14 and FC 0x15 address
+# it as a set of files of 10000 registers each, so an address has to be mapped
+# onto a file and an offset within it (plc4j ModbusTcpConnection
+# FC_EXTENDED_REGISTERS_FILE_RECORD_LENGTH, plc4go fileRecordLength).
+EXTENDED_FILE_RECORD_LENGTH = 10000
+# The only reference type FC 0x14 and FC 0x15 define; every item carries it
+# (plc4j passes a literal 6, plc4go extendedRegisterReferenceType).
+EXTENDED_REGISTER_REFERENCE_TYPE = 6
+
+
+def split_extended_register(
+    address: int, length_words: int
+) -> List[Tuple[int, int, int]]:
+    """
+    Maps a flat extended-register address and a register count onto the file
+    layout FC 0x14 and FC 0x15 use: for the part of the request that stays in
+    one file, the file it addresses, the offset of the first register within it
+    and how many registers it covers.
+
+    The first file starts at file number 1, and a request that would run past
+    the end of a file continues at offset 0 of the next one (plc4j
+    ModbusTcpConnection.getReadRequestPdu / getWriteRequestPdu). Unlike plc4j,
+    which only ever emits a second group, this keeps splitting until the whole
+    request is covered: a wide span can touch several files, and plc4j's single
+    extra group would claim more registers than a file holds (plc4go
+    splitExtendedRegister).
+    """
+    file_number = address // EXTENDED_FILE_RECORD_LENGTH + 1
+    record_number = address % EXTENDED_FILE_RECORD_LENGTH
+    groups: List[Tuple[int, int, int]] = []
+    remaining = length_words
+    while remaining > 0:
+        in_this_file = min(EXTENDED_FILE_RECORD_LENGTH - record_number, remaining)
+        groups.append((file_number, record_number, in_this_file))
+        remaining -= in_this_file
+        file_number += 1
+        record_number = 0
+    return groups
 
 
 def _parse_tag_config(config: Optional[str]) -> dict:
@@ -372,12 +411,13 @@ class ModbusTag(PlcTag):
         )
         # The wire carries registers, not elements: the limits below are about
         # how much a request can hold and where the address space ends, so
-        # both have to be measured in addresses.
+        # both have to be measured in addresses. The last requested address may
+        # be the area's last one, as plc4j's and plc4go's range checks allow.
         registers = cls.register_count_of(quantity, data_type, string_length)
-        if (address + registers) > cls.REGISTER_MAX_ADDRESS:
+        if (address + registers - 1) > cls.REGISTER_MAX_ADDRESS:
             raise PlcFieldParseException(
                 "Last requested address is out of range, should be between "
-                + str(cls.PROTOCOL_ADDRESS_OFFSET)
+                + "1"
                 + " and "
                 + str(cls.REGISTER_MAX_ADDRESS)
                 + ". Was "
@@ -477,6 +517,64 @@ class ModbusTagHoldingRegister(ModbusTag):
     )
 
 
+class ModbusTagExtendedRegister(ModbusTag):
+    """
+    The extended register area: the memory FC 0x14 (read file record) and
+    FC 0x15 (write file record) address as a set of files.
+
+    Unlike the other areas, its address is the flat, 0-based file-record
+    address itself - 10000 registers per file, the first file numbered 1 - and
+    it goes onto the wire unchanged (plc4j
+    ModbusTagExtendedRegister.getLogicalAddress, plc4go logicalAddressOffset).
+    """
+
+    PROTOCOL_ADDRESS_OFFSET: int = 0
+    # The file number must fit the request's 16-bit field (plc4j
+    # ModbusTagExtendedRegister.REGISTER_MAXADDRESS). plc4go's whole tag model
+    # is 16-bit and caps the area at 65535; plc4py follows plc4j here, as it
+    # does for the register count.
+    REGISTER_MAX_ADDRESS: int = 655359999
+    _QUANTITY_MAX: int = 125
+
+    _ADDRESS_PATTERN: Pattern[str] = re.compile(
+        "extended-register:" + _ADDRESS_FRAGMENT + _TAG_CONFIG_FRAGMENT
+    )
+    _ADDRESS_SHORT_PATTERN: Pattern[str] = re.compile(
+        "6x" + _FIXED_DIGIT_ADDRESS_FRAGMENT + _TAG_CONFIG_FRAGMENT
+    )
+    _ADDRESS_SHORTER_PATTERN: Pattern[str] = re.compile(
+        "6" + _FIXED_DIGIT_ADDRESS_FRAGMENT + _TAG_CONFIG_FRAGMENT
+    )
+
+    def __init__(
+        self,
+        address: int,
+        quantity: int,
+        data_type: ModbusDataType,
+        byte_order: Optional[ByteOrder] = None,
+        string_length: int = 1,
+        unit_id: Optional[int] = None,
+        explicit_range: bool = False,
+    ):
+        # The base class only checks the upper bound, but this area cannot
+        # address its own start, which is 0 (plc4j's ModbusTag constructor
+        # rejects a logical address of zero, and for this area the logical
+        # address is the wire address; plc4go validates the same).
+        if address < 1:
+            raise PlcFieldParseException(
+                "address must be greater than zero. Was " + str(address)
+            )
+        super().__init__(
+            address,
+            quantity,
+            data_type,
+            byte_order,
+            string_length,
+            unit_id,
+            explicit_range,
+        )
+
+
 class ModbusTagBuilder(TagBuilder):
     @staticmethod
     def create(address_string: str) -> ModbusTag:
@@ -488,6 +586,8 @@ class ModbusTagBuilder(TagBuilder):
             return ModbusTagInputRegister.create(address_string)
         elif ModbusTagHoldingRegister.matches(address_string):
             return ModbusTagHoldingRegister.create(address_string)
+        elif ModbusTagExtendedRegister.matches(address_string):
+            return ModbusTagExtendedRegister.create(address_string)
         else:
             raise PlcFieldParseException(
                 "Invalid address '"
