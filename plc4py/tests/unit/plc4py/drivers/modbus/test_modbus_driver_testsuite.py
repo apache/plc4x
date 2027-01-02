@@ -23,9 +23,9 @@ driver, the same cases plc4j (ModbusTcpDriverIT) and plc4go (modbus_driver_test.
 run. The wire bytes the driver sends must equal the fixture's expected bytes and
 the reported values must equal the fixture's api-response.
 
-Known gaps are marked as strict xfails with the parity-matrix gap id: the
-multi-element case pins one merged range request (G3). It flips to a plain
-pass when read merging lands.
+The multi-element case reads two tags and pins one merged range request: the
+read optimizer merges tags of one area and unit-id into a single block read,
+and the response is split back apart to serve each tag.
 """
 
 import os
@@ -55,25 +55,10 @@ path = os.path.join(
 SUITE = DriverTestSuiteRunner(path)
 
 
-def _marks(test_case):
-    marks = []
-    if test_case.is_multi_tag_read:
-        marks.append(
-            pytest.mark.xfail(
-                strict=True,
-                reason="G3: multi-tag reads are not merged into one range request yet",
-            )
-        )
-    return marks
-
-
 def pytest_generate_tests(metafunc):
     metafunc.parametrize(
         "test_case",
-        [
-            pytest.param(test_case, marks=_marks(test_case))
-            for test_case in SUITE.test_case_tests
-        ],
+        [test_case for test_case in SUITE.test_case_tests],
         ids=[test_case.name for test_case in SUITE.test_case_tests],
     )
 

@@ -37,6 +37,7 @@ from plc4py.drivers.modbus.ModbusTag import (
     ModbusTagInputRegister,
 )
 from plc4py.drivers.modbus import ModbusRegisterCodec
+from plc4py.drivers.modbus.ModbusReadOptimizer import ModbusReadOptimizer
 from plc4py.drivers.modbus.ModbusByteOrder import (
     byte_swap,
     effective_byte_order,
@@ -96,79 +97,111 @@ class ModbusDevice:
         self, request: PlcReadRequest, transport: Transport
     ) -> PlcReadResponse:
         """
-        Reads one field from the Modbus Device
+        Reads the request's tags from the Modbus Device, merging the tags of one
+        area and unit-id into the fewest block reads, as plc4j and plc4go do.
+        Each block's answer is split back into the payload an unoptimized read
+        of the tag on its own would have been, and decoded by the same decode.
         """
-        if len(request.tags) > 1:
-            raise NotImplementedError(
-                "The Modbus driver only supports reading single tags at once"
-            )
         if len(request.tags) == 0:
             raise PlcRuntimeException("No tags have been specified to read")
-        tag = request.tags[request.tag_names[0]]
-        logging.debug(f"Reading tag {str(tag)} from Modbus Device")
 
-        # Create future to be returned when a value is returned
+        for tag in request.tags.values():
+            if isinstance(tag, (ModbusTagCoil, ModbusTagDiscreteInput)) and (
+                tag.data_type.value != ModbusDataType.BOOL.value
+            ):
+                area = "coil" if isinstance(tag, ModbusTagCoil) else "digital input"
+                raise NotImplementedError(
+                    f"Only BOOL data types can be used with the {area} register area"
+                )
+
+        optimizer = ModbusReadOptimizer(
+            self._configuration.options.max_coils_per_request,
+            self._configuration.options.max_registers_per_request,
+            self._configuration.byte_order,
+        )
+        blocks = optimizer.optimize_reads(request.tags)
+
         loop = asyncio.get_running_loop()
-        message_future = loop.create_future()
+        results: Dict[str, ResponseItem] = {}
 
+        for block in blocks:
+            merged_tag = block.merged_tag
+            logging.debug(
+                f"Reading {merged_tag} for {list(block.original_tags)} from Modbus Device"
+            )
+
+            pdu = self._read_pdu(merged_tag)
+            adu = ModbusTcpADU(
+                False,
+                self._transaction_generator.increment(),
+                merged_tag.unit_id or self._configuration.unit_identifier,
+                pdu,
+            )
+            write_buffer = WriteBufferByteBased(
+                adu.length_in_bytes(), ByteOrder.BIG_ENDIAN
+            )
+            adu.serialize(write_buffer)
+
+            message_future = loop.create_future()
+            transport.protocol.write_wait_for_response(
+                write_buffer.get_bytes(),
+                transport,
+                adu.transaction_identifier,
+                message_future,
+            )
+            await message_future
+            result = message_future.result()
+
+            if isinstance(result, ModbusPDUError):
+                for name in block.original_tags:
+                    results[name] = ResponseItem(
+                        PlcResponseCode.ACCESS_DENIED, PlcNull(result.exception_code)
+                    )
+                continue
+
+            block_payload = bytes(result.value)
+            for name, tag in block.original_tags.items():
+                payload = ModbusReadOptimizer.tag_payload(
+                    tag, merged_tag, block_payload
+                )
+                if payload is None:
+                    results[name] = ResponseItem(
+                        PlcResponseCode.INTERNAL_ERROR,
+                        PlcNull(
+                            "the device answered with fewer elements than the read requested"
+                        ),
+                    )
+                    continue
+                results[name] = self._decode_read(tag, payload)
+
+        return PlcReadResponse(PlcResponseCode.OK, results)
+
+    @staticmethod
+    def _read_pdu(tag: ModbusTag):
+        # No data type check here: the tag may be the merged tag of a block
+        # read, whose data type is the area's unit and is never decoded - the
+        # original tags were validated before the blocks were built.
         if isinstance(tag, ModbusTagCoil):
-            if tag.data_type.value != ModbusDataType.BOOL.value:
-                raise NotImplementedError(
-                    f"Only BOOL data types can be used with the coil register area"
-                )
-            pdu = ModbusPDUReadCoilsRequest(tag.address, tag.quantity)
-        elif isinstance(tag, ModbusTagDiscreteInput):
-            if tag.data_type.value != ModbusDataType.BOOL.value:
-                raise NotImplementedError(
-                    f"Only BOOL data types can be used with the digital input register area"
-                )
-            pdu = ModbusPDUReadDiscreteInputsRequest(tag.address, tag.quantity)
-        elif isinstance(tag, ModbusTagInputRegister):
-            number_of_registers = tag.register_count
-            pdu = ModbusPDUReadInputRegistersRequest(tag.address, number_of_registers)
-        elif isinstance(tag, ModbusTagHoldingRegister):
-            number_of_registers = tag.register_count
-            pdu = ModbusPDUReadHoldingRegistersRequest(tag.address, number_of_registers)
-        else:
-            raise NotImplementedError(
-                "Modbus tag type not implemented " + str(tag.__class__)
-            )
-
-        adu = ModbusTcpADU(
-            False,
-            self._transaction_generator.increment(),
-            self._configuration.unit_identifier,
-            pdu,
-        )
-        write_buffer = WriteBufferByteBased(adu.length_in_bytes(), ByteOrder.BIG_ENDIAN)
-        adu.serialize(write_buffer)
-
-        protocol = transport.protocol
-        protocol.write_wait_for_response(
-            write_buffer.get_bytes(),
-            transport,
-            adu.transaction_identifier,
-            message_future,
+            return ModbusPDUReadCoilsRequest(tag.address, tag.quantity)
+        if isinstance(tag, ModbusTagDiscreteInput):
+            return ModbusPDUReadDiscreteInputsRequest(tag.address, tag.quantity)
+        if isinstance(tag, ModbusTagInputRegister):
+            return ModbusPDUReadInputRegistersRequest(tag.address, tag.register_count)
+        if isinstance(tag, ModbusTagHoldingRegister):
+            return ModbusPDUReadHoldingRegistersRequest(tag.address, tag.register_count)
+        raise NotImplementedError(
+            "Modbus tag type not implemented " + str(tag.__class__)
         )
 
-        await message_future
-        result = message_future.result()
-
-        if isinstance(result, ModbusPDUError):
-            response_item = ResponseItem(
-                PlcResponseCode.ACCESS_DENIED, PlcNull(result.exception_code)
-            )
-
-            response = PlcReadResponse(
-                PlcResponseCode.OK, {request.tag_names[0]: response_item}
-            )
-            return response
-
-        # The byte order named in the tag's address wins over the connection default;
-        # the two byte-swap modes are undone on the raw payload before the codec sees
-        # it, as plc4j and plc4go do.
+    def _decode_read(self, tag: ModbusTag, payload: bytes) -> ResponseItem:
+        """
+        Decodes one tag's payload the way an unoptimized read of it would: the
+        byte order named in the tag's address wins over the connection default,
+        and the two byte-swap modes are undone on the raw payload first, as
+        plc4j and plc4go do.
+        """
         byte_order = effective_byte_order(tag, self._configuration.byte_order)
-        payload = bytearray(result.value)
+        payload = bytearray(payload)
         if is_byte_swapped(byte_order):
             payload = bytearray(byte_swap(payload))
         buffer_byte_order = to_plain_order(byte_order)
@@ -184,7 +217,7 @@ class ModbusDevice:
             read_buffer = ReadBufferByteBased(bytearray(a), buffer_byte_order)
 
             # If it's an array we need to wrap it in a PlcList
-            quantity = request.tags[request.tag_names[0]].quantity
+            quantity = tag.quantity
             if quantity == 1:
                 returned_value = PlcBOOL(read_buffer.read_bit(""))
             else:
@@ -196,8 +229,8 @@ class ModbusDevice:
             read_buffer = ReadBufferByteBased(payload, buffer_byte_order)
             returned_value = ModbusRegisterCodec.parse(
                 read_buffer,
-                request.tags[request.tag_names[0]].data_type,
-                request.tags[request.tag_names[0]].quantity,
+                tag.data_type,
+                tag.quantity,
                 # A lone sub-register value sits in the low part of its register, so the flag
                 # must agree with the buffer's endianness: under little-endian the value is in
                 # the first byte of the register, as plc4j reads it.
@@ -207,12 +240,7 @@ class ModbusDevice:
                 1,
             )
 
-        response_item = ResponseItem(PlcResponseCode.OK, returned_value)
-
-        response = PlcReadResponse(
-            PlcResponseCode.OK, {request.tag_names[0]: response_item}
-        )
-        return response
+        return ResponseItem(PlcResponseCode.OK, returned_value)
 
     async def write(
         self, request: PlcWriteRequest, transport: Transport

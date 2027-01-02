@@ -23,9 +23,9 @@ the plc4py driver — the same five cases as DriverTestsuite with the
 max-coils-per-request / max-registers-per-request caps pinned, i.e. what plc4j's
 optimized suite and plc4go (which always runs its read optimizer) verify.
 
-Known gaps are marked as strict xfails with the parity-matrix gap id: the
-multi-element case pins one merged range request (G3). It flips to a plain
-pass when read merging lands.
+The multi-element case reads two tags and pins one merged range request: the
+read optimizer merges tags of one area and unit-id into a single block read,
+and the response is split back apart to serve each tag.
 """
 
 import os
@@ -55,25 +55,10 @@ path = os.path.join(
 SUITE = DriverTestSuiteRunner(path)
 
 
-def _marks(test_case):
-    marks = []
-    if test_case.is_multi_tag_read:
-        marks.append(
-            pytest.mark.xfail(
-                strict=True,
-                reason="G3: multi-tag reads are not merged into one range request yet",
-            )
-        )
-    return marks
-
-
 def pytest_generate_tests(metafunc):
     metafunc.parametrize(
         "test_case",
-        [
-            pytest.param(test_case, marks=_marks(test_case))
-            for test_case in SUITE.test_case_tests
-        ],
+        [test_case for test_case in SUITE.test_case_tests],
         ids=[test_case.name for test_case in SUITE.test_case_tests],
     )
 
