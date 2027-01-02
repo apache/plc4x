@@ -42,7 +42,6 @@ root's ``byteOrder`` attribute is parser-argument context, not a wire order.
 """
 
 import os
-import re
 import struct
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -69,6 +68,7 @@ from plc4py.spi.values.PlcValues import (
     PlcDWORD,
     PlcINT,
     PlcLINT,
+    PlcList,
     PlcLREAL,
     PlcREAL,
     PlcSINT,
@@ -275,14 +275,6 @@ class DriverTestCase:
         """True when the case reads several tags and pins one merged request."""
         return not self.is_write and len(self.tag_addresses) > 1
 
-    @property
-    def uses_range_syntax(self) -> bool:
-        """True when an address uses the [start..end] element range."""
-        return any(
-            re.search(r"\[\d+\.\.\d+\]", address or "")
-            for address in self.tag_addresses
-        )
-
     # -- driving --------------------------------------------------------------
     def build_request(self):
         tags = {}
@@ -338,9 +330,22 @@ class DriverTestCase:
                 value_element = item.find("value")
                 if expected_code is PlcResponseCode.OK and value_element is not None:
                     value_node = list(value_element)[0]
-                    # response value nodes are the PlcValue class names (PlcREAL, …)
+                    # response value nodes are the PlcValue class names (PlcREAL, …); a
+                    # multi-element response is a PlcList of typed elements
                     value_type_name = _short(value_node.tag).removeprefix("Plc")
-                    expected_value = make_plc_value(value_type_name, value_node.text)
+                    if value_type_name == "List":
+                        expected_value = PlcList(
+                            [
+                                make_plc_value(
+                                    _short(child.tag).removeprefix("Plc"), child.text
+                                )
+                                for child in value_node
+                            ]
+                        )
+                    else:
+                        expected_value = make_plc_value(
+                            value_type_name, value_node.text
+                        )
                     actual_value = response.get_plc_value(name)
                     assert actual_value == expected_value, (
                         f"{self.name!r}: {name} = {actual_value!r}, "

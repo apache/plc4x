@@ -202,13 +202,11 @@ async def test_a_single_register_response_that_does_not_echo_is_still_ok():
 async def test_two_packed_bits_go_out_as_one_write_single_register(byte_order):
     device = _device_for(byte_order)
     wire = TWO_BITS_WIRE[byte_order]
-    tag = ModbusTagHoldingRegister.create("holding-register:1:BOOL[2]")
+    tag = ModbusTagHoldingRegister.create("holding-register:1[0..1]:BOOL")
     request = PlcWriteRequest({"value": tag})
     request.values = {"value": PlcList([PlcBOOL(True), PlcBOOL(False)])}
     transport = FakeModbusTransport(
-        ModbusPDUWriteSingleRegisterResponse(
-            tag.address, int.from_bytes(wire, "big")
-        )
+        ModbusPDUWriteSingleRegisterResponse(tag.address, int.from_bytes(wire, "big"))
     )
     response = await device.write(request, transport)
     assert response.response_code == PlcResponseCode.OK
@@ -244,9 +242,12 @@ async def test_a_two_character_string_goes_out_as_write_single_register():
 @pytest.mark.parametrize(
     ("tag", "values"),
     [
-        (ModbusTagHoldingRegister(0, 1, ModbusDataType.STRING, None, 3), PlcSTRING("abc")),
         (
-            ModbusTagHoldingRegister.create("holding-register:1:BYTE[3]"),
+            ModbusTagHoldingRegister(0, 1, ModbusDataType.STRING, None, 3),
+            PlcSTRING("abc"),
+        ),
+        (
+            ModbusTagHoldingRegister.create("holding-register:1[0..2]:BYTE"),
             PlcList([PlcBYTE(1), PlcBYTE(2), PlcBYTE(3)]),
         ),
     ],

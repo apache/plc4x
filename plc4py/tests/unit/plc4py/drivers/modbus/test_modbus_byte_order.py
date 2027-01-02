@@ -417,7 +417,7 @@ def test_an_unknown_byte_order_in_the_address_is_refused():
 
 def test_the_quantity_and_the_byte_order_can_be_named_together():
     tag = ModbusTagHoldingRegister.create(
-        "holding-register:1:DINT[4]{byte-order: 'LITTLE_ENDIAN'}"
+        "holding-register:1[0..3]:DINT{byte-order: 'LITTLE_ENDIAN'}"
     )
     assert tag.quantity == 4
     assert tag.byte_order is ByteOrder.LITTLE_ENDIAN
@@ -431,7 +431,7 @@ async def test_coil_reads_apply_the_payload_swap():
     swapped ones.
     """
     device = _device_for(ByteOrder.BIG_ENDIAN_BYTE_SWAP)
-    tag = ModbusTagCoil.create("coil:1[16]")
+    tag = ModbusTagCoil.create("coil:1[0..15]")
     transport = FakeModbusTransport(ModbusPDUReadCoilsResponse([0x01, 0x00]))
     response = await device.read(PlcReadRequest({"value": tag}), transport)
     swapped_read = [v.get_bool() for v in response.get_plc_value("value").get_list()]
@@ -459,7 +459,7 @@ async def test_coil_writes_apply_the_payload_swap():
     }
     for byte_order, wire in expected.items():
         device = _device_for(byte_order)
-        tag = ModbusTagCoil.create("coil:1[16]")
+        tag = ModbusTagCoil.create("coil:1[0..15]")
         request = PlcWriteRequest({"value": tag})
         request.values = {"value": values}
         transport = FakeModbusTransport(

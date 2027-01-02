@@ -107,14 +107,21 @@ def test_the_driver_reads_every_option_declared_for_plc4py_and_no_other(monkeypa
 
 def test_no_hand_written_file_of_the_driver_reads_an_option_by_itself():
     # Options are read by the generated ModbusTcpOptions.parse; the hand-written code only reads
-    # the old names, in ModbusConfiguration.
+    # the old names, in ModbusConfiguration. A per-tag setting in the {…} block of a tag's
+    # address is not a connection option, so ModbusTag may read those.
     literal_read = re.compile(r"""(\.get\(|parameters\[)\s*["']([^"']+)["']""")
+    declared = {declaration.name for declaration in MODBUS_TCP_OPTION_DECLARATIONS}
     found = {}
     for source in sorted(DRIVER_SOURCES.glob("*.py")):
         names = [match.group(2) for match in literal_read.finditer(source.read_text())]
         if names:
             found[source.name] = names
-    assert found == {}
+    option_reads = [
+        name for names in found.values() for name in names if name in declared
+    ]
+    assert (
+        option_reads == []
+    ), f"hand-written driver files read connection options themselves: {found}"
 
 
 def test_the_default_transport_and_ports_are_the_declared_ones():

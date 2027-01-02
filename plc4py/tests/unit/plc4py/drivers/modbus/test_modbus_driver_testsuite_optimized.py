@@ -24,8 +24,8 @@ max-coils-per-request / max-registers-per-request caps pinned, i.e. what plc4j's
 optimized suite and plc4go (which always runs its read optimizer) verify.
 
 Known gaps are marked as strict xfails with the parity-matrix gap id: the
-multi-element case pins one merged range request (G3) and the array cases use
-the [start..end] element syntax (G3). They flip to plain passes when those land.
+multi-element case pins one merged range request (G3). It flips to a plain
+pass when read merging lands.
 """
 
 import os
@@ -62,13 +62,6 @@ def _marks(test_case):
             pytest.mark.xfail(
                 strict=True,
                 reason="G3: multi-tag reads are not merged into one range request yet",
-            )
-        )
-    if test_case.uses_range_syntax:
-        marks.append(
-            pytest.mark.xfail(
-                strict=True,
-                reason="G3: the [start..end] array element syntax is not supported yet",
             )
         )
     return marks
